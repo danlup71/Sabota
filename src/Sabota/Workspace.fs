@@ -241,7 +241,7 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
 
     let outcomeLabel (outcome : TestRunnerOutcome) : string * ConsoleColor =
         match outcome with
-        | TestRunnerOutcome.BuildFailed -> "BUILD FAILED", ConsoleColor.Black
+        | TestRunnerOutcome.BuildFailed -> "BUILD FAILED", ConsoleColor.DarkGray
         | TestRunnerOutcome.TestsFailed -> "KILLED", ConsoleColor.DarkGreen
         | TestRunnerOutcome.TestsPassed -> "SURVIVED", ConsoleColor.Red
 
