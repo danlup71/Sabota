@@ -35,7 +35,7 @@ let parseArgs (args : string[]) : ParseResult =
     let rec loop i =
         if i >= args.Length then ()
         else
-            match args.[i] with
+            match args[i] with
             | "init" ->
                 isInit <- true
                 loop (i + 1)
@@ -46,24 +46,24 @@ let parseArgs (args : string[]) : ParseResult =
                 isVersion <- true
                 loop (i + 1)
             | "-t" when i + 1 < args.Length ->
-                testProject <- Some args.[i + 1]
+                testProject <- Some args[i + 1]
                 loop (i + 2)
             | "-s" when i + 1 < args.Length ->
-                solutionRoot <- Some args.[i + 1]
+                solutionRoot <- Some args[i + 1]
                 loop (i + 2)
             | "-f" when i + 1 < args.Length ->
-                let files = args.[i + 1].Split(',') |> Array.map (fun s -> s.Trim()) |> Array.toList
+                let files = args[i + 1].Split(',') |> Array.map (fun s -> s.Trim()) |> Array.toList
                 filePath <- Some files
                 loop (i + 2)
             | "-d" when i + 1 < args.Length ->
-                let dirs = args.[i + 1].Split(',') |> Array.map (fun s -> s.Trim()) |> Array.toList
+                let dirs = args[i + 1].Split(',') |> Array.map (fun s -> s.Trim()) |> Array.toList
                 directoryPath <- Some dirs
                 loop (i + 2)
             | "-c" when i + 1 < args.Length ->
-                categories <- Some args.[i + 1]
+                categories <- Some args[i + 1]
                 loop (i + 2)
             | "-config" when i + 1 < args.Length ->
-                configPath <- Some args.[i + 1]
+                configPath <- Some args[i + 1]
                 loop (i + 2)
             | _ ->
                 loop (i + 1)

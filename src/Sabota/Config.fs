@@ -21,11 +21,11 @@ let migrateOldConfig () : bool =
     if File.Exists oldPath && not (File.Exists newPath) then
         try
             File.Move(oldPath, newPath)
-            printfn "Info: renamed old config file '%s' to '%s'" oldConfigFileName newConfigFileName
+            printfn $"Info: renamed old config file '%s{oldConfigFileName}' to '%s{newConfigFileName}'"
             true
         with
-        | :? System.IO.IOException ->
-            printfn "Warning: could not rename old config file '%s' to '%s'" oldConfigFileName newConfigFileName
+        | :? IOException ->
+            printfn $"Warning: could not rename old config file '%s{oldConfigFileName}' to '%s{newConfigFileName}'"
             false
     else
         false
@@ -82,7 +82,7 @@ let resolvePathRelativeToConfig (configPath : string) (path : string) : string =
     path.Split(',')
     |> Array.map _.Trim()
     |> Array.map (fun p ->
-        // If the path contains a rooted path (e.g., "-d D:\path"), extract it
+        // If the path contains a rooted path (e.g., "-d C:\path"), extract it
         let separators : char array = [|' '; '\t'|]
         let parts = p.Split(separators, StringSplitOptions.RemoveEmptyEntries)
         let rootedPart =
@@ -104,27 +104,27 @@ let resolvePathRelativeToConfig (configPath : string) (path : string) : string =
 let initConfig () : bool =
     let path = defaultConfigPath ()
     if File.Exists path then
-        printfn "Config file already exists at '%s'" path
+        printfn $"Config file already exists at '%s{path}'"
         false
     else
         let categoriesJson =
             categoryMap
             |> Map.toList
-            |> List.map (fun (name, _) -> sprintf "        \"%s\": true" name)
+            |> List.map (fun (name, _) -> $"""        "%s{name}": true""")
             |> String.concat ",\n"
         let json =
-            "{\n" +
-            "    \"testProject\": \"Path_To_UnitTest.fsproj\",\n" +
-            "    \"solutionRoot\": \"Path_To_Solution_Folder\",\n" +
-            "    \"file\": \"\",\n" +
-            "    \"directory\": \"\",\n" +
-            "    \"categories\":\n" +
-            "    {\n" +
-            categoriesJson + "\n" +
-            "    }\n" +
-            "}"
+            """{
+                "testProject": "Path_To_UnitTest.fsproj",
+                "solutionRoot": "Path_To_Solution_Folder",
+                "file": "",
+                "directory": "",
+                "categories":
+                {
+            """ + categoriesJson + """
+                }
+            }"""
         File.WriteAllText(path, json)
-        printfn "Created config file at '%s'" path
+        printfn $"Created config file at '%s{path}'"
         true
 
 let loadConfig (configPath : string) : ConfigDefaults =

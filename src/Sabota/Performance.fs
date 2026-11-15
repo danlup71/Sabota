@@ -2,7 +2,6 @@ module Sabota.Performance
 
 open System
 open System.Diagnostics
-open System.Collections.Generic
 
 /// A single timed phase entry
 type TimingEntry = {
@@ -49,9 +48,9 @@ let private groupByPhase (entries : TimingEntry list) : (string * int * TimeSpan
 /// Format a TimeSpan as a human-readable string
 let private formatTime (ts : TimeSpan) : string =
     if ts.TotalSeconds >= 1.0 then
-        sprintf "%.2fs" ts.TotalSeconds
+        $"%.2f{ts.TotalSeconds}s"
     else
-        sprintf "%.0fms" ts.TotalMilliseconds
+        $"%.0f{ts.TotalMilliseconds}ms"
 
 /// Print the timing summary to the console
 let printSummary (collector : TimingCollector) (overallElapsed : TimeSpan) : unit =

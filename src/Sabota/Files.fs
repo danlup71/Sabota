@@ -3,14 +3,11 @@ module Sabota.Files
 open System
 open System.Diagnostics
 open System.IO
-open System.Xml.Linq
-open Sabota.Args
-open Sabota.Config
 open Sabota.MutationCandidates
 open Sabota.MutationTypes
 open Sabota.Performance
 
-let printfnColor (color: ConsoleColor) text : 'a =
+let printColor (color: ConsoleColor) text : 'a =
     Console.ForegroundColor <- color
     let result = printfn text
     Console.ResetColor()
@@ -107,7 +104,7 @@ let discoverFiles (target: FileTarget) : string list =
 let deleteWorkFolder (workFolder: string) : unit =
     if Directory.Exists workFolder then
         Directory.Delete(workFolder, recursive = true)
-        printfnColor ConsoleColor.Cyan $"Work folder deleted: {workFolder}"
+        printColor ConsoleColor.Cyan $"Work folder deleted: {workFolder}"
 
 /// Restore the original file in the work folder for the next mutation
 let restoreFile (originalFile: string) (workFile: string) : unit =
@@ -141,7 +138,7 @@ let cacheBuildArtifacts (projectDir: string) (cacheDir: string) : unit =
         let targetPath = Path.Combine(cacheDir, subDir)
         if Directory.Exists sourcePath then
             copyArtifactDirectory sourcePath targetPath
-            printfnColor ConsoleColor.Cyan $"Cached {subDir}/ artifacts from {projectDir}"
+            printColor ConsoleColor.Cyan $"Cached {subDir}/ artifacts from {projectDir}"
     )
 
 /// Restore build artifacts (obj/ and bin/) from a cache location back to a project directory.
@@ -225,7 +222,7 @@ let applyMutation (mutation: MutationCandidate) : unit =
         // before the '[' (e.g., in "returnCollection[0]", the range may start at 'n' instead of '[').
         // Find the actual '[' within the innerText and adjust the leading text accordingly.
         let leadingExtra, actualInner =
-            if mutation.Kind = MutationTypes.MutationKind.ReturnListValueToEmpty && innerText <> "" then
+            if mutation.Kind = MutationKind.ReturnListValueToEmpty && innerText <> "" then
                 let bracketIndex = innerText.IndexOf('[')
                 if bracketIndex > 0 then
                     let extra = innerText.Substring(0, bracketIndex)
@@ -239,9 +236,9 @@ let applyMutation (mutation: MutationCandidate) : unit =
         // For ControlFlow mutations, construct the replacement from the actual source text
         if actualInner <> "" then
             match mutation.Kind with
-            | MutationTypes.MutationKind.ConditionToNotCondition ->
+            | MutationKind.ConditionToNotCondition ->
                 replacement <- $"not ({actualInner})"
-            | MutationTypes.MutationKind.NotConditionToCondition ->
+            | MutationKind.NotConditionToCondition ->
                 replacement <- stripNot actualInner
             | _ -> ()
 
@@ -261,7 +258,7 @@ let applyMutation (mutation: MutationCandidate) : unit =
         
         // For ReturnListValueToEmpty, preserve leading characters before '[' in multi-line case too
         let multiLineLeadingExtra =
-            if mutation.Kind = MutationTypes.MutationKind.ReturnListValueToEmpty then
+            if mutation.Kind = MutationKind.ReturnListValueToEmpty then
                 let rangeText =
                     let rangeLen = min (endCol - startCol) (startLineText.Length - startCol)
                     if startCol < startLineText.Length && rangeLen > 0 then
@@ -312,14 +309,14 @@ let build (filePath: string) : unit =
     if not (File.Exists filePath) then
         invalidArg (nameof filePath) $"File not found: {filePath}"
 
-    let startInfo = System.Diagnostics.ProcessStartInfo()
+    let startInfo = ProcessStartInfo()
     startInfo.FileName <- "dotnet"
     startInfo.Arguments <- $"build {filePath}"
     startInfo.UseShellExecute <- false
     startInfo.RedirectStandardOutput <- true
     startInfo.RedirectStandardError <- true
 
-    use proc = System.Diagnostics.Process.Start(startInfo)
+    use proc = Process.Start(startInfo)
     proc.WaitForExit()
 
     let output = proc.StandardOutput.ReadToEnd()
@@ -327,9 +324,9 @@ let build (filePath: string) : unit =
 
     match proc.ExitCode with
     | 0 ->
-        printfnColor ConsoleColor.DarkGreen $"  -> Build succeeded {timestamp ()}"
+        printColor ConsoleColor.DarkGreen $"  -> Build succeeded {timestamp ()}"
     | _ ->
-        printfnColor ConsoleColor.Red $"  -> Build failed {timestamp ()}"
+        printColor ConsoleColor.Red $"  -> Build failed {timestamp ()}"
         if outputBuildError then
             printfn $"{output}"
             printfn $"{error}"
@@ -344,14 +341,14 @@ let test (filePath: string) (solutionRoot: string) (splitMode: bool) (collector:
         // Split mode: run build and test separately
         let buildSw = Stopwatch.StartNew()
         let buildOutcome =
-            let startInfo = System.Diagnostics.ProcessStartInfo()
+            let startInfo = ProcessStartInfo()
             startInfo.FileName <- "dotnet"
             startInfo.Arguments <- $"build {filePath} --no-restore"
             startInfo.WorkingDirectory <- solutionRoot
             startInfo.UseShellExecute <- false
             startInfo.RedirectStandardOutput <- true
             startInfo.RedirectStandardError <- true
-            use proc = System.Diagnostics.Process.Start(startInfo)
+            use proc = Process.Start(startInfo)
             proc.WaitForExit()
             let output = proc.StandardOutput.ReadToEnd()
             let error = proc.StandardError.ReadToEnd()
@@ -364,14 +361,14 @@ let test (filePath: string) (solutionRoot: string) (splitMode: bool) (collector:
 
         if buildOutcome then
             let testSw = Stopwatch.StartNew()
-            let startInfo = System.Diagnostics.ProcessStartInfo()
+            let startInfo = ProcessStartInfo()
             startInfo.FileName <- "dotnet"
             startInfo.Arguments <- $"test {filePath} --no-build --no-restore"
             startInfo.WorkingDirectory <- solutionRoot
             startInfo.UseShellExecute <- false
             startInfo.RedirectStandardOutput <- true
             startInfo.RedirectStandardError <- true
-            use proc = System.Diagnostics.Process.Start(startInfo)
+            use proc = Process.Start(startInfo)
             let outputTask = proc.StandardOutput.ReadToEndAsync()
             let errorTask = proc.StandardError.ReadToEndAsync()
             proc.WaitForExit()
@@ -390,7 +387,7 @@ let test (filePath: string) (solutionRoot: string) (splitMode: bool) (collector:
     else
         // Default mode: single test command
         let sw = Stopwatch.StartNew()
-        let startInfo = System.Diagnostics.ProcessStartInfo()
+        let startInfo = ProcessStartInfo()
         startInfo.FileName <- "dotnet"
         startInfo.Arguments <- $"test {filePath} --no-restore"
         startInfo.WorkingDirectory <- solutionRoot
@@ -398,7 +395,7 @@ let test (filePath: string) (solutionRoot: string) (splitMode: bool) (collector:
         startInfo.RedirectStandardOutput <- true
         startInfo.RedirectStandardError <- true
 
-        use proc = System.Diagnostics.Process.Start(startInfo)
+        use proc = Process.Start(startInfo)
 
         let outputTask  = proc.StandardOutput.ReadToEndAsync() 
         let errorTask  = proc.StandardError.ReadToEndAsync() 

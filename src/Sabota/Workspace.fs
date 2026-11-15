@@ -21,7 +21,7 @@ let createWorkFolder () : string =
     let workFolder = Path.Combine(sabotaDir, $"run-{timestamp}")
     Directory.CreateDirectory(workFolder) |> ignore
 
-    printfnColor ConsoleColor.Cyan $"Work folder created: {workFolder}"
+    printColor ConsoleColor.Cyan $"Work folder created: {workFolder}"
     workFolder
 
 
@@ -31,7 +31,7 @@ let copySolutionToWorkFolder (solutionRoot: string) (workFolder: string) : strin
     let targetSolutionDir = Path.Combine(workFolder, solutionDirName)
     copyDirectoryRecursive solutionRoot targetSolutionDir
 
-    printfnColor ConsoleColor.Cyan $"Solution copied to work folder: {targetSolutionDir}"
+    printColor ConsoleColor.Cyan $"Solution copied to work folder: {targetSolutionDir}"
     targetSolutionDir
 
 /// Copy the test project to the work folder (it may be outside the solution root)
@@ -68,7 +68,7 @@ let copyProjectToWorkFolder (sourceProjectPath: string) (workFolder: string) : s
     )
 
     let targetProjectPath = Path.Combine(targetDir, Path.GetFileName sourceProjectPath)
-    printfnColor ConsoleColor.Cyan $"Project copied to work folder: {targetProjectPath}"
+    printColor ConsoleColor.Cyan $"Project copied to work folder: {targetProjectPath}"
     targetProjectPath
 
 /// Fix ProjectReference paths in a copied .fsproj file so they point to the correct
@@ -152,7 +152,7 @@ let copyGlobalJson (solutionRoot: string) (workFolder: string) : unit =
                 "{\"test\":{\"runner\":\"Microsoft.Testing.Platform\"}}"
         
         File.WriteAllText(targetGlobalJson, json)
-        printfnColor ConsoleColor.Cyan $"global.json created in work folder: {targetGlobalJson}"
+        printColor ConsoleColor.Cyan $"global.json created in work folder: {targetGlobalJson}"
 
 
 let prepareWorkspace config : Result<Workspace,MultiError> =
@@ -223,13 +223,13 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
     let summary = discoverAllMutations files workspace.Config.Categories
     stopAndRecord collector "mutation discovery" mutationScanSw |> ignore
 
-    printfnColor ConsoleColor.Gray "**************************************************"
-    printfnColor ConsoleColor.Cyan $"  Discovered {summary.TotalMutations} candidates across {summary.TotalFiles} files..."
+    printColor ConsoleColor.Gray "**************************************************"
+    printColor ConsoleColor.Cyan $"  Discovered {summary.TotalMutations} candidates across {summary.TotalFiles} files..."
     summary.Categories
     |> List.iter (fun c ->
-        printfnColor ConsoleColor.Gray $"    {string c.Category,-20} {c.Count}"
+        printColor ConsoleColor.Gray $"    {string c.Category,-20} {c.Count}"
     )
-    printfnColor ConsoleColor.Gray "**************************************************"
+    printColor ConsoleColor.Gray "**************************************************"
 
     // HARDCODED: set to true to enable split build/test timing
     let splitMode = true

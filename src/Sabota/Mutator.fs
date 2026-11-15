@@ -21,7 +21,7 @@ let generateLink (file: string) (range: FSharp.Compiler.Text.Range) : string =
 let getLine (source: string) (lineNumber: int) : string =
     let lines = source.Split('\n')
     if lineNumber >= 1 && lineNumber <= lines.Length then
-        lines.[lineNumber - 1]
+        lines[lineNumber - 1]
     else
         ""
 
@@ -268,7 +268,7 @@ let processFile (file : string) (workFolder : string) (workTestPrj : string) mut
     stopAndRecord collector "find candidates" candidatesSw |> ignore
 
     let fileName = Path.GetFileName file
-    printfnColor ConsoleColor.DarkGray $"mutating {fileName}: {List.length candidates} candidates found"
+    printColor ConsoleColor.DarkGray $"mutating {fileName}: {List.length candidates} candidates found"
 
     // Time file copy
     let copySw = Stopwatch.StartNew()

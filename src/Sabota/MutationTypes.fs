@@ -1,7 +1,6 @@
 ﻿module Sabota.MutationTypes
 
 open System
-open System.IO
 
 type MutationCategory =
     | Equality

@@ -58,7 +58,7 @@ let generateHtmlReport (results: MutationResult list) (executionTime: TimeSpan) 
     Directory.CreateDirectory(resultDir) |> ignore
 
     let timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss")
-    let fileName = sprintf "%s.htm" timestamp
+    let fileName = $"%s{timestamp}.htm"
     let filePath = Path.Combine(resultDir, fileName)
 
     let total = results.Length
@@ -76,16 +76,16 @@ let generateHtmlReport (results: MutationResult list) (executionTime: TimeSpan) 
         let minutes = executionTime.Minutes
         let seconds = executionTime.Seconds
         if hours > 0 then
-            sprintf "%dh %dm %ds" hours minutes seconds
+            $"%d{hours}h %d{minutes}m %d{seconds}s"
         elif minutes > 0 then
-            sprintf "%dm %ds" minutes seconds
+            $"%d{minutes}m %d{seconds}s"
         else
-            sprintf "%ds" seconds
+            $"%d{seconds}s"
 
     let rows =
         results
         |> List.mapi (fun i r ->
-            let rowId = sprintf "row-%d" i
+            let rowId = $"row-%d{i}"
             let line = r.Range.StartLine
             let mutLabel = mutationKindLabel r.MutationType
             let statusText = htmlEscape (string r.Outcome.Status)
@@ -425,16 +425,16 @@ let reportResults runResult : unit =
     let killed = result |> List.filter _.Outcome.Status.IsKilled |> List.length
     let survived = result |> List.filter _.Outcome.Status.IsSurvived |> List.length
     let buildFailed = result |> List.filter _.Outcome.Status.IsBuildFailed |> List.length
-    
-    printfnColor ConsoleColor.DarkGreen $"\nKILLED {killed} !"
-    printfnColor ConsoleColor.Red $"SURVIVED {survived} !"
-    printfnColor ConsoleColor.Black $"BUILD FAILED {buildFailed} !"
+
+    printColor ConsoleColor.DarkGreen $"\nKILLED {killed} !"
+    printColor ConsoleColor.Red $"SURVIVED {survived} !"
+    printColor ConsoleColor.Black $"BUILD FAILED {buildFailed} !"
 
     let reportPath = generateHtmlReport result executionTime
     let forwardPath = reportPath.Replace("\\", "/")
     let linkTarget = $"file:///%s{forwardPath}"
     let clickable = $"\x1b]8;;%s{linkTarget}\x1b\\%s{reportPath}\x1b]8;;\x1b\\"
-    printfnColor ConsoleColor.Cyan $"\nHTML report generated: {clickable}"
+    printColor ConsoleColor.Cyan $"\nHTML report generated: {clickable}"
 
 let printVersion() =
     let version =
