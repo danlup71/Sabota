@@ -1,15 +1,9 @@
 ﻿module Sabota.MuationDefinitions
 
 open Sabota.MutationCandidates
+open Sabota.MutationTypes
 
-
-type MutationDefinition =
-    {
-        Original : string
-        Replacement : string
-        Description : string
-        SurvivorInterpretation : string
-    }
+type MutationDefinition = Sabota.MutationTypes.MutationDefinition
 
 let private getBuiltInDefinition = function
     | MutationTypes.BuiltInMutation.EqualityToInequality ->

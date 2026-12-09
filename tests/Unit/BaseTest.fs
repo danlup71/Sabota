@@ -594,6 +594,15 @@ type TestApp =
             Assert.True(count >= 1, $"Expected at least 1 candidate of kind {kind}, found {count}")
             candidates
 
+    /// Assert that the candidates list contains exactly one custom mutation with the given name.
+    /// Returns a function MutationCandidate list -> MutationCandidate list for pipeline chaining.
+    static member Assert_CustomMutationKind_Has (name : string) : MutationCandidate list -> MutationCandidate list =
+        fun candidates ->
+            let kind = MutationKind.Custom name
+            let count = candidates |> List.fold (fun acc candidate -> if candidate.Kind = kind then acc + 1 else acc) 0
+            Assert.Equal(1, count)
+            candidates
+
     /// Assert that the candidates list contains exactly the expected count of mutations of the given Kind.
     /// Returns a function MutationCandidate list -> MutationCandidate list for pipeline chaining.
     static member Assert_MutationKind_Count (kind : BuiltInMutation) (expected : int) : MutationCandidate list -> MutationCandidate list =
@@ -735,7 +744,7 @@ type TestApp =
         let baseDir = TestApp.CreateSimulatedBaseDir()
         let filePath = TestApp.CreateFileWithContent(baseDir, "test.fs", source)
         let parsed = TestApp.parseSource source
-        let candidates = Sabota.Visitor.findMutationCandidates categories filePath parsed
+        let candidates = Sabota.Visitor.findMutationCandidates Map.empty categories filePath parsed
         let candidate = candidates |> List.find (fun c -> c.Kind = BuiltIn kind)
         let enriched = Sabota.MuationDefinitions.enrich Map.empty candidate
         (baseDir, filePath, enriched)
@@ -857,6 +866,13 @@ type TestApp =
             Assert.True(List.contains category config.Categories, $"Expected category {category} in config categories")
             config
 
+    /// Assert that a ConfigDefaults record has the expected custom mutation definitions.
+    /// Returns a function ConfigDefaults -> ConfigDefaults for pipeline chaining.
+    static member Assert_Config_CustomMutations_Equals (expected : Map<string, Sabota.MutationTypes.MutationDefinition>) : ConfigDefaults -> ConfigDefaults =
+        fun config ->
+            Assert.True((expected = config.CustomMutations), "Custom mutation definitions did not match")
+            config
+
     /// Assert that a MutationDiscoverySummary has the expected total number of files.
     /// Returns a function MutationDiscoverySummary -> MutationDiscoverySummary for pipeline chaining.
     static member Assert_Discovery_TotalFiles (expected : int) : MutationDiscoverySummary -> MutationDiscoverySummary =
@@ -906,7 +922,7 @@ type TestApp =
 
     /// Create a JSON config file with the specified fields and return its path.
     /// Returns the full path to the created config file.
-    static member CreateConfigFile(baseDir : string, fileName : string, testProject : string, solutionRoot : string, file : string option, directory : string option, categories : (string * bool) list) : string =
+    static member CreateConfigFile(baseDir : string, fileName : string, testProject : string, solutionRoot : string, file : string option, directory : string option, categories : (string * bool) list, ?customMutations : (string * bool * Sabota.MutationTypes.MutationDefinition) list) : string =
         let escape = TestApp.escapeJsonString
         let categoriesJson =
             categories
@@ -917,6 +933,24 @@ type TestApp =
             |> String.concat ",\n"
         let fileValue = Option.defaultValue "" file |> escape
         let dirValue = Option.defaultValue "" directory |> escape
+        let customMutationsJson =
+            match customMutations with
+            | None -> ""
+            | Some mutations ->
+                let mutationEntries =
+                    mutations
+                    |> List.map (fun (name, enabled, definition) ->
+                        let enabledValue = if enabled then "true" else "false"
+                        sprintf "        {\"name\": \"%s\", \"enabled\": %s, \"original\": \"%s\", \"replacement\": \"%s\", \"description\": \"%s\", \"survivorInterpretation\": \"%s\"}"
+                            (escape name)
+                            enabledValue
+                            (escape definition.Original)
+                            (escape definition.Replacement)
+                            (escape definition.Description)
+                            (escape definition.SurvivorInterpretation)
+                    )
+                    |> String.concat ",\n"
+                ",\n    \"customMutations\": [\n" + mutationEntries + "\n    ]"
         let json =
             "{\n" +
             sprintf "    \"testProject\": \"%s\",\n" (escape testProject) +
@@ -926,7 +960,8 @@ type TestApp =
             "    \"categories\":\n" +
             "    {\n" +
             categoriesJson + "\n" +
-            "    }\n" +
+            "    }" +
+            customMutationsJson + "\n" +
             "}"
         let path = Path.Combine(baseDir, fileName)
         File.WriteAllText(path, json)

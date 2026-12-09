@@ -10,6 +10,8 @@ open Sabota.Visitor
 open Sabota.Files
 open TestApp
 
+let findMutationCandidates = findMutationCandidates Map.empty
+
 // --- createWorkFolder tests ---
 
 [<Fact>]

@@ -20,6 +20,7 @@ let ``01. when config file does not exist, returns empty defaults`` () =
     |> TestApp.Assert_Config_File None
     |> TestApp.Assert_Config_Directory None
     |> TestApp.Assert_Config_Categories_Count 9
+    |> TestApp.Assert_Config_CustomMutations_Equals Map.empty
     |> ignore
 
 
@@ -344,6 +345,35 @@ let ``12. when config file has relative directory field, it is resolved to absol
         // Assert
         config
         |> TestApp.Assert_Config_Directory (Some expectedDir)
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``13. when config includes custom mutations, only enabled definitions are mapped`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let configPath =
+        TestApp.CreateConfigFile(
+            baseDir, Stub.ConfigFileName,
+            Stub.TestProjectName,
+            Stub.SolutionRootName,
+            None,
+            None,
+            [(Stub.ConfiguredCategoryName, true)],
+            customMutations =
+                [ (Stub.ConfiguredCustomMutationName, true, Stub.ConfiguredCustomMutationDefinition)
+                  (Stub.DisabledCustomMutationName, false, Stub.ConfiguredCustomMutationDefinition) ]
+        )
+
+    try
+        // Act
+        let config = Sabota.Config.loadConfig configPath
+
+        // Assert
+        config
+        |> TestApp.Assert_Config_CustomMutations_Equals Stub.ConfiguredCustomMutationDefinitions
         |> ignore
     finally
         TestApp.CleanSimulatedEnvironment baseDir

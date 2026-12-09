@@ -138,12 +138,21 @@ type FileTarget =
     | Directories of string list
     static member Empty() : FileTarget = Files []
 
+type MutationDefinition =
+    {
+        Original : string
+        Replacement : string
+        Description : string
+        SurvivorInterpretation : string
+    }
+
 type ConfigDefaults = {
     TestProject : string
     SolutionRoot : string
     File : string option
     Directory : string option
     Categories : MutationCategory list
+    CustomMutations : Map<string, MutationDefinition>
 }
 
     

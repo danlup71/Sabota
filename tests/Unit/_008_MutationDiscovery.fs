@@ -7,6 +7,9 @@ open Xunit
 open Sabota.MutationCandidates
 open TestApp
 
+let discoverMutationsForFile = Sabota.Mutator.discoverMutationsForFile Map.empty
+let discoverAllMutations = Sabota.Mutator.discoverAllMutations Map.empty
+
 // --- discoverMutationsForFile tests ---
 
 [<Fact>]
@@ -297,6 +300,42 @@ let ``14. when file contains complex expressions, all mutation candidates are di
         |> TestApp.Assert_MutationKind_Has BuiltInMutation.AndToOr
         |> TestApp.Assert_MutationKind_Has BuiltInMutation.SomeToNone
         |> TestApp.Assert_MutationKind_Has BuiltInMutation.PlusToMinus
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``15. when an enabled custom definition matches source text, the candidate is enriched and applicable`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let source = Stub.ConfiguredCustomMutationSource
+    let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, source)
+
+    try
+        // Act
+        let candidates =
+            Sabota.Mutator.discoverMutationsForFile
+                Stub.ConfiguredCustomMutationDefinitions
+                filePath
+                Stub.AllMutationCategories
+
+        // Assert
+        candidates
+        |> TestApp.Assert_Candidates_Count 1
+        |> TestApp.Assert_CustomMutationKind_Has Stub.ConfiguredCustomMutationName
+        |> List.head
+        |> TestApp.Assert_Enriched_Original Stub.ConfiguredCustomMutationOriginal
+        |> TestApp.Assert_Enriched_Replacement Stub.ConfiguredCustomMutationReplacement
+        |> TestApp.Assert_Enriched_SurvivorInterpretation Stub.ConfiguredCustomMutationSurvivorInterpretation
+        |> ignore
+
+        candidates
+        |> List.head
+        |> Sabota.Files.applyMutation
+
+        filePath
+        |> TestApp.Assert_FileContent_Contains Stub.ConfiguredCustomMutationReplacement
         |> ignore
     finally
         TestApp.CleanSimulatedEnvironment baseDir

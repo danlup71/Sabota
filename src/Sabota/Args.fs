@@ -169,6 +169,7 @@ let loadSettings () : Result<ConfigDefaults, MultiError> =
                 File = fileOpt
                 Directory = directoryOpt
                 Categories = mutationCategories
+                CustomMutations = config.CustomMutations
             }
 
         Result.Ok mergedConfig

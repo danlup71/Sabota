@@ -73,6 +73,49 @@ let parseCategoriesString (categoriesStr : string) : MutationCategory list =
     )
     |> Array.toList
 
+let parseCustomMutationsElement (customMutationsElement : JsonElement) : Map<string, MutationDefinition> =
+    if customMutationsElement.ValueKind = JsonValueKind.Array then
+        customMutationsElement.EnumerateArray()
+        |> Seq.choose (fun mutationElement ->
+            if mutationElement.ValueKind <> JsonValueKind.Object then
+                None
+            else
+                let mutable enabledElement = Unchecked.defaultof<JsonElement>
+                let mutable nameElement = Unchecked.defaultof<JsonElement>
+                let mutable originalElement = Unchecked.defaultof<JsonElement>
+                let mutable replacementElement = Unchecked.defaultof<JsonElement>
+                let mutable descriptionElement = Unchecked.defaultof<JsonElement>
+                let mutable survivorInterpretationElement = Unchecked.defaultof<JsonElement>
+
+                let hasEnabled = mutationElement.TryGetProperty("enabled", &enabledElement)
+                let hasName = mutationElement.TryGetProperty("name", &nameElement)
+                let hasOriginal = mutationElement.TryGetProperty("original", &originalElement)
+                let hasReplacement = mutationElement.TryGetProperty("replacement", &replacementElement)
+                let hasDescription = mutationElement.TryGetProperty("description", &descriptionElement)
+                let hasSurvivorInterpretation = mutationElement.TryGetProperty("survivorInterpretation", &survivorInterpretationElement)
+
+                if hasEnabled && enabledElement.ValueKind = JsonValueKind.True
+                   && hasName && nameElement.ValueKind = JsonValueKind.String
+                   && hasOriginal && originalElement.ValueKind = JsonValueKind.String
+                   && hasReplacement && replacementElement.ValueKind = JsonValueKind.String
+                   && hasDescription && descriptionElement.ValueKind = JsonValueKind.String
+                   && hasSurvivorInterpretation && survivorInterpretationElement.ValueKind = JsonValueKind.String then
+                    let name = nameElement.GetString()
+                    Some (
+                        name,
+                        { Original = originalElement.GetString()
+                          Replacement = replacementElement.GetString()
+                          Description = descriptionElement.GetString()
+                          SurvivorInterpretation = survivorInterpretationElement.GetString() }
+                    )
+                else
+                    None
+        )
+        |> Map.ofSeq
+    else
+        printfn "Warning: 'customMutations' is not an array, using no custom mutations"
+        Map.empty
+
 
 let resolvePathRelativeToConfig (configPath : string) (path : string) : string =
     let configDir =
@@ -121,7 +164,8 @@ let initConfig () : bool =
                 "categories":
                 {
             """ + categoriesJson + """
-                }
+                },
+                "customMutations": []
             }"""
         File.WriteAllText(path, json)
         printfn $"Created config file at '%s{path}'"
@@ -136,6 +180,7 @@ let loadConfig (configPath : string) : ConfigDefaults =
             File = None
             Directory = None
             Categories = allCategories ()
+            CustomMutations = Map.empty
         }
     else
         let json = File.ReadAllText configPath
@@ -165,12 +210,20 @@ let loadConfig (configPath : string) : ConfigDefaults =
                 printfn "Warning: 'categories' key not found in config, using all categories"
                 allCategories ()
 
+        let customMutations =
+            let mutable elem : JsonElement = Unchecked.defaultof<JsonElement>
+            if root.TryGetProperty("customMutations", &elem) then
+                parseCustomMutationsElement elem
+            else
+                Map.empty
+
         {
             TestProject = Option.defaultValue "" testProject
             SolutionRoot = Option.defaultValue "" solutionRoot
             File = file
             Directory = directory
             Categories = categories
+            CustomMutations = customMutations
         }
 
 

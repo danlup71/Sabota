@@ -183,7 +183,7 @@ let createMutationResult (candidate: MutationCandidate) (source: string) (outcom
     }
     
 /// Parse a single file and return all mutation candidates enriched with definitions.
-let discoverMutationsForFile (file : string) (mutationCategories : MutationCategory list) : MutationCandidate list =
+let discoverMutationsForFile (customDefinitions: Map<string, MutationDefinition>) (file : string) (mutationCategories : MutationCategory list) : MutationCandidate list =
     let source = File.ReadAllText(file)
 
     let parsingOptions =
@@ -199,15 +199,15 @@ let discoverMutationsForFile (file : string) (mutationCategories : MutationCateg
             parsingOptions)
         |> Async.RunSynchronously
 
-    findMutationCandidates mutationCategories file parseResult.ParseTree
-    |> List.map (enrich Map.empty)
+    findMutationCandidates customDefinitions mutationCategories file parseResult.ParseTree
+    |> List.map (enrich customDefinitions)
 
 /// Scan all target files and return a summary of discovered mutations per file.
-let discoverAllMutations (files : string list) (mutationCategories : MutationCategory list) : MutationDiscoverySummary =
+let discoverAllMutations (customDefinitions: Map<string, MutationDefinition>) (files : string list) (mutationCategories : MutationCategory list) : MutationDiscoverySummary =
     let fileSummaries, allCandidates =
         files
         |> List.map (fun file ->
-            let candidates = discoverMutationsForFile file mutationCategories
+            let candidates = discoverMutationsForFile customDefinitions file mutationCategories
             { File = file; MutationCount = List.length candidates }, candidates
         )
         |> List.unzip
@@ -230,7 +230,7 @@ let discoverAllMutations (files : string list) (mutationCategories : MutationCat
     }
 
 
-let processFile (file : string) (workFolder : string) (workTestPrj : string) mutationCategories solutionRoot (collector : TimingCollector) (splitMode : bool) (testArtifactCache : string option) (solutionArtifactCache : string option) (onTestPrefix : int * string -> unit) (onTestSuffix : TestRunnerOutcome * Stopwatch -> unit) : list<MutationResult> =
+let processFile (file : string) (workFolder : string) (workTestPrj : string) mutationCategories (customDefinitions: Map<string, MutationDefinition>) solutionRoot (collector : TimingCollector) (splitMode : bool) (testArtifactCache : string option) (solutionArtifactCache : string option) (onTestPrefix : int * string -> unit) (onTestSuffix : TestRunnerOutcome * Stopwatch -> unit) : list<MutationResult> =
     // Restore build artifacts at file boundary so each file starts from a clean baseline
     // Within a file, obj/bin persist to enable incremental compilation
     let workTestPrjDir =
@@ -264,7 +264,7 @@ let processFile (file : string) (workFolder : string) (workTestPrj : string) mut
 
     // Time candidate discovery
     let candidatesSw = Stopwatch.StartNew()
-    let candidates = findMutationCandidates mutationCategories file parseResult.ParseTree |> List.map (enrich Map.empty)
+    let candidates = findMutationCandidates customDefinitions mutationCategories file parseResult.ParseTree |> List.map (enrich customDefinitions)
     stopAndRecord collector "find candidates" candidatesSw |> ignore
 
     let fileName = Path.GetFileName file

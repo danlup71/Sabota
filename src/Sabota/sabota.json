@@ -3,8 +3,7 @@
     "solutionRoot": "../../../../../resources/",
     "file": "",
     "directory": "",
-    "categories":
-    {
+    "categories": {
         "Equality": false,
         "RelationalBoundary": false,
         "RelationalReversal": false,
@@ -14,5 +13,16 @@
         "Option": true,
         "ReturnListValue": true,
         "ControlFlow": false
-    }
+    },
+    "customMutations": [
+        {
+            "name": "YesToNo",
+            "enabled": true,
+
+            "original": "Yes",
+            "replacement": "No",
+            "description": "Replace Yes with No",
+            "survivorInterpretation": "Tests did not detect that Yes was replaced with No."
+        }
+    ]
 }

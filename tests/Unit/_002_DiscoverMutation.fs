@@ -6,6 +6,8 @@ open Sabota.MutationCandidates
 open Sabota.Visitor
 open TestApp
 
+let findMutationCandidates = findMutationCandidates Map.empty
+
 let mutationCategories = Stub.AllMutationCategories
 let testFile = "test.fs"
 

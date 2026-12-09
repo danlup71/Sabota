@@ -1,5 +1,7 @@
 ﻿module Sabota.Visitor
 
+open System
+open System.IO
 open System.Linq
 open FSharp.Compiler.Syntax
 open FSharp.Compiler.Text
@@ -9,7 +11,7 @@ open Sabota.MutationTypes
 
 // TODO danlup after prototyping refactor out with a proper algorithm 
 
-let findMutationCandidates mutationCategories  (file: string) (parsedInput: ParsedInput) : MutationCandidate list =
+let findMutationCandidates (customDefinitions: Map<string, MutationDefinition>) mutationCategories (file: string) (parsedInput: ParsedInput) : MutationCandidate list =
     let mutable nextId : MutationId = 1
     let mutable acc : MutationCandidate list = []
     let enabledCategories : MutationCategory list = mutationCategories
@@ -248,5 +250,44 @@ let findMutationCandidates mutationCategories  (file: string) (parsedInput: Pars
     match parsedInput with
     | ParsedInput.ImplFile(ParsedImplFileInput(contents = modules)) -> modules |> List.iter visitModule
     | ParsedInput.SigFile _ -> ()
+
+    if not customDefinitions.IsEmpty then
+        let source = File.ReadAllText file
+
+        let positionAt (offset: int) (isStart: bool) =
+            let mutable line = 1
+            let mutable column = 0
+            let mutable index = 0
+
+            while index < offset do
+                match source[index] with
+                | '\r' when index + 1 < source.Length && source[index + 1] = '\n' -> ()
+                | '\r'
+                | '\n' ->
+                    line <- line + 1
+                    column <- 0
+                | _ -> column <- column + 1
+                index <- index + 1
+
+            FSharp.Compiler.Text.Position.mkPos line (if isStart then column + 1 else column)
+
+        let addMatches name (definition: MutationDefinition) =
+            if not (String.IsNullOrEmpty definition.Original) then
+                let rec addMatch startIndex =
+                    let matchIndex = source.IndexOf(definition.Original, startIndex, StringComparison.Ordinal)
+                    if matchIndex >= 0 then
+                        let matchEnd = matchIndex + definition.Original.Length
+                        let range =
+                            FSharp.Compiler.Text.Range.mkRange
+                                file
+                                (positionAt matchIndex true)
+                                (positionAt matchEnd false)
+                        addCandidate (MutationKind.Custom name) range
+                        addMatch matchEnd
+
+                addMatch 0
+
+        customDefinitions
+        |> Map.iter addMatches
 
     List.rev acc

@@ -46,14 +46,49 @@ let CustomMutationKindName = "test custom mutation"
 
 /// Definition associated with the custom mutation kind used in consistency tests.
 let CustomMutationDefinition : MutationDefinition =
-    { Original = "custom original"
-      Replacement = "custom replacement"
-      Description = "Custom mutation definition used in tests."
-      SurvivorInterpretation = "The tests did not detect the custom mutation." }
+    { Original = "Yes"
+      Replacement = "No"
+      Description = "Replace Yes with No."
+      SurvivorInterpretation = "The tests did not detect that Yes was replaced with No." }
 
 /// Custom mutation definitions keyed by the custom mutation kind identifier.
 let CustomMutationDefinitions : Map<string, MutationDefinition> =
     Map.ofList [ CustomMutationKindName, CustomMutationDefinition ]
+
+/// Name used for a custom mutation configured in the enabled mutation tests.
+let ConfiguredCustomMutationName = "YesToNo"
+
+/// Built-in category name written in the custom mutation configuration test.
+let ConfiguredCategoryName = "Equality"
+
+/// Name used for a disabled custom mutation in configuration tests.
+let DisabledCustomMutationName = "NoToYes"
+
+/// Original text used by the enabled custom mutation in configuration tests.
+let ConfiguredCustomMutationOriginal = "Yes"
+
+/// Replacement text used by the enabled custom mutation in configuration tests.
+let ConfiguredCustomMutationReplacement = "No"
+
+/// Description used by the enabled custom mutation in configuration tests.
+let ConfiguredCustomMutationDescription = "Replace Yes with No."
+
+/// Survivor interpretation used by the enabled custom mutation in configuration tests.
+let ConfiguredCustomMutationSurvivorInterpretation = "The tests did not detect that Yes was replaced with No."
+
+/// Definition loaded from configuration in custom mutation tests.
+let ConfiguredCustomMutationDefinition : MutationDefinition =
+    { Original = ConfiguredCustomMutationOriginal
+      Replacement = ConfiguredCustomMutationReplacement
+      Description = ConfiguredCustomMutationDescription
+      SurvivorInterpretation = ConfiguredCustomMutationSurvivorInterpretation }
+
+/// Configured custom mutation definitions keyed by their configuration names.
+let ConfiguredCustomMutationDefinitions : Map<string, MutationDefinition> =
+    Map.ofList [ ConfiguredCustomMutationName, ConfiguredCustomMutationDefinition ]
+
+/// F# source used to verify custom mutation discovery and application.
+let ConfiguredCustomMutationSource = $"let response = {ConfiguredCustomMutationOriginal}"
 
 /// Default test project file name used in validate tests.
 let TestProjectName = "test.fsproj"
