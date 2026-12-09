@@ -14,8 +14,8 @@ let AllMutationCategories : MutationCategory list =
       ReturnListValue
       ControlFlow ]
 
-/// All MutationKind values for test consistency checks.
-let AllMutationKinds : BuiltInMutation list =
+/// All built-in MutationKind values for test consistency checks.
+let AllMutationKinds : MutationKind list =
     [ EqualityToInequality
       InequalityToEquality
       TrueToFalse
@@ -38,6 +38,10 @@ let AllMutationKinds : BuiltInMutation list =
       ReturnListValueToEmpty
       ConditionToNotCondition
       NotConditionToCondition ]
+    |> List.map BuiltIn
+
+/// Name used to identify a custom mutation kind in consistency tests.
+let CustomMutationKindName = "test custom mutation"
 
 /// Default test project file name used in validate tests.
 let TestProjectName = "test.fsproj"

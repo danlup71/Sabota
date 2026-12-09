@@ -90,7 +90,7 @@ let ``04. when discovery is limited to one category, only that category is retur
         candidates
         |> TestApp.Assert_MutationKind_Has BuiltInMutation.EqualityToInequality
         |> fun c ->
-            let hasNonEquality = c |> List.exists (fun cand -> cand.Kind <> BuiltInMutation.EqualityToInequality)
+            let hasNonEquality = c |> List.exists (fun cand -> cand.Kind <> BuiltIn BuiltInMutation.EqualityToInequality)
             Assert.False(hasNonEquality, "Expected only Equality category mutations")
             c
         |> ignore
@@ -109,7 +109,7 @@ let ``05. when discovered candidates are enriched, original and replacement are 
         let candidates = discoverMutationsForFile filePath Stub.AllMutationCategories
 
         // Assert
-        let candidate = candidates |> List.find (fun c -> c.Kind = BuiltInMutation.TrueToFalse)
+        let candidate = candidates |> List.find (fun c -> c.Kind = BuiltIn BuiltInMutation.TrueToFalse)
         candidate
         |> TestApp.Assert_Enriched_Original "true"
         |> TestApp.Assert_Enriched_Replacement "false"

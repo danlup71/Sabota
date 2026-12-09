@@ -168,7 +168,7 @@ let ``11. MutationResult contains all required fields`` () =
     // Act
     {
         MutationId = 1
-        MutationType = TrueToFalse
+        MutationType = BuiltIn TrueToFalse
         File = "test.fs"
         Range = range
         Original = "true"
@@ -204,7 +204,7 @@ let ``12. full pipeline generates MutationResult with previews`` () =
         // Act
         let parsed = TestApp.parseSource source
         let candidates = findMutationCandidates Stub.AllMutationCategories fileFs parsed |> List.map enrich
-        let candidate = candidates |> List.find (fun c -> c.Kind = BuiltInMutation.TrueToFalse)
+        let candidate = candidates |> List.find (fun c -> c.Kind = BuiltIn BuiltInMutation.TrueToFalse)
         let outcome = { Status = Survived; Interpretation = "Tests did not detect the change." }
         
         {
@@ -314,7 +314,7 @@ let check x =
     let candidates = findMutationCandidates Stub.AllMutationCategories "test.fs" parsed |> List.map enrich
 
     // Act
-    let conditionToNot = candidates |> List.filter (fun c -> c.Kind = BuiltInMutation.ConditionToNotCondition)
+    let conditionToNot = candidates |> List.filter (fun c -> c.Kind = BuiltIn BuiltInMutation.ConditionToNotCondition)
     Assert.Single conditionToNot |> ignore
 
     let candidate = conditionToNot[0]

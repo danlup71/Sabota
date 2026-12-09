@@ -12,6 +12,7 @@ type MutationCategory =
     | Option
     | ReturnListValue
     | ControlFlow
+    | Custom of string
 
 type BuiltInMutation =
 
@@ -59,9 +60,10 @@ type BuiltInMutation =
 
 type MutationKind =
      | BuiltIn of BuiltInMutation
+     | Custom of string
     
     
-let getCategory = function
+let private getBuiltInCategory = function
     | EqualityToInequality
     | InequalityToEquality ->
         Equality
@@ -102,7 +104,10 @@ let getCategory = function
     | NotConditionToCondition ->
         ControlFlow
 
-    
+let getCategory = function
+    | BuiltIn kind -> getBuiltInCategory kind
+    | MutationKind.Custom name -> MutationCategory.Custom name
+
 type MutationStatus =
 | Killed
 | Survived
@@ -117,7 +122,7 @@ type MutationOutcome =
 type MutationResult =
     {
         MutationId: int
-        MutationType: BuiltInMutation
+        MutationType: MutationKind
         File: string
         Range: FSharp.Compiler.Text.Range
         Original: string

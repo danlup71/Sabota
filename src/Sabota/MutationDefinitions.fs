@@ -11,7 +11,7 @@ type MutationDefinition =
         SurvivorInterpretation : string
     }
 
-let getDefinition = function 
+let private getBuiltInDefinition = function
     | MutationTypes.BuiltInMutation.EqualityToInequality ->
         { Original = "="
           Replacement = "<>"
@@ -143,6 +143,12 @@ let getDefinition = function
           Replacement = "if condition then"
           Description = "Negated if condition removed 'not'."
           SurvivorInterpretation = "The tests did not detect that a negated if condition had its negation removed." }
+
+let getDefinition kind =
+    match kind with
+    | MutationTypes.BuiltIn builtInKind -> getBuiltInDefinition builtInKind
+    | MutationTypes.MutationKind.Custom customKind ->
+        invalidArg (nameof kind) $"Custom mutation kind '{customKind}' does not have a registered definition."
 
 let enrich (candidate:MutationCandidate) =
     let definition =

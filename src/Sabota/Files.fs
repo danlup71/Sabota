@@ -222,7 +222,7 @@ let applyMutation (mutation: MutationCandidate) : unit =
         // before the '[' (e.g., in "returnCollection[0]", the range may start at 'n' instead of '[').
         // Find the actual '[' within the innerText and adjust the leading text accordingly.
         let leadingExtra, actualInner =
-            if mutation.Kind = BuiltInMutation.ReturnListValueToEmpty && innerText <> "" then
+            if mutation.Kind = BuiltIn (BuiltInMutation.ReturnListValueToEmpty) && innerText <> "" then
                 let bracketIndex = innerText.IndexOf('[')
                 if bracketIndex > 0 then
                     let extra = innerText.Substring(0, bracketIndex)
@@ -236,9 +236,9 @@ let applyMutation (mutation: MutationCandidate) : unit =
         // For ControlFlow mutations, construct the replacement from the actual source text
         if actualInner <> "" then
             match mutation.Kind with
-            | BuiltInMutation.ConditionToNotCondition ->
+            | BuiltIn (BuiltInMutation.ConditionToNotCondition) ->
                 replacement <- $"not ({actualInner})"
-            | BuiltInMutation.NotConditionToCondition ->
+            | BuiltIn (BuiltInMutation.NotConditionToCondition) ->
                 replacement <- stripNot actualInner
             | _ -> ()
 
@@ -258,7 +258,7 @@ let applyMutation (mutation: MutationCandidate) : unit =
         
         // For ReturnListValueToEmpty, preserve leading characters before '[' in multi-line case too
         let multiLineLeadingExtra =
-            if mutation.Kind = BuiltInMutation.ReturnListValueToEmpty then
+            if mutation.Kind = BuiltIn (BuiltInMutation.ReturnListValueToEmpty) then
                 let rangeText =
                     let rangeLen = min (endCol - startCol) (startLineText.Length - startCol)
                     if startCol < startLineText.Length && rangeLen > 0 then

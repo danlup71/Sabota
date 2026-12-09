@@ -449,6 +449,13 @@ type TestApp =
             Assert.True(List.contains category categories, $"Category {category} not in the list")
             category
 
+    /// Assert that a mutation category matches the expected category.
+    /// Returns a function MutationCategory -> MutationCategory for pipeline chaining.
+    static member Assert_Category_Equal (expected : MutationCategory) : MutationCategory -> MutationCategory =
+        fun category ->
+            Assert.Equal(expected, category)
+            category
+
     /// Assert that a MutationDefinition has non-empty Original and Replacement fields.
     /// Returns a function MutationDefinition -> MutationDefinition for pipeline chaining.
     static member Assert_Mutation_Definition_NonEmpty: Sabota.MuationDefinitions.MutationDefinition -> Sabota.MuationDefinitions.MutationDefinition =
@@ -457,11 +464,26 @@ type TestApp =
             Assert.False(String.IsNullOrEmpty def.Replacement, "Definition has empty Replacement")
             def
 
+    /// Assert that a custom mutation kind cannot be used without a registered definition.
+    /// Returns a function MutationKind -> MutationKind for pipeline chaining.
+    static member Assert_CustomMutationDefinition_Unregistered : MutationKind -> MutationKind =
+        fun kind ->
+            let error = Assert.Throws<ArgumentException>(fun () -> Sabota.MuationDefinitions.getDefinition kind |> ignore)
+            Assert.Contains("does not have a registered definition", error.Message)
+            kind
+
     /// Assert that a string label is non-empty.
     /// Returns a function string -> string for pipeline chaining.
     static member Assert_Mutation_Label_NonEmpty: string -> string =
         fun label ->
             Assert.False(String.IsNullOrEmpty label, "Label is empty")
+            label
+
+    /// Assert that a mutation label matches the expected text.
+    /// Returns a function string -> string for pipeline chaining.
+    static member Assert_Mutation_Label_Equal (expected : string) : string -> string =
+        fun label ->
+            Assert.Equal(expected, label)
             label
 
     /// Assert that a string contains the expected substring.
@@ -489,7 +511,7 @@ type TestApp =
     /// Returns a function MutationResult -> MutationResult for pipeline chaining.
     static member Assert_MutationResult_Type_Equal (expected : BuiltInMutation) : MutationResult -> MutationResult =
         fun result ->
-            Assert.Equal(expected, result.MutationType)
+            Assert.Equal(BuiltIn expected, result.MutationType)
             result
 
     /// Assert that a MutationResult has the expected File path.
@@ -553,7 +575,7 @@ type TestApp =
     /// Returns a function MutationCandidate list -> MutationCandidate list for pipeline chaining.
     static member Assert_MutationKind_Has (kind : BuiltInMutation) : MutationCandidate list -> MutationCandidate list =
         fun candidates ->
-            let count = candidates |> List.fold (fun acc c -> if c.Kind = kind then acc + 1 else acc) 0
+            let count = candidates |> List.fold (fun acc c -> if c.Kind = BuiltIn kind then acc + 1 else acc) 0
             Assert.Equal(1, count)
             candidates
 
@@ -561,7 +583,7 @@ type TestApp =
     /// Returns a function MutationCandidate list -> MutationCandidate list for pipeline chaining.
     static member Assert_MutationKind_Contains (kind : BuiltInMutation) : MutationCandidate list -> MutationCandidate list =
         fun candidates ->
-            let count = candidates |> List.fold (fun acc c -> if c.Kind = kind then acc + 1 else acc) 0
+            let count = candidates |> List.fold (fun acc c -> if c.Kind = BuiltIn kind then acc + 1 else acc) 0
             Assert.True(count >= 1, $"Expected at least 1 candidate of kind {kind}, found {count}")
             candidates
 
@@ -569,7 +591,7 @@ type TestApp =
     /// Returns a function MutationCandidate list -> MutationCandidate list for pipeline chaining.
     static member Assert_MutationKind_Count (kind : BuiltInMutation) (expected : int) : MutationCandidate list -> MutationCandidate list =
         fun candidates ->
-            let count = candidates |> List.fold (fun acc c -> if c.Kind = kind then acc + 1 else acc) 0
+            let count = candidates |> List.fold (fun acc c -> if c.Kind = BuiltIn kind then acc + 1 else acc) 0
             Assert.Equal(expected, count)
             candidates
 
@@ -689,7 +711,7 @@ type TestApp =
     /// Returns a tuple of (baseDir, filePath, enrichedCandidate) for use in the test.
     /// The caller is responsible for cleaning up baseDir.
     /// Example:
-    ///   let baseDir, filePath, candidate = TestApp.CreateMutationTestEnv("let flag = true", MutationKind.TrueToFalse, categories)
+    ///   let baseDir, filePath, candidate = TestApp.CreateMutationTestEnv("let flag = true", TrueToFalse, categories)
     ///   try
     ///       applyMutation candidate
     ///       filePath |> TestApp.Assert_FileContent_Contains "false"
@@ -700,7 +722,7 @@ type TestApp =
         let filePath = TestApp.CreateFileWithContent(baseDir, "test.fs", source)
         let parsed = TestApp.parseSource source
         let candidates = Sabota.Visitor.findMutationCandidates categories filePath parsed
-        let candidate = candidates |> List.find (fun c -> c.Kind = kind)
+        let candidate = candidates |> List.find (fun c -> c.Kind = BuiltIn kind)
         let enriched = Sabota.MuationDefinitions.enrich candidate
         (baseDir, filePath, enriched)
 

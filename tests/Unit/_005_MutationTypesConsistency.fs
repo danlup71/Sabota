@@ -15,7 +15,7 @@ let ``01. all mutation kinds have a category mapping`` () =
     // Act & Assert
     |> List.iter (fun kind ->
         getCategory kind
-        |> TestApp.Assert_Category_InList  Stub.AllMutationCategories
+        |> TestApp.Assert_Category_InList Stub.AllMutationCategories
         |> ignore)
 
 [<Fact>]
@@ -61,7 +61,7 @@ let ``05. mutation kinds count matches type definition`` () =
     Assert.Equal(duCount, kinds.Length)
 
 [<Fact>]
-let ``06. mutation categories count matches type definition`` () =
+let ``06. mutation category constructors include one custom category beyond built-in categories`` () =
     // Arrange
     let categories = Stub.AllMutationCategories
     
@@ -70,4 +70,36 @@ let ``06. mutation categories count matches type definition`` () =
     let duCount = duCases.Length
     
     // Assert
-    Assert.Equal(duCount, categories.Length)
+    Assert.Equal(duCount, categories.Length + 1)
+
+[<Fact>]
+let ``07. when a custom mutation kind is categorized, its name identifies the category`` () =
+    // Arrange
+    let kind = MutationKind.Custom Stub.CustomMutationKindName
+
+    // Act
+    getCategory kind
+    // Assert
+    |> TestApp.Assert_Category_Equal (MutationCategory.Custom Stub.CustomMutationKindName)
+    |> ignore
+
+[<Fact>]
+let ``08. when a custom mutation kind is displayed, its name is used as the label`` () =
+    // Arrange
+    let kind = MutationKind.Custom Stub.CustomMutationKindName
+
+    // Act
+    mutationKindLabel kind
+    // Assert
+    |> TestApp.Assert_Mutation_Label_Equal $"Custom: {Stub.CustomMutationKindName}"
+    |> ignore
+
+[<Fact>]
+let ``09. when a custom mutation kind has no registered definition, lookup reports the missing definition`` () =
+    // Arrange
+    let kind = MutationKind.Custom Stub.CustomMutationKindName
+
+    // Act & Assert
+    kind
+    |> TestApp.Assert_CustomMutationDefinition_Unregistered
+    |> ignore

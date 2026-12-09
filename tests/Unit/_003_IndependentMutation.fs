@@ -239,8 +239,8 @@ let ``13. when two mutations run sequentially with restore, they do not interfer
     let parsed = TestApp.parseSource originalContent
     let candidates = findMutationCandidates Stub.AllMutationCategories env.FileFs parsed |> List.map enrich
 
-    let trueToFalse = candidates |> List.find (fun c -> c.Kind = BuiltInMutation.TrueToFalse)
-    let falseToTrue = candidates |> List.find (fun c -> c.Kind = BuiltInMutation.FalseToTrue)
+    let trueToFalse = candidates |> List.find (fun c -> c.Kind = BuiltIn BuiltInMutation.TrueToFalse)
+    let falseToTrue = candidates |> List.find (fun c -> c.Kind = BuiltIn BuiltInMutation.FalseToTrue)
 
     // Act
     let workFolder = createWorkFolder ()
@@ -416,7 +416,7 @@ let ``18. when candidate is enriched, metadata fields are preserved`` () =
     try
         let parsed = TestApp.parseSource source
         let candidates = findMutationCandidates Stub.AllMutationCategories filePath parsed
-        let candidate = candidates |> List.find (fun c -> c.Kind = BuiltInMutation.EqualityToInequality)
+        let candidate = candidates |> List.find (fun c -> c.Kind = BuiltIn BuiltInMutation.EqualityToInequality)
 
         // Act
         let enriched = enrich candidate
@@ -448,7 +448,7 @@ let ``19. when ReturnListValueToEmpty mutation is applied, leading identifier is
     try
         let parsed = TestApp.parseSource source
         let candidates = findMutationCandidates categories filePath parsed
-        let listToEmpty = candidates |> List.filter (fun c -> c.Kind = BuiltInMutation.ReturnListValueToEmpty)
+        let listToEmpty = candidates |> List.filter (fun c -> c.Kind = BuiltIn BuiltInMutation.ReturnListValueToEmpty)
 
         // Assert - at least one candidate exists
         Assert.True(listToEmpty.Length >= 1, "Expected at least one ReturnListValueToEmpty candidate")
@@ -485,7 +485,7 @@ let ``20. when ReturnListValueToEmpty mutation is applied on multiline source, l
     try
         let parsed = TestApp.parseSource source
         let candidates = findMutationCandidates categories filePath parsed
-        let listToEmpty = candidates |> List.filter (fun c -> c.Kind = BuiltInMutation.ReturnListValueToEmpty)
+        let listToEmpty = candidates |> List.filter (fun c -> c.Kind = BuiltIn BuiltInMutation.ReturnListValueToEmpty)
 
         // Assert - at least one candidate exists
         Assert.True(listToEmpty.Length >= 1, "Expected at least one ReturnListValueToEmpty candidate")

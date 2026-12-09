@@ -14,18 +14,19 @@ let findMutationCandidates mutationCategories  (file: string) (parsedInput: Pars
     let mutable acc : MutationCandidate list = []
     let enabledCategories : MutationCategory list = mutationCategories
 
-    let addCandidate (kind: BuiltInMutation) (r: range) =
+    let addCandidate (kind: MutationKind) (r: range) =
         let candidate = { Id = nextId; Kind = kind; File = file; Range = r; Original = ""; Replacement = ""; SurvivorInterpretation = "" }
         nextId <- nextId + 1
         acc <- candidate :: acc
 
-    let isEnabled (kind: BuiltInMutation) =
+    let isEnabled (kind: MutationKind) =
         getCategory kind
-        |> enabledCategories.Contains 
+        |> enabledCategories.Contains
         
     let tryAddMutationCandidate kind range =
-        if isEnabled kind then
-            addCandidate kind range    
+        let mutationKind = BuiltIn kind
+        if isEnabled mutationKind then
+            addCandidate mutationKind range
     
     let checkIdent (names: string list) (r: range) =
         match names with
@@ -76,7 +77,7 @@ let findMutationCandidates mutationCategories  (file: string) (parsedInput: Pars
 
     let discoverMutations (expr: SynExpr) =
         match expr with
-        | SynExpr.App(funcExpr = f; range = r) when isSomeIdent f && isEnabled SomeToNone ->
+        | SynExpr.App(funcExpr = f; range = r) when isSomeIdent f && isEnabled (BuiltIn SomeToNone) ->
             tryAddMutationCandidate SomeToNone r
         | SynExpr.LongIdent(longDotId = synLongIdent; range = m) ->
             let names = synLongIdent.LongIdent |> List.map _.idText
@@ -151,14 +152,14 @@ let findMutationCandidates mutationCategories  (file: string) (parsedInput: Pars
         | SynExpr.IfThenElse(ifExpr = e1; thenExpr = e2; elseExpr = e3Opt) ->
                                                     // Check if condition is negated with "not"
                                                     match e1 with
-                                                    | SynExpr.App(funcExpr = f; argExpr = arg; range = r) when isNotIdent f && isEnabled ConditionToNotCondition ->
+                                                    | SynExpr.App(funcExpr = f; argExpr = arg; range = r) when isNotIdent f && isEnabled (BuiltIn ConditionToNotCondition) ->
                                                         // Condition is "not (something)" - can remove the "not"
                                                         tryAddMutationCandidate NotConditionToCondition r
                                                         analyzeExpr f
                                                         analyzeExpr arg
                                                     | _ ->
                                                         // Condition is not negated - can add "not"
-                                                        if isEnabled ConditionToNotCondition then
+                                                        if isEnabled (BuiltIn ConditionToNotCondition) then
                                                             tryAddMutationCandidate ConditionToNotCondition e1.Range
                                                         analyzeExpr e1
                                                     analyzeExpr e2
