@@ -317,6 +317,7 @@ type TestRunnerOutcome =
     | TestsFailed
     | BuildFailed
     | TestsTimedOut
+    | BuildTimedOut
 
 type ProcessExecutionOutcome =
     | ProcessExited of int * string * string
@@ -358,6 +359,16 @@ let classifyTestProcessOutcome (processOutcome: ProcessExecutionOutcome) : TestR
     | ProcessExited(_, output, _) when output.Contains("Build FAILED") || output.Contains("error") -> BuildFailed
     | ProcessExited _ -> TestsFailed
 
+let classifyBuildProcessOutcome (processOutcome: ProcessExecutionOutcome) : TestRunnerOutcome option =
+    match processOutcome with
+    | ProcessTimedOut -> Some BuildTimedOut
+    | ProcessExited(0, _, _) -> None
+    | ProcessExited _ -> Some BuildFailed
+
+let runBuildWithTimeout (timeoutSeconds: int) (startInfo: ProcessStartInfo) : TestRunnerOutcome option =
+    runProcessWithTimeout timeoutSeconds startInfo
+    |> classifyBuildProcessOutcome
+
 /// Build the test project only once after copying the working tree.
 /// This allows using --no-restore during mutation iterations for better performance
 let build (filePath: string) : unit =
@@ -396,26 +407,17 @@ let test (filePath: string) (solutionRoot: string) (timeoutSeconds: int) (splitM
         let col = Option.defaultValue (createCollector ()) collector
         // Split mode: run build and test separately
         let buildSw = Stopwatch.StartNew()
-        let buildOutcome =
-            let startInfo = ProcessStartInfo()
-            startInfo.FileName <- "dotnet"
-            startInfo.Arguments <- $"build {filePath} --no-restore"
-            startInfo.WorkingDirectory <- solutionRoot
-            startInfo.UseShellExecute <- false
-            startInfo.RedirectStandardOutput <- true
-            startInfo.RedirectStandardError <- true
-            use proc = Process.Start(startInfo)
-            proc.WaitForExit()
-            let output = proc.StandardOutput.ReadToEnd()
-            let error = proc.StandardError.ReadToEnd()
-            buildSw.Stop()
-            record col "build" buildSw.Elapsed
-            match proc.ExitCode with
-            | 0 -> true
-            | _ ->
-                false
+        let startInfo = ProcessStartInfo()
+        startInfo.FileName <- "dotnet"
+        startInfo.Arguments <- $"build {filePath} --no-restore"
+        startInfo.WorkingDirectory <- solutionRoot
+        let buildOutcome = runBuildWithTimeout timeoutSeconds startInfo
+        buildSw.Stop()
+        record col "build" buildSw.Elapsed
 
-        if buildOutcome then
+        match buildOutcome with
+        | Some buildOutcome -> buildOutcome
+        | None ->
             let testSw = Stopwatch.StartNew()
             let startInfo = ProcessStartInfo()
             startInfo.FileName <- "dotnet"
@@ -428,8 +430,6 @@ let test (filePath: string) (solutionRoot: string) (timeoutSeconds: int) (splitM
             | ProcessTimedOut -> TestsTimedOut
             | ProcessExited(0, _, _) -> TestsPassed
             | ProcessExited _ -> TestsFailed
-        else
-            TestRunnerOutcome.BuildFailed
 
     else
         // Default mode: single test command

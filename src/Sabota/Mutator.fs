@@ -204,6 +204,11 @@ let mutationOutcomeFromTestRunnerOutcome (survivorInterpretation: string) (testO
             Status = MutationStatus.TimedOut
             Interpretation = "Test execution timed out."
         }
+    | TestRunnerOutcome.BuildTimedOut ->
+        {
+            Status = MutationStatus.TimedOut
+            Interpretation = "Build execution timed out."
+        }
     
 /// Parse a single file and return all mutation candidates enriched with definitions.
 let discoverMutationsForFile (customDefinitions: Map<string, MutationDefinition>) (file : string) (mutationCategories : MutationCategory list) : MutationCandidate list =

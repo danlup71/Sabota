@@ -970,11 +970,31 @@ type TestApp =
             Assert.Equal(TestsTimedOut, outcome)
             outcome
 
+    /// Assert that a timed out build process is classified as a build timeout.
+    /// Returns the TestRunnerOutcome for pipeline chaining.
+    static member Assert_BuildProcessOutcome_TimedOut : TestRunnerOutcome option -> TestRunnerOutcome =
+        fun outcome ->
+            match outcome with
+            | Some BuildTimedOut -> BuildTimedOut
+            | Some other ->
+                Assert.Fail($"Expected a build timeout, got {other}")
+                Unchecked.defaultof<TestRunnerOutcome>
+            | None ->
+                Assert.Fail("Expected a build timeout, but the build succeeded")
+                Unchecked.defaultof<TestRunnerOutcome>
+
     /// Assert that a mutation outcome has the expected status.
     /// Returns a function MutationOutcome -> MutationOutcome for pipeline chaining.
     static member Assert_MutationOutcome_Status_Equal (expected : MutationStatus) : MutationOutcome -> MutationOutcome =
         fun outcome ->
             Assert.Equal(expected, outcome.Status)
+            outcome
+
+    /// Assert that a mutation outcome has the expected interpretation.
+    /// Returns the MutationOutcome for pipeline chaining.
+    static member Assert_MutationOutcome_Interpretation_Equal (expected : string) : MutationOutcome -> MutationOutcome =
+        fun outcome ->
+            Assert.Equal(expected, outcome.Interpretation)
             outcome
 
     /// Assert that a MutationDiscoverySummary has the expected total number of files.
