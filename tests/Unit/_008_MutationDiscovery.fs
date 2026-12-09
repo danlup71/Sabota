@@ -339,3 +339,40 @@ let ``15. when an enabled custom definition matches source text, the candidate i
         |> ignore
     finally
         TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``16. when a custom union case appears in code and text, only the syntax expression is mutated`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let source = Stub.CustomUnionCaseSource
+    let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, source)
+    let expectedSource =
+        String.concat "\n"
+            [ Stub.CustomUnionCaseComment
+              Stub.CustomUnionCaseStringLiteral
+              Stub.CustomUnionCaseExpectedMutation ]
+
+    try
+        // Act
+        let candidates =
+            Sabota.Mutator.discoverMutationsForFile
+                Stub.CustomUnionCaseMutationDefinitions
+                filePath
+                [ MutationCategory.Custom Stub.CustomUnionCaseMutationName ]
+
+        // Assert
+        candidates
+        |> TestApp.Assert_Candidates_Count 1
+        |> TestApp.Assert_CustomMutationKind_Has Stub.CustomUnionCaseMutationName
+        |> ignore
+
+        candidates
+        |> List.head
+        |> Sabota.Files.applyMutation
+
+        filePath
+        |> TestApp.Assert_FileContent_Equal expectedSource
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir

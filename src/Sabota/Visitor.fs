@@ -1,7 +1,5 @@
 ﻿module Sabota.Visitor
 
-open System
-open System.IO
 open System.Linq
 open FSharp.Compiler.Syntax
 open FSharp.Compiler.Text
@@ -15,6 +13,9 @@ let findMutationCandidates (customDefinitions: Map<string, MutationDefinition>) 
     let mutable nextId : MutationId = 1
     let mutable acc : MutationCandidate list = []
     let enabledCategories : MutationCategory list = mutationCategories
+    
+    /// Prevent double-discovery of function identifiers already processed as application functions.
+    let mutable processedFunctionRanges : Set<int * int * int * int> = Set.empty
 
     let addCandidate (kind: MutationKind) (r: range) =
         let candidate = { Id = nextId; Kind = kind; File = file; Range = r; Original = ""; Replacement = ""; SurvivorInterpretation = "" }
@@ -29,7 +30,43 @@ let findMutationCandidates (customDefinitions: Map<string, MutationDefinition>) 
         let mutationKind = BuiltIn kind
         if isEnabled mutationKind then
             addCandidate mutationKind range
-    
+
+    let rangeKey (r: range) = r.StartLine, r.StartColumn, r.EndLine, r.EndColumn
+
+    let rec tryGetIdentifier (expr: SynExpr) =
+        match expr with
+        | SynExpr.Ident ident -> Some ([ ident.idText ], ident.idRange)
+        | SynExpr.LongIdent(longDotId = synLongIdent; range = r) ->
+            Some (synLongIdent.LongIdent |> List.map _.idText, r)
+        | SynExpr.Paren(expr = innerExpr) -> tryGetIdentifier innerExpr
+        | _ -> None
+
+    let identifierMatches (configuredName: string) (names: string list) =
+        let configuredNames = configuredName.Split('.', System.StringSplitOptions.RemoveEmptyEntries) |> Array.toList
+        configuredNames = names
+        || (configuredNames.Length = 1 && List.tryLast names = List.tryHead configuredNames)
+
+    let tryAddCustomCandidate name (definition: MutationDefinition) (expr: SynExpr) =
+        if not (System.String.IsNullOrWhiteSpace definition.Original) then
+            match expr with
+            | SynExpr.App(funcExpr = funcExpr; range = r) ->
+                match tryGetIdentifier funcExpr with
+                | Some (names, functionRange) when identifierMatches definition.Original names ->
+                    addCandidate (MutationKind.Custom name) r
+                    processedFunctionRanges <- processedFunctionRanges.Add(rangeKey functionRange)
+                | _ -> ()
+            | SynExpr.Ident ident ->
+                let r = ident.idRange
+                if not (processedFunctionRanges.Contains(rangeKey r))
+                   && identifierMatches definition.Original [ ident.idText ] then
+                    addCandidate (MutationKind.Custom name) r
+            | SynExpr.LongIdent(longDotId = synLongIdent; range = r) ->
+                let names = synLongIdent.LongIdent |> List.map _.idText
+                if not (processedFunctionRanges.Contains(rangeKey r))
+                   && identifierMatches definition.Original names then
+                    addCandidate (MutationKind.Custom name) r
+            | _ -> ()
+
     let checkIdent (names: string list) (r: range) =
         match names with
         | [ "op_Equality" ] | _ :: [ "op_Equality" ] | [ "=" ] -> tryAddMutationCandidate EqualityToInequality r
@@ -79,12 +116,21 @@ let findMutationCandidates (customDefinitions: Map<string, MutationDefinition>) 
 
     let discoverMutations (expr: SynExpr) =
         match expr with
-        | SynExpr.App(funcExpr = f; range = r) when isSomeIdent f && isEnabled (BuiltIn SomeToNone) ->
-            tryAddMutationCandidate SomeToNone r
+        | SynExpr.App(funcExpr = f; range = r) ->
+            if isSomeIdent f && isEnabled (BuiltIn SomeToNone) then
+                tryAddMutationCandidate SomeToNone r
+
+            customDefinitions
+            |> Map.iter (fun name definition -> tryAddCustomCandidate name definition expr)
         | SynExpr.LongIdent(longDotId = synLongIdent; range = m) ->
             let names = synLongIdent.LongIdent |> List.map _.idText
             checkIdent names m
-        | SynExpr.Ident(ident) -> checkIdent [ ident.idText ] ident.idRange
+            customDefinitions
+            |> Map.iter (fun name definition -> tryAddCustomCandidate name definition expr)
+        | SynExpr.Ident(ident) ->
+            checkIdent [ ident.idText ] ident.idRange
+            customDefinitions
+            |> Map.iter (fun name definition -> tryAddCustomCandidate name definition expr)
         | SynExpr.Const(constant = SynConst.Bool(true); range = r) -> tryAddMutationCandidate TrueToFalse r
         | SynExpr.Const(constant = SynConst.Bool(false); range = r) -> tryAddMutationCandidate FalseToTrue r
         | SynExpr.ArrayOrListComputed(isArray = false; range = r) -> tryAddMutationCandidate ReturnListValueToEmpty r
@@ -250,44 +296,5 @@ let findMutationCandidates (customDefinitions: Map<string, MutationDefinition>) 
     match parsedInput with
     | ParsedInput.ImplFile(ParsedImplFileInput(contents = modules)) -> modules |> List.iter visitModule
     | ParsedInput.SigFile _ -> ()
-
-    if not customDefinitions.IsEmpty then
-        let source = File.ReadAllText file
-
-        let positionAt (offset: int) (isStart: bool) =
-            let mutable line = 1
-            let mutable column = 0
-            let mutable index = 0
-
-            while index < offset do
-                match source[index] with
-                | '\r' when index + 1 < source.Length && source[index + 1] = '\n' -> ()
-                | '\r'
-                | '\n' ->
-                    line <- line + 1
-                    column <- 0
-                | _ -> column <- column + 1
-                index <- index + 1
-
-            FSharp.Compiler.Text.Position.mkPos line (if isStart then column + 1 else column)
-
-        let addMatches name (definition: MutationDefinition) =
-            if not (String.IsNullOrEmpty definition.Original) then
-                let rec addMatch startIndex =
-                    let matchIndex = source.IndexOf(definition.Original, startIndex, StringComparison.Ordinal)
-                    if matchIndex >= 0 then
-                        let matchEnd = matchIndex + definition.Original.Length
-                        let range =
-                            FSharp.Compiler.Text.Range.mkRange
-                                file
-                                (positionAt matchIndex true)
-                                (positionAt matchEnd false)
-                        addCandidate (MutationKind.Custom name) range
-                        addMatch matchEnd
-
-                addMatch 0
-
-        customDefinitions
-        |> Map.iter addMatches
 
     List.rev acc

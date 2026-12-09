@@ -90,6 +90,39 @@ let ConfiguredCustomMutationDefinitions : Map<string, MutationDefinition> =
 /// F# source used to verify custom mutation discovery and application.
 let ConfiguredCustomMutationSource = $"let response = {ConfiguredCustomMutationOriginal}"
 
+/// Name used for a custom mutation targeting an option union case.
+let CustomUnionCaseMutationName = "CustomSomeToNone"
+
+/// Definition used to verify custom mutations resolve union cases as syntax expressions.
+let CustomUnionCaseMutationDefinition : MutationDefinition =
+    { Original = "Some"
+      Replacement = "None"
+      Description = "Replace an option value with no value."
+      SurvivorInterpretation = "The tests did not detect that the option value was removed." }
+
+/// Custom union case mutation keyed by its configured name.
+let CustomUnionCaseMutationDefinitions : Map<string, MutationDefinition> =
+    Map.ofList [ CustomUnionCaseMutationName, CustomUnionCaseMutationDefinition ]
+
+/// Comment occurrence that must not be discovered as a custom mutation.
+let CustomUnionCaseComment = "// Some appears in this comment"
+
+/// String literal occurrence that must not be discovered as a custom mutation.
+let CustomUnionCaseStringLiteral = "let text = \"Some\""
+
+/// Union case application that should be replaced by the custom mutation.
+let CustomUnionCaseOriginalApplication = "let value : int option = Some 42"
+
+/// Union case application after the custom mutation is applied.
+let CustomUnionCaseExpectedMutation = "let value : int option = None"
+
+/// F# source containing a union case in code, a comment, and a string literal.
+let CustomUnionCaseSource =
+    String.concat "\n"
+        [ CustomUnionCaseComment
+          CustomUnionCaseStringLiteral
+          CustomUnionCaseOriginalApplication ]
+
 /// Default test project file name used in validate tests.
 let TestProjectName = "test.fsproj"
 
