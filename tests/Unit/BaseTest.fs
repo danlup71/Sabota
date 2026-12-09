@@ -6,6 +6,7 @@ open Xunit
 open Sabota.Args
 open Sabota.MutationTypes
 open Sabota.MutationCandidates
+open Sabota.Files
 open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.Text
 open FSharp.Compiler.Syntax
@@ -92,7 +93,7 @@ type TestApp =
             | Error msg ->
                 Assert.Fail($"Expected Ok, got Error: {msg}")
                 Unchecked.defaultof<ParsedArgs>
-            | Init ->
+            | Init _ ->
                 Assert.Fail("Expected Ok, got Init")
                 Unchecked.defaultof<ParsedArgs>
             | Help ->
@@ -143,7 +144,7 @@ type TestApp =
                 Assert.Contains(expected, msg)
             | Ok _ ->
                 Assert.Fail("Expected Error, got Ok")
-            | Init ->
+            | Init _ ->
                 Assert.Fail("Expected Error, got Init")
             | Help ->
                 Assert.Fail("Expected Error, got Help")
@@ -182,7 +183,7 @@ type TestApp =
             | Error msg ->
                 Assert.Fail($"Expected Ok, got Error: {msg}")
                 Unchecked.defaultof<ParsedArgs>
-            | Init ->
+            | Init _ ->
                 Assert.Fail("Expected Ok, got Init")
                 Unchecked.defaultof<ParsedArgs>
             | Help ->
@@ -206,16 +207,32 @@ type TestApp =
             Assert.Equal(None, parsed.SolutionRoot)
             parsed
 
-    /// Assert that the parse result is the Init variant.
-    /// Returns a function ParseResult -> unit for pipeline chaining.
-    static member Assert_ParseResult_IsInit() : ParseResult -> unit =
+    /// Assert that the parse result is the Init variant and return its parsed arguments.
+    /// Returns a function ParseResult -> ParsedArgs for pipeline chaining.
+    static member Assert_ParseResult_IsInit() : ParseResult -> ParsedArgs =
         fun result ->
             match result with
-            | Init -> ()
-            | Ok _ -> Assert.Fail("Expected Init, got Ok")
-            | Help -> Assert.Fail("Expected Init, got Help")
-            | Version -> Assert.Fail("Expected Init, got Version")
-            | Error msg -> Assert.Fail($"Expected Init, got Error: {msg}")
+            | Init parsed -> parsed
+            | Ok _ ->
+                Assert.Fail("Expected Init, got Ok")
+                Unchecked.defaultof<ParsedArgs>
+            | Help ->
+                Assert.Fail("Expected Init, got Help")
+                Unchecked.defaultof<ParsedArgs>
+            | Version ->
+                Assert.Fail("Expected Init, got Version")
+                Unchecked.defaultof<ParsedArgs>
+            | Error msg ->
+                Assert.Fail($"Expected Init, got Error: {msg}")
+                Unchecked.defaultof<ParsedArgs>
+
+    /// Assert that init discovery returns exactly the expected file paths.
+    /// Returns a function ParsedArgs -> ParsedArgs for pipeline chaining.
+    static member Assert_InitDiscoveryFiles_Equal(expected : string list) : ParsedArgs -> ParsedArgs =
+        fun parsed ->
+            let actual = discoverInitFiles parsed
+            Assert.Equal<string list>(List.sort expected, List.sort actual)
+            parsed
 
     /// Assert that the parse result is the Help variant.
     /// Returns a function ParseResult -> unit for pipeline chaining.
@@ -224,7 +241,7 @@ type TestApp =
             match result with
             | Help -> ()
             | Ok _ -> Assert.Fail("Expected Help, got Ok")
-            | Init -> Assert.Fail("Expected Help, got Init")
+            | Init _ -> Assert.Fail("Expected Help, got Init")
             | Version -> Assert.Fail("Expected Help, got Version")
             | Error msg -> Assert.Fail($"Expected Help, got Error: {msg}")
 
@@ -235,7 +252,7 @@ type TestApp =
             match result with
             | Version -> ()
             | Ok _ -> Assert.Fail("Expected Version, got Ok")
-            | Init -> Assert.Fail("Expected Version, got Init")
+            | Init _ -> Assert.Fail("Expected Version, got Init")
             | Help -> Assert.Fail("Expected Version, got Help")
             | Error msg -> Assert.Fail($"Expected Version, got Error: {msg}")
 
@@ -247,7 +264,7 @@ type TestApp =
             | Ok _ -> ()
             | Error msg ->
                 Assert.Fail($"Expected Ok, got Error: {msg}")
-            | Init ->
+            | Init _ ->
                 Assert.Fail("Expected Ok, got Init")
             | Help ->
                 Assert.Fail("Expected Ok, got Help")
@@ -272,7 +289,7 @@ type TestApp =
                 Assert.Contains(expected, msg)
             | Ok _ ->
                 Assert.Fail("Expected Error, got Ok")
-            | Init ->
+            | Init _ ->
                 Assert.Fail("Expected Error, got Init")
             | Help ->
                 Assert.Fail("Expected Error, got Help")

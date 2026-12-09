@@ -3,6 +3,7 @@ module Sabota.Files
 open System
 open System.Diagnostics
 open System.IO
+open Sabota.Args
 open Sabota.MutationCandidates
 open Sabota.MutationTypes
 open Sabota.Performance
@@ -99,6 +100,20 @@ let discoverFiles (target: FileTarget) : string list =
             |> Array.filter (fun f -> not (isExcludedFile f))
             |> Array.toList
         )
+
+/// Discover the source files selected by an init command's explicit paths.
+/// When no file or directory target is specified, the solution root is used; with no paths, no files are returned.
+let discoverInitFiles (args: ParsedArgs) : string list =
+    let target =
+        match args.Target with
+        | Some (Files files) -> Files (List.map Path.GetFullPath files)
+        | Some (Directories dirs) -> Directories (List.map Path.GetFullPath dirs)
+        | None ->
+            match args.SolutionRoot with
+            | Some solutionRoot -> Directories [Path.GetFullPath solutionRoot]
+            | None -> Files []
+
+    discoverFiles target
 
 /// Clean up the work folder after all files are processed
 let deleteWorkFolder (workFolder: string) : unit =

@@ -16,7 +16,7 @@ type ParsedArgs = {
 
 type ParseResult =
     | Ok of ParsedArgs
-    | Init
+    | Init of ParsedArgs
     | Help
     | Version
     | Error of string
@@ -70,31 +70,31 @@ let parseArgs (args : string[]) : ParseResult =
 
     loop 0
 
+    let target =
+        match filePath, directoryPath with
+        | Some fs, None -> Some (Files fs)
+        | None, Some ds -> Some (Directories ds)
+        | None, None -> None
+        | _, _ -> None
+
+    let parsedArgs = {
+        TestProject = testProject
+        SolutionRoot = solutionRoot
+        Target = target
+        Categories = categories
+        ConfigPath = configPath
+    }
+
     if isHelp then
         Help
     elif isVersion then
         Version
+    elif filePath.IsSome && directoryPath.IsSome then
+        Error "-f and -d are mutually exclusive; specify only one"
     elif isInit then
-        Init
+        Init parsedArgs
     else
-        // Check mutual exclusivity
-        if filePath.IsSome && directoryPath.IsSome then
-            Error "-f and -d are mutually exclusive; specify only one"
-        else
-            let target =
-                match filePath, directoryPath with
-                | Some fs, None -> Some (Files fs)
-                | None, Some ds -> Some (Directories ds)
-                | None, None -> None
-                | _, _ -> None
-
-            Ok {
-                TestProject = testProject
-                SolutionRoot = solutionRoot
-                Target = target
-                Categories = categories
-                ConfigPath = configPath
-            }
+        Ok parsedArgs
 
 let loadSettings () : Result<ConfigDefaults, MultiError> =
     migrateOldConfig () |> ignore
@@ -103,7 +103,7 @@ let loadSettings () : Result<ConfigDefaults, MultiError> =
         match parseArgs (Environment.GetCommandLineArgs()) with
         | Ok args -> Result.Ok args
         | Error msg -> Result.Error (ParseError msg)
-        | Init -> Result.Error (ParseError "Unexpected 'init' argument in loadSettings")
+        | Init _ -> Result.Error (ParseError "Unexpected 'init' argument in loadSettings")
         | Help -> Result.Error (ParseError "Unexpected 'help' argument in loadSettings")
         | Version -> Result.Error (ParseError "Unexpected '--version' argument in loadSettings")
 

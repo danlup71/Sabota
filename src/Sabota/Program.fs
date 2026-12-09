@@ -1,5 +1,6 @@
 open Sabota.Args
 open Sabota.Config
+open Sabota.Files
 open Sabota.Report
 open Sabota.Workspace
 
@@ -19,8 +20,10 @@ match parseArgs (System.Environment.GetCommandLineArgs()) with
     printVersion()
     exit 0
 
-| Init ->
+| Init args ->
+    let filesToDiscover = discoverInitFiles args
     initConfig () |> ignore
+    filesToDiscover |> ignore
     exit 0
 
 | _ ->

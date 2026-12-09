@@ -147,6 +147,12 @@ let NonExistentFsName = "nonexistent.fs"
 /// Source directory name used in validate tests.
 let DirSrcName = "src"
 
+/// Nested source directory name used when testing recursive init discovery.
+let InitNestedDirectoryName = "nested"
+
+/// Excluded build directory name used when testing init discovery.
+let InitExcludedBuildDirectoryName = "bin"
+
 /// First directory name used in multi-directory validate tests.
 let Dir1Name = "dir1"
 

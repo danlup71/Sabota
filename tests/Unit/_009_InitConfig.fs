@@ -8,7 +8,7 @@ open Sabota.MutationTypes
 open TestApp
 
 [<Fact>]
-let ``01. when command line specifies init, parse returns Init`` () =
+let ``01. when command line requests initialization, parsed options are returned`` () =
     // Arrange
     "init"
     |> TestApp.ParseCommandLine
@@ -16,16 +16,18 @@ let ``01. when command line specifies init, parse returns Init`` () =
     |> parseArgs
     // Assert
     |> TestApp.Assert_ParseResult_IsInit()
+    |> ignore
 
 [<Fact>]
-let ``02. when init is followed by other flags, parse still returns Init`` () =
+let ``02. when initialization is followed by option flags, initialization is still selected`` () =
     // Arrange
-    "init -t test.fsproj -s solution"
+    $"init -t {Stub.TestProjectName} -s {Stub.SolutionRootName}"
     |> TestApp.ParseCommandLine
     // Act
     |> parseArgs
     // Assert
     |> TestApp.Assert_ParseResult_IsInit()
+    |> ignore
 
 [<Fact>]
 let ``03. when config file does not exist, init creates it with all categories enabled`` () =
@@ -103,3 +105,100 @@ let ``06. when init creates config, all categories are set to true`` () =
     finally
         Directory.SetCurrentDirectory(originalDir)
         TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``07. when init specifies files, only those files are marked for discovery`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, Stub.SolutionRootName, [Stub.File1FsName; Stub.File2FsName], [], baseDir)
+    let files = String.concat "," env.Files
+    let commandLine = $"init -f \"{files}\" -s \"{env.SolutionRoot}\"" |> TestApp.ParseCommandLine
+
+    try
+        // Act
+        commandLine
+        |> parseArgs
+        // Assert
+        |> TestApp.Assert_ParseResult_IsInit()
+        |> TestApp.Assert_InitDiscoveryFiles_Equal env.Files
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``08. when init specifies directories, recursive source files are marked and generated files are excluded`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, Stub.SolutionRootName, [], [Stub.Dir1Name; Stub.Dir2Name], baseDir)
+    let firstDirectory = env.Directories[0]
+    let secondDirectory = env.Directories[1]
+    let firstFiles =
+        TestApp.CreateNestedFsFiles(
+            firstDirectory,
+            [ ("", Stub.File1FsName)
+              (Stub.InitNestedDirectoryName, Stub.File2FsName)
+              (Stub.InitExcludedBuildDirectoryName, Stub.TestFsName) ]
+        )
+    let secondFiles = TestApp.CreateNestedFsFiles(secondDirectory, [("", Stub.FileFsName)])
+    let directories = String.concat "," env.Directories
+    let commandLine = $"init -d \"{directories}\"" |> TestApp.ParseCommandLine
+    let expectedFiles = [ firstFiles[0]; firstFiles[1]; secondFiles[0] ]
+
+    try
+        // Act
+        commandLine
+        |> parseArgs
+        // Assert
+        |> TestApp.Assert_ParseResult_IsInit()
+        |> TestApp.Assert_InitDiscoveryFiles_Equal expectedFiles
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``09. when init specifies a solution root, recursive source files are marked for discovery`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, Stub.SolutionRootName, [], [], baseDir)
+    let solutionFiles =
+        TestApp.CreateNestedFsFiles(
+            env.SolutionRoot,
+            [ ("", Stub.File1FsName)
+              (Stub.InitNestedDirectoryName, Stub.File2FsName)
+              (Stub.InitExcludedBuildDirectoryName, Stub.TestFsName) ]
+        )
+    let commandLine = $"init -s \"{env.SolutionRoot}\"" |> TestApp.ParseCommandLine
+    let expectedFiles = [ solutionFiles[0]; solutionFiles[1] ]
+
+    try
+        // Act
+        commandLine
+        |> parseArgs
+        // Assert
+        |> TestApp.Assert_ParseResult_IsInit()
+        |> TestApp.Assert_InitDiscoveryFiles_Equal expectedFiles
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``10. when init has no discovery path, no files are marked for discovery`` () =
+    // Arrange
+    "init"
+    |> TestApp.ParseCommandLine
+    // Act
+    |> parseArgs
+    // Assert
+    |> TestApp.Assert_ParseResult_IsInit()
+    |> TestApp.Assert_InitDiscoveryFiles_Equal []
+    |> ignore
+
+[<Fact>]
+let ``11. when init specifies files and directories together, the target conflict is reported`` () =
+    // Arrange
+    $"init -f {Stub.FileFsName} -d {Stub.DirSrcName}"
+    |> TestApp.ParseCommandLine
+    // Act
+    |> parseArgs
+    // Assert
+    |> TestApp.Assert_ArgsError_Contains "mutually exclusive"
