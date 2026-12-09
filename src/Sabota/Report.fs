@@ -450,7 +450,7 @@ let reportResults runResult : unit =
 
     printColor ConsoleColor.DarkGreen $"\nKILLED {killed} !"
     printColor ConsoleColor.Red $"SURVIVED {survived} !"
-    printColor ConsoleColor.Black $"BUILD FAILED {buildFailed} !"
+    printColor ConsoleColor.DarkGray $"BUILD FAILED {buildFailed} !"
     printColor ConsoleColor.Yellow $"TIMED OUT {timedOut} !"
 
     let reportPath = generateHtmlReport result executionTime
