@@ -25,3 +25,5 @@ obj/
 
 .junie
 .junie/
+
+local-nupkg/
