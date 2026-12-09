@@ -201,7 +201,7 @@ let ``12. when multiple mutations are applied with restore, each changes the fil
     File.WriteAllText(env.FileFs, originalContent)
 
     let parsed = TestApp.parseSource originalContent
-    let candidates = findMutationCandidates Stub.AllMutationCategories env.FileFs parsed |> List.map enrich
+    let candidates = findMutationCandidates Stub.AllMutationCategories env.FileFs parsed |> List.map (enrich Map.empty)
 
     // Act
     let workFolder = createWorkFolder ()
@@ -237,7 +237,7 @@ let ``13. when two mutations run sequentially with restore, they do not interfer
     File.WriteAllText(env.FileFs, originalContent)
 
     let parsed = TestApp.parseSource originalContent
-    let candidates = findMutationCandidates Stub.AllMutationCategories env.FileFs parsed |> List.map enrich
+    let candidates = findMutationCandidates Stub.AllMutationCategories env.FileFs parsed |> List.map (enrich Map.empty)
 
     let trueToFalse = candidates |> List.find (fun c -> c.Kind = BuiltIn BuiltInMutation.TrueToFalse)
     let falseToTrue = candidates |> List.find (fun c -> c.Kind = BuiltIn BuiltInMutation.FalseToTrue)
@@ -283,7 +283,7 @@ let ``14. when full mutation cycle completes, original file is preserved`` () =
     File.WriteAllText(env.FileFs, originalContent)
 
     let parsed = TestApp.parseSource originalContent
-    let candidates = findMutationCandidates Stub.AllMutationCategories env.FileFs parsed |> List.map enrich
+    let candidates = findMutationCandidates Stub.AllMutationCategories env.FileFs parsed |> List.map (enrich Map.empty)
 
     // Act
     let workFolder = createWorkFolder ()
@@ -323,7 +323,7 @@ let ``15. when each mutation is applied, only the target line changes`` () =
     File.WriteAllText(env.FileFs, originalContent)
 
     let parsed = TestApp.parseSource originalContent
-    let candidates = findMutationCandidates Stub.AllMutationCategories env.FileFs parsed |> List.map enrich
+    let candidates = findMutationCandidates Stub.AllMutationCategories env.FileFs parsed |> List.map (enrich Map.empty)
 
     // Act
     let workFolder = createWorkFolder ()
@@ -419,7 +419,7 @@ let ``18. when candidate is enriched, metadata fields are preserved`` () =
         let candidate = candidates |> List.find (fun c -> c.Kind = BuiltIn BuiltInMutation.EqualityToInequality)
 
         // Act
-        let enriched = enrich candidate
+        let enriched = enrich Map.empty candidate
 
         // Assert
         enriched |> TestApp.Assert_Enriched_Metadata_Preserved candidate
@@ -455,7 +455,7 @@ let ``19. when ReturnListValueToEmpty mutation is applied, leading identifier is
 
         // Act & Assert - apply each and verify identifier is preserved
         for candidate in listToEmpty do
-            let enriched = enrich candidate
+            let enriched = enrich Map.empty candidate
             applyMutation enriched
             filePath |> TestApp.Assert_FileContent_NotContains "returnCollectio[]" |> ignore
             File.WriteAllText(filePath, source)
@@ -492,7 +492,7 @@ let ``20. when ReturnListValueToEmpty mutation is applied on multiline source, l
 
         // Act & Assert - apply each and verify identifier is preserved
         for candidate in listToEmpty do
-            let enriched = enrich candidate
+            let enriched = enrich Map.empty candidate
             applyMutation enriched
             filePath |> TestApp.Assert_FileContent_NotContains "returnCollectio[]" |> ignore
             File.WriteAllText(filePath, source)

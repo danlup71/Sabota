@@ -203,7 +203,7 @@ let ``12. full pipeline generates MutationResult with previews`` () =
     try
         // Act
         let parsed = TestApp.parseSource source
-        let candidates = findMutationCandidates Stub.AllMutationCategories fileFs parsed |> List.map enrich
+        let candidates = findMutationCandidates Stub.AllMutationCategories fileFs parsed |> List.map (enrich Map.empty)
         let candidate = candidates |> List.find (fun c -> c.Kind = BuiltIn BuiltInMutation.TrueToFalse)
         let outcome = { Status = Survived; Interpretation = "Tests did not detect the change." }
         
@@ -311,7 +311,7 @@ let check x =
         0
 """
     let parsed = TestApp.parseSource source
-    let candidates = findMutationCandidates Stub.AllMutationCategories "test.fs" parsed |> List.map enrich
+    let candidates = findMutationCandidates Stub.AllMutationCategories "test.fs" parsed |> List.map (enrich Map.empty)
 
     // Act
     let conditionToNot = candidates |> List.filter (fun c -> c.Kind = BuiltIn BuiltInMutation.ConditionToNotCondition)

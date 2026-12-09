@@ -1,6 +1,7 @@
 module Stub
 
 open Sabota.MutationTypes
+open Sabota.MuationDefinitions
 
 /// All MutationCategory values for test consistency checks.
 let AllMutationCategories : MutationCategory list =
@@ -42,6 +43,17 @@ let AllMutationKinds : MutationKind list =
 
 /// Name used to identify a custom mutation kind in consistency tests.
 let CustomMutationKindName = "test custom mutation"
+
+/// Definition associated with the custom mutation kind used in consistency tests.
+let CustomMutationDefinition : MutationDefinition =
+    { Original = "custom original"
+      Replacement = "custom replacement"
+      Description = "Custom mutation definition used in tests."
+      SurvivorInterpretation = "The tests did not detect the custom mutation." }
+
+/// Custom mutation definitions keyed by the custom mutation kind identifier.
+let CustomMutationDefinitions : Map<string, MutationDefinition> =
+    Map.ofList [ CustomMutationKindName, CustomMutationDefinition ]
 
 /// Default test project file name used in validate tests.
 let TestProjectName = "test.fsproj"

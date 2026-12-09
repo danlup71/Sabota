@@ -464,11 +464,18 @@ type TestApp =
             Assert.False(String.IsNullOrEmpty def.Replacement, "Definition has empty Replacement")
             def
 
-    /// Assert that a custom mutation kind cannot be used without a registered definition.
+    /// Assert that a mutation definition matches the expected definition.
+    /// Returns a function MutationDefinition -> MutationDefinition for pipeline chaining.
+    static member Assert_Mutation_Definition_Equal (expected : Sabota.MuationDefinitions.MutationDefinition) : Sabota.MuationDefinitions.MutationDefinition -> Sabota.MuationDefinitions.MutationDefinition =
+        fun definition ->
+            Assert.Equal(expected, definition)
+            definition
+
+    /// Assert that a custom mutation kind cannot be resolved without a matching definition.
     /// Returns a function MutationKind -> MutationKind for pipeline chaining.
-    static member Assert_CustomMutationDefinition_Unregistered : MutationKind -> MutationKind =
+    static member Assert_CustomMutationDefinition_Unregistered (customDefinitions : Map<string, Sabota.MuationDefinitions.MutationDefinition>) : MutationKind -> MutationKind =
         fun kind ->
-            let error = Assert.Throws<ArgumentException>(fun () -> Sabota.MuationDefinitions.getDefinition kind |> ignore)
+            let error = Assert.Throws<ArgumentException>(fun () -> Sabota.MuationDefinitions.getDefinition customDefinitions kind |> ignore)
             Assert.Contains("does not have a registered definition", error.Message)
             kind
 
@@ -696,6 +703,13 @@ type TestApp =
             Assert.Equal(expected, candidate.Replacement)
             candidate
 
+    /// Assert that the enriched candidate's SurvivorInterpretation matches the expected value.
+    /// Returns a function MutationCandidate -> MutationCandidate for pipeline chaining.
+    static member Assert_Enriched_SurvivorInterpretation (expected : string) : MutationCandidate -> MutationCandidate =
+        fun candidate ->
+            Assert.Equal(expected, candidate.SurvivorInterpretation)
+            candidate
+
     /// Assert that the enriched candidate's metadata fields are preserved.
     /// Returns a function MutationCandidate -> MutationCandidate for pipeline chaining.
     static member Assert_Enriched_Metadata_Preserved (originalCandidate : MutationCandidate) : MutationCandidate -> MutationCandidate =
@@ -723,7 +737,7 @@ type TestApp =
         let parsed = TestApp.parseSource source
         let candidates = Sabota.Visitor.findMutationCandidates categories filePath parsed
         let candidate = candidates |> List.find (fun c -> c.Kind = BuiltIn kind)
-        let enriched = Sabota.MuationDefinitions.enrich candidate
+        let enriched = Sabota.MuationDefinitions.enrich Map.empty candidate
         (baseDir, filePath, enriched)
 
     /// Create a source directory structure for copy directory recursive tests.

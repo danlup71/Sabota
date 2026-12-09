@@ -200,7 +200,7 @@ let discoverMutationsForFile (file : string) (mutationCategories : MutationCateg
         |> Async.RunSynchronously
 
     findMutationCandidates mutationCategories file parseResult.ParseTree
-    |> List.map enrich
+    |> List.map (enrich Map.empty)
 
 /// Scan all target files and return a summary of discovered mutations per file.
 let discoverAllMutations (files : string list) (mutationCategories : MutationCategory list) : MutationDiscoverySummary =
@@ -264,7 +264,7 @@ let processFile (file : string) (workFolder : string) (workTestPrj : string) mut
 
     // Time candidate discovery
     let candidatesSw = Stopwatch.StartNew()
-    let candidates = findMutationCandidates mutationCategories file parseResult.ParseTree |> List.map enrich
+    let candidates = findMutationCandidates mutationCategories file parseResult.ParseTree |> List.map (enrich Map.empty)
     stopAndRecord collector "find candidates" candidatesSw |> ignore
 
     let fileName = Path.GetFileName file

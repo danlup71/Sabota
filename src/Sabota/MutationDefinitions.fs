@@ -144,14 +144,16 @@ let private getBuiltInDefinition = function
           Description = "Negated if condition removed 'not'."
           SurvivorInterpretation = "The tests did not detect that a negated if condition had its negation removed." }
 
-let getDefinition kind =
+let getDefinition (customDefinitions: Map<string, MutationDefinition>) kind =
     match kind with
     | MutationTypes.BuiltIn builtInKind -> getBuiltInDefinition builtInKind
     | MutationTypes.MutationKind.Custom customKind ->
-        invalidArg (nameof kind) $"Custom mutation kind '{customKind}' does not have a registered definition."
+        match Map.tryFind customKind customDefinitions with
+        | Some definition -> definition
+        | None -> invalidArg (nameof kind) $"Custom mutation kind '{customKind}' does not have a registered definition."
 
-let enrich (candidate:MutationCandidate) =
+let enrich (customDefinitions: Map<string, MutationDefinition>) (candidate:MutationCandidate) =
     let definition =
-        getDefinition candidate.Kind
+        getDefinition customDefinitions candidate.Kind
 
     { candidate with Replacement = definition.Replacement; Original = definition.Original; SurvivorInterpretation = definition.SurvivorInterpretation }

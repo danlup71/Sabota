@@ -34,7 +34,7 @@ let ``03. all mutation kinds have a definition`` () =
     Stub.AllMutationKinds
     // Act & Assert
     |> List.iter (fun kind ->
-        getDefinition kind
+        getDefinition Map.empty kind
         |> TestApp.Assert_Mutation_Definition_NonEmpty
         |> ignore)
 
@@ -95,11 +95,42 @@ let ``08. when a custom mutation kind is displayed, its name is used as the labe
     |> ignore
 
 [<Fact>]
-let ``09. when a custom mutation kind has no registered definition, lookup reports the missing definition`` () =
+let ``09. when a custom mutation kind matches a definition key, lookup returns its definition`` () =
+    // Arrange
+    let kind = MutationKind.Custom Stub.CustomMutationKindName
+
+    // Act
+    kind
+    |> getDefinition Stub.CustomMutationDefinitions
+    // Assert
+    |> TestApp.Assert_Mutation_Definition_Equal Stub.CustomMutationDefinition
+    |> ignore
+
+[<Fact>]
+let ``10. when a custom candidate has a matching definition key, enrichment applies its definition`` () =
+    // Arrange
+    let kind = MutationKind.Custom Stub.CustomMutationKindName
+    let candidate =
+        TestApp.parseSource "let flag = true"
+        |> Sabota.Visitor.findMutationCandidates [ MutationCategory.Boolean ] Stub.CustomFsName
+        |> List.head
+        |> fun candidate -> { candidate with Kind = kind }
+
+    // Act
+    candidate
+    |> enrich Stub.CustomMutationDefinitions
+    // Assert
+    |> TestApp.Assert_Enriched_Original Stub.CustomMutationDefinition.Original
+    |> TestApp.Assert_Enriched_Replacement Stub.CustomMutationDefinition.Replacement
+    |> TestApp.Assert_Enriched_SurvivorInterpretation Stub.CustomMutationDefinition.SurvivorInterpretation
+    |> ignore
+
+[<Fact>]
+let ``11. when a custom mutation kind has no matching definition key, lookup reports the missing definition`` () =
     // Arrange
     let kind = MutationKind.Custom Stub.CustomMutationKindName
 
     // Act & Assert
     kind
-    |> TestApp.Assert_CustomMutationDefinition_Unregistered
+    |> TestApp.Assert_CustomMutationDefinition_Unregistered Map.empty
     |> ignore
