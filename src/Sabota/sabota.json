@@ -16,13 +16,12 @@
     },
     "customMutations": [
         {
-            "name": "YesToNo",
             "enabled": true,
 
             "original": "Yes",
             "replacement": "No",
-            "description": "Replace Yes with No",
-            "survivorInterpretation": "Tests did not detect that Yes was replaced with No."
+            "description": "YesToNo",
+            "survivorInterpretation": "The tests did not detect that a successful Yes became an No."
         }
     ]
 }

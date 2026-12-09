@@ -4,6 +4,7 @@ open System.IO
 open Xunit
 open Sabota.Args
 open Sabota.Config
+open Sabota.Files
 open Sabota.MutationTypes
 open TestApp
 
@@ -202,3 +203,139 @@ let ``11. when init specifies files and directories together, the target conflic
     |> parseArgs
     // Assert
     |> TestApp.Assert_ArgsError_Contains "mutually exclusive"
+
+[<Fact>]
+let ``12. when init discovers a three-case union, six directional mutations are generated`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let originalDir = Directory.GetCurrentDirectory()
+    try
+        Directory.SetCurrentDirectory(baseDir)
+        let sourceFile = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.InitDiscoveredUnionSource)
+        let parsedArgs =
+            $"init -f \"{sourceFile}\""
+            |> TestApp.ParseCommandLine
+            |> parseArgs
+            |> TestApp.Assert_ParseResult_IsInit()
+        let files = discoverInitFiles parsedArgs
+
+        // Act
+        let discoveredUnionCases =
+            files
+            |> TestApp.Assert_DiscoveredUnionCases_Equal Stub.InitDiscoveredUnionCases
+        discoveredUnionCases
+        |> initConfigWithDiscoveredUnionCases true
+        |> TestApp.Assert_ConfigCreated
+        |> ignore
+
+        // Assert
+        Path.Combine(baseDir, Stub.ConfigFileName)
+        |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal Stub.InitDiscoveredUnionMutations
+        |> ignore
+    finally
+        Directory.SetCurrentDirectory(originalDir)
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``13. when init discovers union cases in an existing config, custom mutations are replaced and other settings are preserved`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let originalDir = Directory.GetCurrentDirectory()
+    try
+        Directory.SetCurrentDirectory(baseDir)
+        let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
+        File.WriteAllText(configPath, Stub.InitExistingConfigJson)
+        let sourceFile = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.InitDiscoveredUnionSource)
+        let shouldRewriteCustomMutations =
+            $"init -f \"{sourceFile}\""
+            |> TestApp.ParseCommandLine
+            |> parseArgs
+            |> TestApp.Assert_ParseResult_IsInit()
+            |> hasInitParameters
+        let discoveredUnionCases =
+            [ sourceFile ]
+            |> TestApp.Assert_DiscoveredUnionCases_Equal Stub.InitDiscoveredUnionCases
+        let expectedMutations = Stub.InitDiscoveredUnionMutations
+
+        // Act
+        discoveredUnionCases
+        |> initConfigWithDiscoveredUnionCases shouldRewriteCustomMutations
+        |> TestApp.Assert_ConfigNotCreated
+        |> ignore
+
+        // Assert
+        configPath
+        |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal expectedMutations
+        |> TestApp.Assert_ConfigFile_OtherProperties_Equal Stub.InitExistingConfigJson
+        |> ignore
+    finally
+        Directory.SetCurrentDirectory(originalDir)
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``14. when init has no parameters, existing custom mutations and settings are preserved`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let originalDir = Directory.GetCurrentDirectory()
+    try
+        Directory.SetCurrentDirectory(baseDir)
+        let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
+        File.WriteAllText(configPath, Stub.InitExistingConfigJson)
+        let shouldRewriteCustomMutations =
+            "init"
+            |> TestApp.ParseCommandLine
+            |> parseArgs
+            |> TestApp.Assert_ParseResult_IsInit()
+            |> hasInitParameters
+        let expectedMutations =
+            [ (true, Stub.InitExistingCustomMutationOriginal, Stub.InitExistingCustomMutationReplacement, Stub.InitExistingCustomMutationDescription, Stub.InitExistingCustomMutationSurvivorInterpretation) ]
+
+        // Act
+        []
+        |> initConfigWithDiscoveredUnionCases shouldRewriteCustomMutations
+        |> TestApp.Assert_ConfigNotCreated
+        |> ignore
+
+        // Assert
+        configPath
+        |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal expectedMutations
+        |> TestApp.Assert_ConfigFile_OtherProperties_Equal Stub.InitExistingConfigJson
+        |> ignore
+    finally
+        Directory.SetCurrentDirectory(originalDir)
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``15. when init has parameters but discovers no union cases, custom mutations are cleared`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let originalDir = Directory.GetCurrentDirectory()
+    try
+        Directory.SetCurrentDirectory(baseDir)
+        let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
+        File.WriteAllText(configPath, Stub.InitExistingConfigJson)
+        let sourceFile = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, "let answer = 42")
+        let shouldRewriteCustomMutations =
+            $"init -f \"{sourceFile}\""
+            |> TestApp.ParseCommandLine
+            |> parseArgs
+            |> TestApp.Assert_ParseResult_IsInit()
+            |> hasInitParameters
+        let discoveredUnionCases =
+            [ sourceFile ]
+            |> TestApp.Assert_DiscoveredUnionCases_Equal []
+
+        // Act
+        discoveredUnionCases
+        |> initConfigWithDiscoveredUnionCases shouldRewriteCustomMutations
+        |> TestApp.Assert_ConfigNotCreated
+        |> ignore
+
+        // Assert
+        configPath
+        |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal []
+        |> TestApp.Assert_ConfigFile_OtherProperties_Equal Stub.InitExistingConfigJson
+        |> ignore
+    finally
+        Directory.SetCurrentDirectory(originalDir)
+        TestApp.CleanSimulatedEnvironment baseDir

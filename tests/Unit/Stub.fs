@@ -55,14 +55,14 @@ let CustomMutationDefinition : MutationDefinition =
 let CustomMutationDefinitions : Map<string, MutationDefinition> =
     Map.ofList [ CustomMutationKindName, CustomMutationDefinition ]
 
-/// Name used for a custom mutation configured in the enabled mutation tests.
-let ConfiguredCustomMutationName = "YesToNo"
+/// Description and lookup key used for the custom mutation in configuration tests.
+let ConfiguredCustomMutationDescription = "YesToNo"
+
+/// Description used for a disabled custom mutation in configuration tests.
+let DisabledCustomMutationDescription = "NoToYes"
 
 /// Built-in category name written in the custom mutation configuration test.
 let ConfiguredCategoryName = "Equality"
-
-/// Name used for a disabled custom mutation in configuration tests.
-let DisabledCustomMutationName = "NoToYes"
 
 /// Original text used by the enabled custom mutation in configuration tests.
 let ConfiguredCustomMutationOriginal = "Yes"
@@ -70,11 +70,8 @@ let ConfiguredCustomMutationOriginal = "Yes"
 /// Replacement text used by the enabled custom mutation in configuration tests.
 let ConfiguredCustomMutationReplacement = "No"
 
-/// Description used by the enabled custom mutation in configuration tests.
-let ConfiguredCustomMutationDescription = "Replace Yes with No."
-
 /// Survivor interpretation used by the enabled custom mutation in configuration tests.
-let ConfiguredCustomMutationSurvivorInterpretation = "The tests did not detect that Yes was replaced with No."
+let ConfiguredCustomMutationSurvivorInterpretation = "The tests did not detect that a successful Yes became an No."
 
 /// Definition loaded from configuration in custom mutation tests.
 let ConfiguredCustomMutationDefinition : MutationDefinition =
@@ -83,9 +80,9 @@ let ConfiguredCustomMutationDefinition : MutationDefinition =
       Description = ConfiguredCustomMutationDescription
       SurvivorInterpretation = ConfiguredCustomMutationSurvivorInterpretation }
 
-/// Configured custom mutation definitions keyed by their configuration names.
+/// Configured custom mutation definitions keyed by their descriptions.
 let ConfiguredCustomMutationDefinitions : Map<string, MutationDefinition> =
-    Map.ofList [ ConfiguredCustomMutationName, ConfiguredCustomMutationDefinition ]
+    Map.ofList [ ConfiguredCustomMutationDescription, ConfiguredCustomMutationDefinition ]
 
 /// F# source used to verify custom mutation discovery and application.
 let ConfiguredCustomMutationSource = $"let response = {ConfiguredCustomMutationOriginal}"
@@ -152,6 +149,92 @@ let InitNestedDirectoryName = "nested"
 
 /// Excluded build directory name used when testing init discovery.
 let InitExcludedBuildDirectoryName = "bin"
+
+/// Discriminated-union type name used when testing init discovery.
+let InitDiscoveredUnionTypeName = "InitResult"
+
+/// First discriminated-union case name used when testing init discovery.
+let InitDiscoveredUnionSuccessCase = "InitSuccess"
+
+/// Second discriminated-union case name used when testing init discovery.
+let InitDiscoveredUnionFailureCase = "InitFailure"
+
+/// Third discriminated-union case name used to verify all directional replacements are generated.
+let InitDiscoveredUnionPendingCase = "InitPending"
+
+/// F# source used to verify init discovers declared union cases but ignores comments and strings.
+let InitDiscoveredUnionSource =
+    $"type {InitDiscoveredUnionTypeName} = | {InitDiscoveredUnionSuccessCase} of string | {InitDiscoveredUnionFailureCase} | {InitDiscoveredUnionPendingCase}\n// type Ignored = | CommentCase\nlet text = \"type Ignored = | StringCase\""
+
+/// Discriminated-union cases expected from the init discovery source.
+let InitDiscoveredUnionCases =
+    [ { UnionTypeName = InitDiscoveredUnionTypeName
+        Name = $"{InitDiscoveredUnionTypeName}.{InitDiscoveredUnionSuccessCase}"
+        Original = InitDiscoveredUnionSuccessCase }
+      { UnionTypeName = InitDiscoveredUnionTypeName
+        Name = $"{InitDiscoveredUnionTypeName}.{InitDiscoveredUnionFailureCase}"
+        Original = InitDiscoveredUnionFailureCase }
+      { UnionTypeName = InitDiscoveredUnionTypeName
+        Name = $"{InitDiscoveredUnionTypeName}.{InitDiscoveredUnionPendingCase}"
+        Original = InitDiscoveredUnionPendingCase } ]
+
+/// Mutation description generated when the success case is replaced by the failure case.
+let InitSuccessToFailureDescription = $"{InitDiscoveredUnionSuccessCase}To{InitDiscoveredUnionFailureCase}"
+
+/// Mutation description generated when the failure case is replaced by the success case.
+let InitFailureToSuccessDescription = $"{InitDiscoveredUnionFailureCase}To{InitDiscoveredUnionSuccessCase}"
+
+/// Mutation description generated when the success case is replaced by the pending case.
+let InitSuccessToPendingDescription = $"{InitDiscoveredUnionSuccessCase}To{InitDiscoveredUnionPendingCase}"
+
+/// Mutation description generated when the failure case is replaced by the pending case.
+let InitFailureToPendingDescription = $"{InitDiscoveredUnionFailureCase}To{InitDiscoveredUnionPendingCase}"
+
+/// Mutation description generated when the pending case is replaced by the success case.
+let InitPendingToSuccessDescription = $"{InitDiscoveredUnionPendingCase}To{InitDiscoveredUnionSuccessCase}"
+
+/// Mutation description generated when the pending case is replaced by the failure case.
+let InitPendingToFailureDescription = $"{InitDiscoveredUnionPendingCase}To{InitDiscoveredUnionFailureCase}"
+
+/// Expected directional mutations generated from the discovered union cases.
+let InitDiscoveredUnionMutations =
+    [ (false, InitDiscoveredUnionSuccessCase, InitDiscoveredUnionFailureCase, InitSuccessToFailureDescription, $"The tests did not detect that a successful {InitDiscoveredUnionSuccessCase} became an {InitDiscoveredUnionFailureCase}.")
+      (false, InitDiscoveredUnionSuccessCase, InitDiscoveredUnionPendingCase, InitSuccessToPendingDescription, $"The tests did not detect that a successful {InitDiscoveredUnionSuccessCase} became an {InitDiscoveredUnionPendingCase}.")
+      (false, InitDiscoveredUnionFailureCase, InitDiscoveredUnionSuccessCase, InitFailureToSuccessDescription, $"The tests did not detect that a successful {InitDiscoveredUnionFailureCase} became an {InitDiscoveredUnionSuccessCase}.")
+      (false, InitDiscoveredUnionFailureCase, InitDiscoveredUnionPendingCase, InitFailureToPendingDescription, $"The tests did not detect that a successful {InitDiscoveredUnionFailureCase} became an {InitDiscoveredUnionPendingCase}.")
+      (false, InitDiscoveredUnionPendingCase, InitDiscoveredUnionSuccessCase, InitPendingToSuccessDescription, $"The tests did not detect that a successful {InitDiscoveredUnionPendingCase} became an {InitDiscoveredUnionSuccessCase}.")
+      (false, InitDiscoveredUnionPendingCase, InitDiscoveredUnionFailureCase, InitPendingToFailureDescription, $"The tests did not detect that a successful {InitDiscoveredUnionPendingCase} became an {InitDiscoveredUnionFailureCase}.") ]
+
+/// Existing custom mutation original value used to verify parameterized replacement and parameterless preservation.
+let InitExistingCustomMutationOriginal = "KeepMe"
+
+/// Existing custom mutation replacement used to verify parameterized replacement and parameterless preservation.
+let InitExistingCustomMutationReplacement = "Preserved"
+
+/// Existing custom mutation description collides with a discovered mutation to verify replacement.
+let InitExistingCustomMutationDescription = InitSuccessToFailureDescription
+
+/// Existing custom mutation survivor interpretation used to verify parameterless preservation.
+let InitExistingCustomMutationSurvivorInterpretation = "Existing interpretation"
+
+/// Existing config test-project path used to verify unrelated settings are preserved.
+let InitExistingConfigTestProject = "ExistingTestProject.fsproj"
+
+/// Existing solution-root path used to verify init preserves unrelated settings.
+let InitExistingConfigSolutionRoot = "ExistingSolution"
+
+/// Existing file target used to verify init preserves unrelated settings.
+let InitExistingConfigFile = "ExistingFile.fs"
+
+/// Existing directory target used to verify init preserves unrelated settings.
+let InitExistingConfigDirectory = "ExistingDirectory"
+
+/// Existing unknown config property used to verify init preserves future settings.
+let InitExistingConfigFutureSetting = "PreserveMe"
+
+/// Existing config fixture with a configured custom mutation used to verify init replacement and preservation behavior.
+let InitExistingConfigJson =
+    $"""{{"testProject":"{InitExistingConfigTestProject}","solutionRoot":"{InitExistingConfigSolutionRoot}","file":"{InitExistingConfigFile}","directory":"{InitExistingConfigDirectory}","categories":{{"Option":false}},"futureSetting":"{InitExistingConfigFutureSetting}","customMutations":[{{"enabled":true,"original":"{InitExistingCustomMutationOriginal}","replacement":"{InitExistingCustomMutationReplacement}","description":"{InitExistingCustomMutationDescription}","survivorInterpretation":"{InitExistingCustomMutationSurvivorInterpretation}"}}]}}"""
 
 /// First directory name used in multi-directory validate tests.
 let Dir1Name = "dir1"

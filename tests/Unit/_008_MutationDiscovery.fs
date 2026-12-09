@@ -323,7 +323,7 @@ let ``15. when an enabled custom definition matches source text, the candidate i
         // Assert
         candidates
         |> TestApp.Assert_Candidates_Count 1
-        |> TestApp.Assert_CustomMutationKind_Has Stub.ConfiguredCustomMutationName
+        |> TestApp.Assert_CustomMutationKind_Has Stub.ConfiguredCustomMutationDescription
         |> List.head
         |> TestApp.Assert_Enriched_Original Stub.ConfiguredCustomMutationOriginal
         |> TestApp.Assert_Enriched_Replacement Stub.ConfiguredCustomMutationReplacement

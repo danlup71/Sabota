@@ -2,6 +2,7 @@ open Sabota.Args
 open Sabota.Config
 open Sabota.Files
 open Sabota.Report
+open Sabota.UnionDiscovery
 open Sabota.Workspace
 
 // src/Sabota/bin/Debug/net10.0/Sabota.exe -t resources/Test1/Test1.fsproj -p resources/Sample1/Sample1.fsproj -f resources/Sample1/Sample3.fs
@@ -22,8 +23,8 @@ match parseArgs (System.Environment.GetCommandLineArgs()) with
 
 | Init args ->
     let filesToDiscover = discoverInitFiles args
-    initConfig () |> ignore
-    filesToDiscover |> ignore
+    let discoveredUnionCases = discoverUnionCases filesToDiscover
+    initConfigWithDiscoveredUnionCases (hasInitParameters args) discoveredUnionCases |> ignore
     exit 0
 
 | _ ->

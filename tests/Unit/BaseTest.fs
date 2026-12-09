@@ -2,11 +2,14 @@ module TestApp
 
 open System
 open System.IO
+open System.Text.Json
+open System.Text.Json.Nodes
 open Xunit
 open Sabota.Args
 open Sabota.MutationTypes
 open Sabota.MutationCandidates
 open Sabota.Files
+open Sabota.UnionDiscovery
 open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.Text
 open FSharp.Compiler.Syntax
@@ -233,6 +236,62 @@ type TestApp =
             let actual = discoverInitFiles parsed
             Assert.Equal<string list>(List.sort expected, List.sort actual)
             parsed
+
+    /// Assert that union discovery returns exactly the expected cases.
+    /// Returns a function string list -> DiscoveredUnionCase list for pipeline chaining.
+    static member Assert_DiscoveredUnionCases_Equal(expected : DiscoveredUnionCase list) : string list -> DiscoveredUnionCase list =
+        fun files ->
+            let actual = discoverUnionCases files
+            Assert.Equal<DiscoveredUnionCase list>(expected, actual)
+            actual
+
+    /// Assert that a config contains the expected custom mutation values and no name property.
+    /// Returns a function string -> string for pipeline chaining (string is the config path).
+    static member Assert_ConfigFile_CustomMutationValues_Equal(expected : (bool * string * string * string * string) list) : string -> string =
+        fun configPath ->
+            use document = JsonDocument.Parse(File.ReadAllText configPath)
+            let actual =
+                document.RootElement.GetProperty("customMutations").EnumerateArray()
+                |> Seq.map (fun mutation ->
+                    let mutable nameElement = Unchecked.defaultof<JsonElement>
+                    Assert.False(mutation.TryGetProperty("name", &nameElement), "Expected custom mutation to omit the name property")
+                    mutation.GetProperty("enabled").GetBoolean(),
+                    mutation.GetProperty("original").GetString(),
+                    mutation.GetProperty("replacement").GetString(),
+                    mutation.GetProperty("description").GetString(),
+                    mutation.GetProperty("survivorInterpretation").GetString())
+                |> Seq.toList
+            Assert.Equal<(bool * string * string * string * string) list>(expected, actual)
+            configPath
+
+    /// Assert that init preserves all config properties other than customMutations.
+    /// Returns a function string -> string for pipeline chaining (string is the config path).
+    static member Assert_ConfigFile_OtherProperties_Equal(expectedConfig : string) : string -> string =
+        fun configPath ->
+            let expected = JsonNode.Parse(expectedConfig).AsObject()
+            let actual = JsonNode.Parse(File.ReadAllText configPath).AsObject()
+            Assert.Equal(expected.Count, actual.Count)
+            for KeyValue(name, expectedValue) in expected do
+                if name <> "customMutations" then
+                    Assert.True(actual.ContainsKey(name), $"Expected config property '{name}' to be preserved")
+                    Assert.True(
+                        JsonNode.DeepEquals(expectedValue, actual[name]),
+                        $"Expected config property '{name}' to retain its value")
+            configPath
+
+    /// Assert that init did not create a new config file.
+    /// Returns a function bool -> bool for pipeline chaining.
+    static member Assert_ConfigNotCreated : bool -> bool =
+        fun created ->
+            Assert.False(created, "Expected init to retain the existing config file")
+            created
+
+    /// Assert that init created the config file.
+    /// Returns a function bool -> bool for pipeline chaining.
+    static member Assert_ConfigCreated : bool -> bool =
+        fun created ->
+            Assert.True(created, "Expected init to create the config file")
+            created
 
     /// Assert that the parse result is the Help variant.
     /// Returns a function ParseResult -> unit for pipeline chaining.
@@ -956,14 +1015,13 @@ type TestApp =
             | Some mutations ->
                 let mutationEntries =
                     mutations
-                    |> List.map (fun (name, enabled, definition) ->
+                    |> List.map (fun (description, enabled, definition) ->
                         let enabledValue = if enabled then "true" else "false"
-                        sprintf "        {\"name\": \"%s\", \"enabled\": %s, \"original\": \"%s\", \"replacement\": \"%s\", \"description\": \"%s\", \"survivorInterpretation\": \"%s\"}"
-                            (escape name)
+                        sprintf "        {\"enabled\": %s, \"original\": \"%s\", \"replacement\": \"%s\", \"description\": \"%s\", \"survivorInterpretation\": \"%s\"}"
                             enabledValue
                             (escape definition.Original)
                             (escape definition.Replacement)
-                            (escape definition.Description)
+                            (escape description)
                             (escape definition.SurvivorInterpretation)
                     )
                     |> String.concat ",\n"

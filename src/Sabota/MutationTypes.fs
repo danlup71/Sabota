@@ -146,6 +146,13 @@ type MutationDefinition =
         SurvivorInterpretation : string
     }
 
+type DiscoveredUnionCase =
+    {
+        UnionTypeName : string
+        Name : string
+        Original : string
+    }
+
 type ConfigDefaults = {
     TestProject : string
     SolutionRoot : string

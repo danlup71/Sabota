@@ -21,6 +21,13 @@ type ParseResult =
     | Version
     | Error of string
 
+let hasInitParameters (args : ParsedArgs) : bool =
+    args.TestProject.IsSome
+    || args.SolutionRoot.IsSome
+    || args.Target.IsSome
+    || args.Categories.IsSome
+    || args.ConfigPath.IsSome
+
 let parseArgs (args : string[]) : ParseResult =
     let mutable testProject = None
     let mutable solutionRoot = None

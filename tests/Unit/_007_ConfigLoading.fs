@@ -363,8 +363,8 @@ let ``13. when config includes custom mutations, only enabled definitions are ma
             None,
             [(Stub.ConfiguredCategoryName, true)],
             customMutations =
-                [ (Stub.ConfiguredCustomMutationName, true, Stub.ConfiguredCustomMutationDefinition)
-                  (Stub.DisabledCustomMutationName, false, Stub.ConfiguredCustomMutationDefinition) ]
+                [ (Stub.ConfiguredCustomMutationDescription, true, Stub.ConfiguredCustomMutationDefinition)
+                  (Stub.DisabledCustomMutationDescription, false, Stub.ConfiguredCustomMutationDefinition) ]
         )
 
     try

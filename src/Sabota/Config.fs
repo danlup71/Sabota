@@ -1,8 +1,10 @@
 module Sabota.Config
 
 open System
+open System.Collections.Generic
 open System.IO
 open System.Text.Json
+open System.Text.Json.Nodes
 open Sabota.MutationTypes
 
 
@@ -81,31 +83,28 @@ let parseCustomMutationsElement (customMutationsElement : JsonElement) : Map<str
                 None
             else
                 let mutable enabledElement = Unchecked.defaultof<JsonElement>
-                let mutable nameElement = Unchecked.defaultof<JsonElement>
                 let mutable originalElement = Unchecked.defaultof<JsonElement>
                 let mutable replacementElement = Unchecked.defaultof<JsonElement>
                 let mutable descriptionElement = Unchecked.defaultof<JsonElement>
                 let mutable survivorInterpretationElement = Unchecked.defaultof<JsonElement>
 
                 let hasEnabled = mutationElement.TryGetProperty("enabled", &enabledElement)
-                let hasName = mutationElement.TryGetProperty("name", &nameElement)
                 let hasOriginal = mutationElement.TryGetProperty("original", &originalElement)
                 let hasReplacement = mutationElement.TryGetProperty("replacement", &replacementElement)
                 let hasDescription = mutationElement.TryGetProperty("description", &descriptionElement)
                 let hasSurvivorInterpretation = mutationElement.TryGetProperty("survivorInterpretation", &survivorInterpretationElement)
 
                 if hasEnabled && enabledElement.ValueKind = JsonValueKind.True
-                   && hasName && nameElement.ValueKind = JsonValueKind.String
                    && hasOriginal && originalElement.ValueKind = JsonValueKind.String
                    && hasReplacement && replacementElement.ValueKind = JsonValueKind.String
                    && hasDescription && descriptionElement.ValueKind = JsonValueKind.String
                    && hasSurvivorInterpretation && survivorInterpretationElement.ValueKind = JsonValueKind.String then
-                    let name = nameElement.GetString()
+                    let description = descriptionElement.GetString()
                     Some (
-                        name,
+                        description,
                         { Original = originalElement.GetString()
                           Replacement = replacementElement.GetString()
-                          Description = descriptionElement.GetString()
+                          Description = description
                           SurvivorInterpretation = survivorInterpretationElement.GetString() }
                     )
                 else
@@ -141,19 +140,70 @@ let resolvePathRelativeToConfig (configPath : string) (path : string) : string =
     )
     |> String.concat ","
 
-/// Creates a sabota.json config file in the current directory if it does not already exist.
-/// The file has all categories enabled and placeholder paths for testProject and solutionRoot.
+/// Writes discovered union cases to an existing config's customMutations section while preserving other settings, or creates a new config.
+/// New configs have all categories enabled and placeholder paths for testProject and solutionRoot.
 /// Returns true if the file was created, false if it already existed.
-let initConfig () : bool =
+let initConfigWithDiscoveredUnionCases (rewriteCustomMutations: bool) (discoveredUnionCases: DiscoveredUnionCase list) : bool =
+    let discoveredMutations =
+        discoveredUnionCases
+        |> List.groupBy _.UnionTypeName
+        |> List.collect (fun (_, unionCases) ->
+            [ for originalCase in unionCases do
+                  for replacementCase in unionCases do
+                      if originalCase.Name <> replacementCase.Name then
+                          yield
+                              ($"{originalCase.Original}To{replacementCase.Original}",
+                               originalCase.Original,
+                               replacementCase.Original,
+                               $"The tests did not detect that a successful {originalCase.Original} became an {replacementCase.Original}.") ])
+    let usedMutationDescriptions = HashSet<string>(StringComparer.Ordinal)
+    let discoveredMutations =
+        discoveredMutations
+        |> List.map (fun (baseDescription, original, replacement, interpretation) ->
+            let mutable description = baseDescription
+            let mutable suffix = 1
+            while not (usedMutationDescriptions.Add(description)) do
+                description <- $"{baseDescription}_{suffix}"
+                suffix <- suffix + 1
+            description, original, replacement, interpretation)
+
     let path = defaultConfigPath ()
     if File.Exists path then
-        printfn $"Config file already exists at '%s{path}'"
+        if rewriteCustomMutations then
+            let config = JsonNode.Parse(File.ReadAllText path).AsObject()
+            let customMutations = JsonArray()
+            config["customMutations"] <- customMutations
+
+            for description, original, replacement, interpretation in discoveredMutations do
+                let mutation = JsonObject()
+                mutation["enabled"] <- JsonValue.Create(false)
+                mutation["original"] <- JsonValue.Create(original)
+                mutation["replacement"] <- JsonValue.Create(replacement)
+                mutation["description"] <- JsonValue.Create(description)
+                mutation["survivorInterpretation"] <- JsonValue.Create(interpretation)
+                customMutations.Add(mutation)
+
+            let options = JsonSerializerOptions(WriteIndented = true)
+            File.WriteAllText(path, JsonSerializer.Serialize(config, options))
+
+        printfn $"Updated existing config file at '%s{path}'"
         false
     else
         let categoriesJson =
             categoryMap
             |> Map.toList
             |> List.map (fun (name, _) -> $"""        "%s{name}": true""")
+            |> String.concat ",\n"
+        let customMutationsJson =
+            discoveredMutations
+            |> List.map (fun (description, original, replacement, interpretation) ->
+                $"""        {{
+            "enabled": false,
+            "original": {JsonSerializer.Serialize original},
+            "replacement": {JsonSerializer.Serialize replacement},
+            "description": {JsonSerializer.Serialize description},
+            "survivorInterpretation": {JsonSerializer.Serialize interpretation}
+        }}""")
             |> String.concat ",\n"
         let json =
             """{
@@ -165,11 +215,15 @@ let initConfig () : bool =
                 {
             """ + categoriesJson + """
                 },
-                "customMutations": []
+                "customMutations": [
+            """ + customMutationsJson + """
+                ]
             }"""
         File.WriteAllText(path, json)
         printfn $"Created config file at '%s{path}'"
         true
+
+let initConfig () : bool = initConfigWithDiscoveredUnionCases false []
 
 let loadConfig (configPath : string) : ConfigDefaults =
     if not (File.Exists configPath) then
