@@ -18,4 +18,15 @@ let ``Compare Different test`` () =
 [<Fact>]
 let ``Compare collection`` () =
         
-    Assert.Equal(2,Collection.returnCollection.Length)        
+    Assert.Equal(2,Collection.returnCollection.Length)
+
+[<Fact>]
+let ``04. when the sample answer is Yes, the expected union case is returned`` () =
+    // Arrange
+    let expected = Boolean.Yes
+
+    // Act
+    let actual = Boolean.answer
+
+    // Assert
+    Assert.Equal(expected, actual)
