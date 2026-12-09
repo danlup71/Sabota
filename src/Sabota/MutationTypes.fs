@@ -112,6 +112,7 @@ type MutationStatus =
 | Killed
 | Survived
 | BuildFailed
+| TimedOut
     
 type MutationOutcome =
     {
@@ -156,6 +157,7 @@ type DiscoveredUnionCase =
 type ConfigDefaults = {
     TestProject : string
     SolutionRoot : string
+    TimeoutSeconds : int
     File : string option
     Directory : string option
     Categories : MutationCategory list

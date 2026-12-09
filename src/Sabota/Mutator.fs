@@ -181,6 +181,29 @@ let createMutationResult (candidate: MutationCandidate) (source: string) (outcom
         PreviewMutated = generatePreviewMutated source candidate.Range candidate.Original candidate.Replacement
         Link = generateLink candidate.File candidate.Range
     }
+
+let mutationOutcomeFromTestRunnerOutcome (survivorInterpretation: string) (testOutcome: TestRunnerOutcome) : MutationOutcome =
+    match testOutcome with
+    | TestRunnerOutcome.BuildFailed ->
+        {
+            Status = MutationStatus.BuildFailed
+            Interpretation = "Build failed."
+        }
+    | TestRunnerOutcome.TestsFailed ->
+        {
+            Status = MutationStatus.Killed
+            Interpretation = "Tests detected the behavioural change."
+        }
+    | TestRunnerOutcome.TestsPassed ->
+        {
+            Status = MutationStatus.Survived
+            Interpretation = survivorInterpretation
+        }
+    | TestRunnerOutcome.TestsTimedOut ->
+        {
+            Status = MutationStatus.TimedOut
+            Interpretation = "Test execution timed out."
+        }
     
 /// Parse a single file and return all mutation candidates enriched with definitions.
 let discoverMutationsForFile (customDefinitions: Map<string, MutationDefinition>) (file : string) (mutationCategories : MutationCategory list) : MutationCandidate list =
@@ -230,7 +253,7 @@ let discoverAllMutations (customDefinitions: Map<string, MutationDefinition>) (f
     }
 
 
-let processFile (file : string) (workFolder : string) (workTestPrj : string) mutationCategories (customDefinitions: Map<string, MutationDefinition>) solutionRoot (collector : TimingCollector) (splitMode : bool) (testArtifactCache : string option) (solutionArtifactCache : string option) (onTestPrefix : int * string -> unit) (onTestSuffix : TestRunnerOutcome * Stopwatch -> unit) : list<MutationResult> =
+let processFile (file : string) (workFolder : string) (workTestPrj : string) mutationCategories (customDefinitions: Map<string, MutationDefinition>) solutionRoot timeoutSeconds (collector : TimingCollector) (splitMode : bool) (testArtifactCache : string option) (solutionArtifactCache : string option) (onTestPrefix : int * string -> unit) (onTestSuffix : TestRunnerOutcome * Stopwatch -> unit) : list<MutationResult> =
     // Restore build artifacts at file boundary so each file starts from a clean baseline
     // Within a file, obj/bin persist to enable incremental compilation
     let workTestPrjDir =
@@ -290,26 +313,10 @@ let processFile (file : string) (workFolder : string) (workTestPrj : string) mut
             onTestPrefix (candidate.Range.StartLine, string candidate.Kind)
             // Time test execution
             let testSw : Stopwatch = Stopwatch.StartNew()
-            let testOutcome = test workTestPrj solutionRoot splitMode (Some collector)
+            let testOutcome = test workTestPrj solutionRoot timeoutSeconds splitMode (Some collector)
             testSw.Stop()
             onTestSuffix (testOutcome, testSw)
-            let outcome =
-                match testOutcome with
-                | TestRunnerOutcome.BuildFailed ->
-                    {
-                        Status = MutationStatus.BuildFailed
-                        Interpretation = "Build failed."
-                    }
-                | TestRunnerOutcome.TestsFailed ->
-                    {
-                        Status = MutationStatus.Killed
-                        Interpretation = "Tests detected the behavioural change."
-                    }
-                | TestRunnerOutcome.TestsPassed ->
-                    {
-                        Status = MutationStatus.Survived
-                        Interpretation = candidate.SurvivorInterpretation
-                    }
+            let outcome = mutationOutcomeFromTestRunnerOutcome candidate.SurvivorInterpretation testOutcome
 
             // Time restore file
             let restoreSw = Stopwatch.StartNew()

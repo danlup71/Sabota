@@ -19,6 +19,7 @@ let ``01. when config file does not exist, returns empty defaults`` () =
     |> TestApp.Assert_Config_SolutionRoot ""
     |> TestApp.Assert_Config_File None
     |> TestApp.Assert_Config_Directory None
+    |> TestApp.Assert_Config_TimeoutSeconds Stub.DefaultTestTimeoutSeconds
     |> TestApp.Assert_Config_Categories_Count 9
     |> TestApp.Assert_Config_CustomMutations_Equals Map.empty
     |> ignore
@@ -374,6 +375,56 @@ let ``13. when config includes custom mutations, only enabled definitions are ma
         // Assert
         config
         |> TestApp.Assert_Config_CustomMutations_Equals Stub.ConfiguredCustomMutationDefinitions
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``14. when config specifies a test timeout, the configured seconds are loaded`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let configPath =
+        TestApp.CreateConfigFile(
+            baseDir, Stub.ConfigFileName,
+            Stub.TestProjectName,
+            Stub.SolutionRootName,
+            None,
+            None,
+            [(Stub.ConfiguredCategoryName, true)],
+            timeoutSeconds = Stub.ConfiguredTestTimeoutSeconds
+        )
+
+    try
+        // Act
+        Sabota.Config.loadConfig configPath
+        // Assert
+        |> TestApp.Assert_Config_TimeoutSeconds Stub.ConfiguredTestTimeoutSeconds
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``15. when config has a non-positive test timeout, the default is used`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let configPath =
+        TestApp.CreateConfigFile(
+            baseDir, Stub.ConfigFileName,
+            Stub.TestProjectName,
+            Stub.SolutionRootName,
+            None,
+            None,
+            [(Stub.ConfiguredCategoryName, true)],
+            timeoutSeconds = 0
+        )
+
+    try
+        // Act
+        Sabota.Config.loadConfig configPath
+        // Assert
+        |> TestApp.Assert_Config_TimeoutSeconds Stub.DefaultTestTimeoutSeconds
         |> ignore
     finally
         TestApp.CleanSimulatedEnvironment baseDir

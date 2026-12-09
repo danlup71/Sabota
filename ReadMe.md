@@ -28,7 +28,7 @@ dotnet publish src/Sabota/Sabota.fsproj -c Release
 ```powershell
 sabota init
 ```
-Creates a `sabota.json` in the current directory with all mutation categories enabled. Edit the file to set your `testProject` and `solutionRoot` paths.
+Creates a `sabota.json` in the current directory with all mutation categories enabled and a `timeout` of 60 seconds per test run. Edit the file to set your `testProject` and `solutionRoot` paths or adjust the timeout.
 
 ### Run mutation testing
 ```powershell

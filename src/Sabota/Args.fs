@@ -173,6 +173,7 @@ let loadSettings () : Result<ConfigDefaults, MultiError> =
             {
                 TestProject = Path.GetFullPath testProject
                 SolutionRoot = Path.GetFullPath solutionRoot
+                TimeoutSeconds = config.TimeoutSeconds
                 File = fileOpt
                 Directory = directoryOpt
                 Categories = mutationCategories

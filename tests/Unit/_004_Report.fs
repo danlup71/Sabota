@@ -1,5 +1,6 @@
 module Tests._004_Report
 
+open System
 open Sabota.Mutator
 open Xunit
 open FSharp.Compiler.Text
@@ -349,3 +350,40 @@ let check x =
     |> TestApp.Assert_NotContains "ifnot"
     |> TestApp.Assert_Contains $"{redBold}not{reset}"
     |> ignore
+
+[<Fact>]
+let ``18. when a mutation times out, the report shows its status and treats it like a survivor for scoring`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let reportDir = System.IO.Path.Combine(baseDir, Stub.ReportTestOutputDirectoryName)
+    let createResult mutationId status =
+        let range = Range.mkRange Stub.TestFsName (Position.mkPos 1 1) (Position.mkPos 1 2)
+        {
+            MutationId = mutationId
+            MutationType = BuiltIn TrueToFalse
+            File = Stub.TestFsName
+            Range = range
+            Original = "true"
+            Mutated = "false"
+            Outcome = { Status = status; Interpretation = "" }
+            PreviewOriginal = ""
+            PreviewMutated = ""
+            Link = ""
+        }
+
+    try
+        let results = [ createResult 1 TimedOut; createResult 2 Killed ]
+
+        // Act
+        let reportPath = generateHtmlReportToDirectory reportDir results TimeSpan.Zero
+
+        // Assert
+        reportPath
+        |> System.IO.File.ReadAllText
+        |> TestApp.Assert_Contains "Timed Out"
+        |> TestApp.Assert_Contains "data-status=\"timed-out\""
+        |> TestApp.Assert_Contains "class=\"summary-card timed-out\""
+        |> TestApp.Assert_Contains "50.00"
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir

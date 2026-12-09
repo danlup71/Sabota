@@ -1,6 +1,7 @@
 {
     "testProject": "../../../../../resources/UnitTest/UnitTest.fsproj",
     "solutionRoot": "../../../../../resources/",
+    "timeout": 60,
     "file": "",
     "directory": "",
     "categories": {

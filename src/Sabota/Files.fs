@@ -316,6 +316,47 @@ type TestRunnerOutcome =
     | TestsPassed
     | TestsFailed
     | BuildFailed
+    | TestsTimedOut
+
+type ProcessExecutionOutcome =
+    | ProcessExited of int * string * string
+    | ProcessTimedOut
+
+let runProcessWithTimeout (timeoutSeconds: int) (startInfo: ProcessStartInfo) : ProcessExecutionOutcome =
+    if timeoutSeconds <= 0 then
+        invalidArg (nameof timeoutSeconds) "Timeout must be a positive number of seconds"
+
+    startInfo.UseShellExecute <- false
+    startInfo.RedirectStandardOutput <- true
+    startInfo.RedirectStandardError <- true
+
+    use proc = Process.Start(startInfo)
+    let outputTask = proc.StandardOutput.ReadToEndAsync()
+    let errorTask = proc.StandardError.ReadToEndAsync()
+    let timeoutMilliseconds = int (min (int64 Int32.MaxValue) (int64 timeoutSeconds * 1000L))
+    let exited = proc.WaitForExit(timeoutMilliseconds)
+
+    if not exited then
+        try
+            proc.Kill(true)
+        with
+        | :? InvalidOperationException -> ()
+        proc.WaitForExit()
+
+    let output = outputTask.GetAwaiter().GetResult()
+    let error = errorTask.GetAwaiter().GetResult()
+
+    if exited then
+        ProcessExited(proc.ExitCode, output, error)
+    else
+        ProcessTimedOut
+
+let classifyTestProcessOutcome (processOutcome: ProcessExecutionOutcome) : TestRunnerOutcome =
+    match processOutcome with
+    | ProcessTimedOut -> TestsTimedOut
+    | ProcessExited(0, _, _) -> TestsPassed
+    | ProcessExited(_, output, _) when output.Contains("Build FAILED") || output.Contains("error") -> BuildFailed
+    | ProcessExited _ -> TestsFailed
 
 /// Build the test project only once after copying the working tree.
 /// This allows using --no-restore during mutation iterations for better performance
@@ -347,7 +388,7 @@ let build (filePath: string) : unit =
             printfn $"{error}"
         invalidArg (nameof filePath) "Initial build of test project failed"
 
-let test (filePath: string) (solutionRoot: string) (splitMode: bool) (collector: TimingCollector option) : TestRunnerOutcome =
+let test (filePath: string) (solutionRoot: string) (timeoutSeconds: int) (splitMode: bool) (collector: TimingCollector option) : TestRunnerOutcome =
     if not (File.Exists filePath) then
         invalidArg (nameof filePath) $"File not found: {filePath}"
 
@@ -380,22 +421,13 @@ let test (filePath: string) (solutionRoot: string) (splitMode: bool) (collector:
             startInfo.FileName <- "dotnet"
             startInfo.Arguments <- $"test {filePath} --no-build --no-restore"
             startInfo.WorkingDirectory <- solutionRoot
-            startInfo.UseShellExecute <- false
-            startInfo.RedirectStandardOutput <- true
-            startInfo.RedirectStandardError <- true
-            use proc = Process.Start(startInfo)
-            let outputTask = proc.StandardOutput.ReadToEndAsync()
-            let errorTask = proc.StandardError.ReadToEndAsync()
-            proc.WaitForExit()
+            let outcome = runProcessWithTimeout timeoutSeconds startInfo
             testSw.Stop()
             record col "test" testSw.Elapsed
-            let output = outputTask.Result
-            let error = errorTask.Result
-            match proc.ExitCode with
-            | 0 ->
-                TestsPassed
-            | _ ->
-                TestsFailed
+            match outcome with
+            | ProcessTimedOut -> TestsTimedOut
+            | ProcessExited(0, _, _) -> TestsPassed
+            | ProcessExited _ -> TestsFailed
         else
             TestRunnerOutcome.BuildFailed
 
@@ -406,29 +438,10 @@ let test (filePath: string) (solutionRoot: string) (splitMode: bool) (collector:
         startInfo.FileName <- "dotnet"
         startInfo.Arguments <- $"test {filePath} --no-restore"
         startInfo.WorkingDirectory <- solutionRoot
-        startInfo.UseShellExecute <- false
-        startInfo.RedirectStandardOutput <- true
-        startInfo.RedirectStandardError <- true
-
-        use proc = Process.Start(startInfo)
-
-        let outputTask  = proc.StandardOutput.ReadToEndAsync() 
-        let errorTask  = proc.StandardError.ReadToEndAsync() 
-        proc.WaitForExit()
+        let outcome = runProcessWithTimeout timeoutSeconds startInfo
         sw.Stop()
         match collector with
         | Some col -> record col "test" sw.Elapsed
         | None -> ()
-        let output = outputTask.Result
-        let error = errorTask.Result
-        
-        match proc.ExitCode with
-        | 0 ->
-            TestsPassed
-
-        | _ when (output.Contains("Build FAILED") || output.Contains("error")) ->
-            TestRunnerOutcome.BuildFailed
-
-        | _ ->
-            TestsFailed
+        classifyTestProcessOutcome outcome
         

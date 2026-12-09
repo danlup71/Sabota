@@ -244,6 +244,7 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
         | TestRunnerOutcome.BuildFailed -> "BUILD FAILED", ConsoleColor.DarkGray
         | TestRunnerOutcome.TestsFailed -> "KILLED", ConsoleColor.DarkGreen
         | TestRunnerOutcome.TestsPassed -> "SURVIVED", ConsoleColor.Red
+        | TestRunnerOutcome.TestsTimedOut -> "TIMED OUT", ConsoleColor.Yellow
 
     let formatTime (totalSeconds : double) : string =
         let secs = int64 totalSeconds
@@ -281,7 +282,7 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
         files
         |> List.collect (fun file ->
             processFile file workspace.Folder workspace.TestProject workspace.Config.Categories workspace.Config.CustomMutations
-                     workspace.SolutionDir collector splitMode
+                     workspace.SolutionDir workspace.Config.TimeoutSeconds collector splitMode
                      workspace.TestProjectArtifactsCache workspace.SolutionArtifactsCache
                      printProgressPrefix printProgressSuffix
         )

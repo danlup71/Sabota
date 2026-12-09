@@ -13,6 +13,7 @@ let defaultConfigPath () = Path.Combine(Directory.GetCurrentDirectory(), "sabota
 
 let oldConfigFileName = "sabota_config.json"
 let newConfigFileName = "sabota.json"
+let defaultTestTimeoutSeconds = 60
 
 /// Renames the old config file (sabota_config.json) to the new name (sabota.json)
 /// if the old file exists and the new one does not. Returns true if migration happened.
@@ -209,6 +210,7 @@ let initConfigWithDiscoveredUnionCases (rewriteCustomMutations: bool) (discovere
             """{
                 "testProject": "Path_To_UnitTest.fsproj",
                 "solutionRoot": "Path_To_Solution_Folder",
+                "timeout": 60,
                 "file": "",
                 "directory": "",
                 "categories":
@@ -231,6 +233,7 @@ let loadConfig (configPath : string) : ConfigDefaults =
         {
             TestProject = ""
             SolutionRoot = ""
+            TimeoutSeconds = defaultTestTimeoutSeconds
             File = None
             Directory = None
             Categories = allCategories ()
@@ -256,6 +259,18 @@ let loadConfig (configPath : string) : ConfigDefaults =
         let file = getStringOpt "file"
         let directory = getStringOpt "directory"
 
+        let timeoutSeconds =
+            let mutable elem : JsonElement = Unchecked.defaultof<JsonElement>
+            if root.TryGetProperty("timeout", &elem) then
+                let mutable value = 0
+                if elem.ValueKind = JsonValueKind.Number && elem.TryGetInt32(&value) && value > 0 then
+                    value
+                else
+                    printfn "Warning: 'timeout' must be a positive number of seconds, using the default"
+                    defaultTestTimeoutSeconds
+            else
+                defaultTestTimeoutSeconds
+
         let categories =
             let mutable elem : JsonElement = Unchecked.defaultof<JsonElement>
             if root.TryGetProperty("categories", &elem) then
@@ -274,6 +289,7 @@ let loadConfig (configPath : string) : ConfigDefaults =
         {
             TestProject = Option.defaultValue "" testProject
             SolutionRoot = Option.defaultValue "" solutionRoot
+            TimeoutSeconds = timeoutSeconds
             File = file
             Directory = directory
             Categories = categories

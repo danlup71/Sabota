@@ -17,6 +17,7 @@
         <Compile Include="_007_ConfigLoading.fs" />
         <Compile Include="_008_MutationDiscovery.fs" />
         <Compile Include="_009_InitConfig.fs" />
+        <Compile Include="_010_TestTimeout.fs" />
     </ItemGroup>
 
     <ItemGroup>

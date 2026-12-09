@@ -41,6 +41,14 @@ let statusClass (status: MutationStatus) : string =
     | Killed -> "killed"
     | Survived -> "survived"
     | BuildFailed -> "build-failed"
+    | TimedOut -> "timed-out"
+
+let statusLabel (status: MutationStatus) : string =
+    match status with
+    | Killed -> "Killed"
+    | Survived -> "Survived"
+    | BuildFailed -> "Build Failed"
+    | TimedOut -> "Timed Out"
 
 /// HTML-escape a string
 let htmlEscape (s: string) : string =
@@ -54,8 +62,7 @@ let htmlEscape (s: string) : string =
 let stripAnsi (s: string) =
     System.Text.RegularExpressions.Regex.Replace(s, @"\x1b\[[0-9;]*m", "")
 
-let generateHtmlReport (results: MutationResult list) (executionTime: TimeSpan) : string =
-    let resultDir = "sabota_result"
+let generateHtmlReportToDirectory (resultDir: string) (results: MutationResult list) (executionTime: TimeSpan) : string =
     Directory.CreateDirectory(resultDir) |> ignore
 
     let timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss")
@@ -66,6 +73,7 @@ let generateHtmlReport (results: MutationResult list) (executionTime: TimeSpan) 
     let killedCount = results |> List.filter (fun r -> r.Outcome.Status = Killed) |> List.length
     let survivedCount = results |> List.filter (fun r -> r.Outcome.Status = Survived) |> List.length
     let buildFailedCount = results |> List.filter (fun r -> r.Outcome.Status = BuildFailed) |> List.length
+    let timedOutCount = results |> List.filter (fun r -> r.Outcome.Status = TimedOut) |> List.length
 
     let mutationScore =
         if total = 0 then 0.0
@@ -89,7 +97,7 @@ let generateHtmlReport (results: MutationResult list) (executionTime: TimeSpan) 
             let rowId = $"row-%d{i}"
             let line = r.Range.StartLine
             let mutLabel = mutationKindLabel r.MutationType
-            let statusText = htmlEscape (string r.Outcome.Status)
+            let statusText = htmlEscape (statusLabel r.Outcome.Status)
             let statusCls = statusClass r.Outcome.Status
             let fileEscaped = htmlEscape r.File
             let lineText = string line
@@ -155,6 +163,13 @@ let generateHtmlReport (results: MutationResult list) (executionTime: TimeSpan) 
                 <div class="count">%d</div>
             </div>""" buildFailedCount
 
+    let timedOutCard =
+        sprintf """
+            <div class="summary-card timed-out" data-filter="timed-out">
+                <div class="label">Timed Out</div>
+                <div class="count">%d</div>
+            </div>""" timedOutCount
+
     let css = """
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
@@ -192,6 +207,7 @@ let generateHtmlReport (results: MutationResult list) (executionTime: TimeSpan) 
         .summary-card.killed { border-left: 4px solid #a6e3a1; }
         .summary-card.survived { border-left: 4px solid #f38ba8; }
         .summary-card.build-failed { border-left: 4px solid #fab387; }
+        .summary-card.timed-out { border-left: 4px solid #f9e2af; }
         .summary-card.score { border-left: 4px solid #94e2d5; }
         .summary-card .label { font-size: 0.8rem; color: #6c7086; text-transform: uppercase; }
         .summary-card .count { font-size: 1.5rem; font-weight: bold; }
@@ -270,6 +286,7 @@ let generateHtmlReport (results: MutationResult list) (executionTime: TimeSpan) 
         .status-badge.killed { background: rgba(166, 227, 161, 0.2); color: #a6e3a1; }
         .status-badge.survived { background: rgba(243, 139, 168, 0.2); color: #f38ba8; }
         .status-badge.build-failed { background: rgba(250, 179, 135, 0.2); color: #fab387; }
+        .status-badge.timed-out { background: rgba(249, 226, 175, 0.2); color: #f9e2af; }
         .file-cell { color: #89b4fa; }
         .line-cell { color: #fab387; text-align: center; }
         .code-comparison {
@@ -409,13 +426,16 @@ let generateHtmlReport (results: MutationResult list) (executionTime: TimeSpan) 
     let header =
         part1 + timestamp + part2 + css + part3 + generatedDate + part3b + executionTimeStr + part4
         + string total + part5 + string killedCount + part6
-        + string survivedCount + part7 + buildFailedCard + part7b + sprintf "%.2f" mutationScore + part8
+        + string survivedCount + part7 + buildFailedCard + timedOutCard + part7b + sprintf "%.2f" mutationScore + part8
         + part9
 
     let html = header + rows + footer
 
     File.WriteAllText(filePath, html)
     Path.GetFullPath(filePath)
+
+let generateHtmlReport (results: MutationResult list) (executionTime: TimeSpan) : string =
+    generateHtmlReportToDirectory "sabota_result" results executionTime
 
 /// Print a colored summary of mutation results and generate the HTML report
 let reportResults runResult : unit =
@@ -426,10 +446,12 @@ let reportResults runResult : unit =
     let killed = result |> List.filter _.Outcome.Status.IsKilled |> List.length
     let survived = result |> List.filter _.Outcome.Status.IsSurvived |> List.length
     let buildFailed = result |> List.filter _.Outcome.Status.IsBuildFailed |> List.length
+    let timedOut = result |> List.filter _.Outcome.Status.IsTimedOut |> List.length
 
     printColor ConsoleColor.DarkGreen $"\nKILLED {killed} !"
     printColor ConsoleColor.Red $"SURVIVED {survived} !"
     printColor ConsoleColor.Black $"BUILD FAILED {buildFailed} !"
+    printColor ConsoleColor.Yellow $"TIMED OUT {timedOut} !"
 
     let reportPath = generateHtmlReport result executionTime
     let forwardPath = reportPath.Replace("\\", "/")

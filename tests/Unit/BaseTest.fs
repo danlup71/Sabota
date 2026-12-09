@@ -928,6 +928,13 @@ type TestApp =
             Assert.Equal(expected, config.Directory)
             config
 
+    /// Assert that a ConfigDefaults record has the expected test timeout in seconds.
+    /// Returns a function ConfigDefaults -> ConfigDefaults for pipeline chaining.
+    static member Assert_Config_TimeoutSeconds (expected : int) : ConfigDefaults -> ConfigDefaults =
+        fun config ->
+            Assert.Equal(expected, config.TimeoutSeconds)
+            config
+
     /// Assert that a ConfigDefaults record has the expected number of categories.
     /// Returns a function ConfigDefaults -> ConfigDefaults for pipeline chaining.
     static member Assert_Config_Categories_Count (expected : int) : ConfigDefaults -> ConfigDefaults =
@@ -948,6 +955,27 @@ type TestApp =
         fun config ->
             Assert.True((expected = config.CustomMutations), "Custom mutation definitions did not match")
             config
+
+    /// Assert that an external process exceeded its configured timeout.
+    /// Returns a function ProcessExecutionOutcome -> ProcessExecutionOutcome for pipeline chaining.
+    static member Assert_ProcessOutcome_TimedOut : ProcessExecutionOutcome -> ProcessExecutionOutcome =
+        fun outcome ->
+            Assert.Equal(ProcessTimedOut, outcome)
+            outcome
+
+    /// Assert that a test process timeout becomes the timed-out runner result.
+    /// Returns a function TestRunnerOutcome -> TestRunnerOutcome for pipeline chaining.
+    static member Assert_TestRunnerOutcome_TimedOut : TestRunnerOutcome -> TestRunnerOutcome =
+        fun outcome ->
+            Assert.Equal(TestsTimedOut, outcome)
+            outcome
+
+    /// Assert that a mutation outcome has the expected status.
+    /// Returns a function MutationOutcome -> MutationOutcome for pipeline chaining.
+    static member Assert_MutationOutcome_Status_Equal (expected : MutationStatus) : MutationOutcome -> MutationOutcome =
+        fun outcome ->
+            Assert.Equal(expected, outcome.Status)
+            outcome
 
     /// Assert that a MutationDiscoverySummary has the expected total number of files.
     /// Returns a function MutationDiscoverySummary -> MutationDiscoverySummary for pipeline chaining.
@@ -998,7 +1026,7 @@ type TestApp =
 
     /// Create a JSON config file with the specified fields and return its path.
     /// Returns the full path to the created config file.
-    static member CreateConfigFile(baseDir : string, fileName : string, testProject : string, solutionRoot : string, file : string option, directory : string option, categories : (string * bool) list, ?customMutations : (string * bool * Sabota.MutationTypes.MutationDefinition) list) : string =
+    static member CreateConfigFile(baseDir : string, fileName : string, testProject : string, solutionRoot : string, file : string option, directory : string option, categories : (string * bool) list, ?customMutations : (string * bool * Sabota.MutationTypes.MutationDefinition) list, ?timeoutSeconds : int) : string =
         let escape = TestApp.escapeJsonString
         let categoriesJson =
             categories
@@ -1009,6 +1037,10 @@ type TestApp =
             |> String.concat ",\n"
         let fileValue = Option.defaultValue "" file |> escape
         let dirValue = Option.defaultValue "" directory |> escape
+        let timeoutJson =
+            timeoutSeconds
+            |> Option.map (sprintf "    \"timeout\": %d,\n")
+            |> Option.defaultValue ""
         let customMutationsJson =
             match customMutations with
             | None -> ""
@@ -1030,6 +1062,7 @@ type TestApp =
             "{\n" +
             sprintf "    \"testProject\": \"%s\",\n" (escape testProject) +
             sprintf "    \"solutionRoot\": \"%s\",\n" (escape solutionRoot) +
+            timeoutJson +
             sprintf "    \"file\": \"%s\",\n" fileValue +
             sprintf "    \"directory\": \"%s\",\n" dirValue +
             "    \"categories\":\n" +

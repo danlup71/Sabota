@@ -46,6 +46,7 @@ let ``03. when config file does not exist, init creates it with all categories e
         let config = loadConfig configPath
         config
         |> TestApp.Assert_Config_Categories_Count 9
+        |> TestApp.Assert_Config_TimeoutSeconds Stub.DefaultTestTimeoutSeconds
         |> ignore
     finally
         Directory.SetCurrentDirectory(originalDir)

@@ -263,6 +263,18 @@ let ExcludedBuildDirs = Set.ofList ["debug"; "release"; "bin"; "obj"]
 /// Config file name used in config loading tests.
 let ConfigFileName = "sabota.json"
 
+/// Default test timeout in seconds used when configuration omits the timeout value.
+let DefaultTestTimeoutSeconds = 60
+
+/// Explicit test timeout in seconds used by configuration loading tests.
+let ConfiguredTestTimeoutSeconds = 17
+
+/// Short process timeout in seconds used to verify timed process termination.
+let ShortTestTimeoutSeconds = 1
+
+/// Report output directory used to isolate report-generation tests.
+let ReportTestOutputDirectoryName = "reports"
+
 /// Config subdirectory name used in config path resolution tests.
 let ConfigSubDirName = "config"
 
