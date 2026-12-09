@@ -54,7 +54,7 @@ let ``05. mutation kinds count matches type definition`` () =
     let kinds = Stub.AllMutationKinds
     
     // Act
-    let duCases = FSharpType.GetUnionCases(typeof<MutationKind>)
+    let duCases = FSharpType.GetUnionCases(typeof<BuiltInMutation>)
     let duCount = duCases.Length
     
     // Assert

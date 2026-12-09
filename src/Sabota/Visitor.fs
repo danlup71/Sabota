@@ -14,12 +14,12 @@ let findMutationCandidates mutationCategories  (file: string) (parsedInput: Pars
     let mutable acc : MutationCandidate list = []
     let enabledCategories : MutationCategory list = mutationCategories
 
-    let addCandidate (kind: MutationKind) (r: range) =
+    let addCandidate (kind: BuiltInMutation) (r: range) =
         let candidate = { Id = nextId; Kind = kind; File = file; Range = r; Original = ""; Replacement = ""; SurvivorInterpretation = "" }
         nextId <- nextId + 1
         acc <- candidate :: acc
 
-    let isEnabled (kind: MutationKind) =
+    let isEnabled (kind: BuiltInMutation) =
         getCategory kind
         |> enabledCategories.Contains 
         

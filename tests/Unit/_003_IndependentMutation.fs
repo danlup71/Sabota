@@ -124,7 +124,7 @@ let ``07. when non-existent path is deleted, no error occurs`` () =
 [<Fact>]
 let ``08. when true to false mutation is applied, file contains false`` () =
     // Arrange
-    let baseDir, filePath, enriched = TestApp.CreateMutationTestEnv("let flag = true", MutationKind.TrueToFalse, Stub.AllMutationCategories)
+    let baseDir, filePath, enriched = TestApp.CreateMutationTestEnv("let flag = true", BuiltInMutation.TrueToFalse, Stub.AllMutationCategories)
 
     try
         // Act
@@ -140,7 +140,7 @@ let ``08. when true to false mutation is applied, file contains false`` () =
 [<Fact>]
 let ``09. when false to true mutation is applied, file contains true`` () =
     // Arrange
-    let baseDir, filePath, enriched = TestApp.CreateMutationTestEnv("let flag = false", MutationKind.FalseToTrue, Stub.AllMutationCategories)
+    let baseDir, filePath, enriched = TestApp.CreateMutationTestEnv("let flag = false", BuiltInMutation.FalseToTrue, Stub.AllMutationCategories)
 
     try
         // Act
@@ -156,7 +156,7 @@ let ``09. when false to true mutation is applied, file contains true`` () =
 [<Fact>]
 let ``10. when equality to inequality mutation is applied, operator changes`` () =
     // Arrange
-    let baseDir, filePath, enriched = TestApp.CreateMutationTestEnv("let isEqual x y = x = y", MutationKind.EqualityToInequality, Stub.AllMutationCategories)
+    let baseDir, filePath, enriched = TestApp.CreateMutationTestEnv("let isEqual x y = x = y", BuiltInMutation.EqualityToInequality, Stub.AllMutationCategories)
 
     try
         // Act
@@ -176,7 +176,7 @@ let ``11. when mutation is applied, surrounding code is preserved`` () =
     let flag = true
     let b = 2
     """
-    let baseDir, filePath, enriched = TestApp.CreateMutationTestEnv(source, MutationKind.TrueToFalse, Stub.AllMutationCategories)
+    let baseDir, filePath, enriched = TestApp.CreateMutationTestEnv(source, BuiltInMutation.TrueToFalse, Stub.AllMutationCategories)
 
     try
         // Act
@@ -239,8 +239,8 @@ let ``13. when two mutations run sequentially with restore, they do not interfer
     let parsed = TestApp.parseSource originalContent
     let candidates = findMutationCandidates Stub.AllMutationCategories env.FileFs parsed |> List.map enrich
 
-    let trueToFalse = candidates |> List.find (fun c -> c.Kind = MutationKind.TrueToFalse)
-    let falseToTrue = candidates |> List.find (fun c -> c.Kind = MutationKind.FalseToTrue)
+    let trueToFalse = candidates |> List.find (fun c -> c.Kind = BuiltInMutation.TrueToFalse)
+    let falseToTrue = candidates |> List.find (fun c -> c.Kind = BuiltInMutation.FalseToTrue)
 
     // Act
     let workFolder = createWorkFolder ()
@@ -395,7 +395,7 @@ let ``16. when multiple files are copied to work folder, each maintains distinct
 [<Fact>]
 let ``17. when candidate is enriched, original and replacement are set from mutation kind`` () =
     // Arrange
-    let baseDir, _filePath, enriched = TestApp.CreateMutationTestEnv("let flag = true", MutationKind.TrueToFalse, Stub.AllMutationCategories)
+    let baseDir, _filePath, enriched = TestApp.CreateMutationTestEnv("let flag = true", BuiltInMutation.TrueToFalse, Stub.AllMutationCategories)
 
     try
         // Assert
@@ -416,7 +416,7 @@ let ``18. when candidate is enriched, metadata fields are preserved`` () =
     try
         let parsed = TestApp.parseSource source
         let candidates = findMutationCandidates Stub.AllMutationCategories filePath parsed
-        let candidate = candidates |> List.find (fun c -> c.Kind = MutationKind.EqualityToInequality)
+        let candidate = candidates |> List.find (fun c -> c.Kind = BuiltInMutation.EqualityToInequality)
 
         // Act
         let enriched = enrich candidate
@@ -448,7 +448,7 @@ let ``19. when ReturnListValueToEmpty mutation is applied, leading identifier is
     try
         let parsed = TestApp.parseSource source
         let candidates = findMutationCandidates categories filePath parsed
-        let listToEmpty = candidates |> List.filter (fun c -> c.Kind = MutationKind.ReturnListValueToEmpty)
+        let listToEmpty = candidates |> List.filter (fun c -> c.Kind = BuiltInMutation.ReturnListValueToEmpty)
 
         // Assert - at least one candidate exists
         Assert.True(listToEmpty.Length >= 1, "Expected at least one ReturnListValueToEmpty candidate")
@@ -485,7 +485,7 @@ let ``20. when ReturnListValueToEmpty mutation is applied on multiline source, l
     try
         let parsed = TestApp.parseSource source
         let candidates = findMutationCandidates categories filePath parsed
-        let listToEmpty = candidates |> List.filter (fun c -> c.Kind = MutationKind.ReturnListValueToEmpty)
+        let listToEmpty = candidates |> List.filter (fun c -> c.Kind = BuiltInMutation.ReturnListValueToEmpty)
 
         // Assert - at least one candidate exists
         Assert.True(listToEmpty.Length >= 1, "Expected at least one ReturnListValueToEmpty candidate")

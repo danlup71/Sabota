@@ -15,7 +15,7 @@ let AllMutationCategories : MutationCategory list =
       ControlFlow ]
 
 /// All MutationKind values for test consistency checks.
-let AllMutationKinds : MutationKind list =
+let AllMutationKinds : BuiltInMutation list =
     [ EqualityToInequality
       InequalityToEquality
       TrueToFalse

@@ -13,7 +13,7 @@ type MutationCategory =
     | ReturnListValue
     | ControlFlow
 
-type MutationKind =
+type BuiltInMutation =
 
     // -------------------- Equality
     | EqualityToInequality
@@ -56,6 +56,10 @@ type MutationKind =
     | ConditionToNotCondition
     | NotConditionToCondition
 
+
+type MutationKind =
+     | BuiltIn of BuiltInMutation
+    
     
 let getCategory = function
     | EqualityToInequality
@@ -113,7 +117,7 @@ type MutationOutcome =
 type MutationResult =
     {
         MutationId: int
-        MutationType: MutationKind
+        MutationType: BuiltInMutation
         File: string
         Range: FSharp.Compiler.Text.Range
         Original: string

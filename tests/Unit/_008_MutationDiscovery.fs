@@ -23,8 +23,8 @@ let ``01. when file contains boolean literals, discovery returns matching candid
         // Assert
         candidates
         |> TestApp.Assert_Candidates_Count 2
-        |> TestApp.Assert_MutationKind_Has MutationKind.TrueToFalse
-        |> TestApp.Assert_MutationKind_Has MutationKind.FalseToTrue
+        |> TestApp.Assert_MutationKind_Has BuiltInMutation.TrueToFalse
+        |> TestApp.Assert_MutationKind_Has BuiltInMutation.FalseToTrue
         |> ignore
     finally
         TestApp.CleanSimulatedEnvironment baseDir
@@ -64,9 +64,9 @@ let ``03. when file contains multiple mutation types, all are discovered`` () =
 
         // Assert
         candidates
-        |> TestApp.Assert_MutationKind_Has MutationKind.EqualityToInequality
-        |> TestApp.Assert_MutationKind_Has MutationKind.TrueToFalse
-        |> TestApp.Assert_MutationKind_Has MutationKind.PlusToMinus
+        |> TestApp.Assert_MutationKind_Has BuiltInMutation.EqualityToInequality
+        |> TestApp.Assert_MutationKind_Has BuiltInMutation.TrueToFalse
+        |> TestApp.Assert_MutationKind_Has BuiltInMutation.PlusToMinus
         |> ignore
     finally
         TestApp.CleanSimulatedEnvironment baseDir
@@ -88,9 +88,9 @@ let ``04. when discovery is limited to one category, only that category is retur
 
         // Assert
         candidates
-        |> TestApp.Assert_MutationKind_Has MutationKind.EqualityToInequality
+        |> TestApp.Assert_MutationKind_Has BuiltInMutation.EqualityToInequality
         |> fun c ->
-            let hasNonEquality = c |> List.exists (fun cand -> cand.Kind <> MutationKind.EqualityToInequality)
+            let hasNonEquality = c |> List.exists (fun cand -> cand.Kind <> BuiltInMutation.EqualityToInequality)
             Assert.False(hasNonEquality, "Expected only Equality category mutations")
             c
         |> ignore
@@ -109,7 +109,7 @@ let ``05. when discovered candidates are enriched, original and replacement are 
         let candidates = discoverMutationsForFile filePath Stub.AllMutationCategories
 
         // Assert
-        let candidate = candidates |> List.find (fun c -> c.Kind = MutationKind.TrueToFalse)
+        let candidate = candidates |> List.find (fun c -> c.Kind = BuiltInMutation.TrueToFalse)
         candidate
         |> TestApp.Assert_Enriched_Original "true"
         |> TestApp.Assert_Enriched_Replacement "false"
@@ -292,11 +292,11 @@ let ``14. when file contains complex expressions, all mutation candidates are di
 
         // Assert
         candidates
-        |> TestApp.Assert_MutationKind_Has MutationKind.GreaterToGreaterOrEqual
-        |> TestApp.Assert_MutationKind_Has MutationKind.InequalityToEquality
-        |> TestApp.Assert_MutationKind_Has MutationKind.AndToOr
-        |> TestApp.Assert_MutationKind_Has MutationKind.SomeToNone
-        |> TestApp.Assert_MutationKind_Has MutationKind.PlusToMinus
+        |> TestApp.Assert_MutationKind_Has BuiltInMutation.GreaterToGreaterOrEqual
+        |> TestApp.Assert_MutationKind_Has BuiltInMutation.InequalityToEquality
+        |> TestApp.Assert_MutationKind_Has BuiltInMutation.AndToOr
+        |> TestApp.Assert_MutationKind_Has BuiltInMutation.SomeToNone
+        |> TestApp.Assert_MutationKind_Has BuiltInMutation.PlusToMinus
         |> ignore
     finally
         TestApp.CleanSimulatedEnvironment baseDir

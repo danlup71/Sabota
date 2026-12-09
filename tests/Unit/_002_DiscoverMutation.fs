@@ -23,7 +23,7 @@ let ``01. discover TrueToFalse mutation in expression`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.TrueToFalse
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.TrueToFalse
 
 [<Fact>]
 let ``02. discover FalseToTrue mutation in expression`` () =
@@ -36,7 +36,7 @@ let ``02. discover FalseToTrue mutation in expression`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.FalseToTrue
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.FalseToTrue
 
 [<Fact>]
 let ``03. discover both TrueToFalse and FalseToTrue in if-then-else`` () =
@@ -53,8 +53,8 @@ let ``03. discover both TrueToFalse and FalseToTrue in if-then-else`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.TrueToFalse
-    |> TestApp.Assert_MutationKind_Has MutationKind.FalseToTrue
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.TrueToFalse
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.FalseToTrue
 
 // --- SynExpr tests: comparison operators ---
 
@@ -69,7 +69,7 @@ let ``04. discover EqualityToInequality mutation for = operator`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.EqualityToInequality
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.EqualityToInequality
 
 [<Fact>]
 let ``05. discover InequalityToEquality mutation for <> operator`` () =
@@ -82,7 +82,7 @@ let ``05. discover InequalityToEquality mutation for <> operator`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.InequalityToEquality
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.InequalityToEquality
 
 [<Fact>]
 let ``06. discover GreaterToGreaterOrEqual mutation for > operator`` () =
@@ -95,7 +95,7 @@ let ``06. discover GreaterToGreaterOrEqual mutation for > operator`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.GreaterToGreaterOrEqual
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.GreaterToGreaterOrEqual
 
 [<Fact>]
 let ``07. discover GreaterOrEqualToGreater mutation for >= operator`` () =
@@ -108,7 +108,7 @@ let ``07. discover GreaterOrEqualToGreater mutation for >= operator`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.GreaterOrEqualToGreater
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.GreaterOrEqualToGreater
 
 [<Fact>]
 let ``08. discover LessToLessOrEqual mutation for < operator`` () =
@@ -121,7 +121,7 @@ let ``08. discover LessToLessOrEqual mutation for < operator`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.LessToLessOrEqual
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.LessToLessOrEqual
 
 [<Fact>]
 let ``09. discover LessOrEqualToLess mutation for <= operator`` () =
@@ -134,7 +134,7 @@ let ``09. discover LessOrEqualToLess mutation for <= operator`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.LessOrEqualToLess
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.LessOrEqualToLess
 
 // --- RelationalReversal mutation tests ---
 
@@ -149,7 +149,7 @@ let ``10. discover GreaterToLess mutation for > operator`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.GreaterToLess
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.GreaterToLess
 
 [<Fact>]
 let ``11. discover GreaterToLessOrEqual mutation for > operator`` () =
@@ -162,7 +162,7 @@ let ``11. discover GreaterToLessOrEqual mutation for > operator`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.GreaterToLessOrEqual
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.GreaterToLessOrEqual
 
 [<Fact>]
 let ``12. discover LessToGreater mutation for < operator`` () =
@@ -175,7 +175,7 @@ let ``12. discover LessToGreater mutation for < operator`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.LessToGreater
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.LessToGreater
 
 [<Fact>]
 let ``13. discover LessToGreaterOrEqual mutation for < operator`` () =
@@ -188,7 +188,7 @@ let ``13. discover LessToGreaterOrEqual mutation for < operator`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.LessToGreaterOrEqual
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.LessToGreaterOrEqual
 
 [<Fact>]
 let ``14. discover all 3 mutation candidates for > operator`` () =
@@ -201,9 +201,9 @@ let ``14. discover all 3 mutation candidates for > operator`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.GreaterToGreaterOrEqual
-    |> TestApp.Assert_MutationKind_Has MutationKind.GreaterToLess
-    |> TestApp.Assert_MutationKind_Has MutationKind.GreaterToLessOrEqual
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.GreaterToGreaterOrEqual
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.GreaterToLess
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.GreaterToLessOrEqual
 
 [<Fact>]
 let ``15. discover all 3 mutation candidates for < operator`` () =
@@ -216,9 +216,9 @@ let ``15. discover all 3 mutation candidates for < operator`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.LessToLessOrEqual
-    |> TestApp.Assert_MutationKind_Has MutationKind.LessToGreater
-    |> TestApp.Assert_MutationKind_Has MutationKind.LessToGreaterOrEqual
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.LessToLessOrEqual
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.LessToGreater
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.LessToGreaterOrEqual
 
 // --- SynExpr tests: multiple candidates in one expression ---
 
@@ -239,9 +239,9 @@ let ``16. discover multiple mutation candidates in a single function`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.EqualityToInequality
-    |> TestApp.Assert_MutationKind_Has MutationKind.InequalityToEquality
-    |> TestApp.Assert_MutationKind_Count MutationKind.TrueToFalse 2
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.EqualityToInequality
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.InequalityToEquality
+    |> TestApp.Assert_MutationKind_Count BuiltInMutation.TrueToFalse 2
 
 // --- SynModuleDecl tests: module-level let bindings ---
 
@@ -256,7 +256,7 @@ let ``17. discover mutation in module-level let binding`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.EqualityToInequality
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.EqualityToInequality
 
 [<Fact>]
 let ``18. discover mutation in module-level expression`` () =
@@ -271,7 +271,7 @@ let ``18. discover mutation in module-level expression`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.EqualityToInequality
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.EqualityToInequality
 
 // --- SynModuleDecl tests: nested modules ---
 
@@ -287,7 +287,7 @@ let ``19. discover mutation in nested module`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.TrueToFalse
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.TrueToFalse
 
 // --- SynMemberDefn tests: class members ---
 
@@ -304,9 +304,9 @@ let ``20. discover mutation in class member`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.EqualityToInequality
-    |> TestApp.Assert_MutationKind_Has MutationKind.TrueToFalse
-    |> TestApp.Assert_MutationKind_Has MutationKind.FalseToTrue
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.EqualityToInequality
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.TrueToFalse
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.FalseToTrue
 
 [<Fact>]
 let ``21. discover mutation in class let binding`` () =
@@ -321,7 +321,7 @@ let ``21. discover mutation in class let binding`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.FalseToTrue
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.FalseToTrue
 
 [<Fact>]
 let ``22. discover mutation in auto-property with default value`` () =
@@ -335,7 +335,7 @@ let ``22. discover mutation in auto-property with default value`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.TrueToFalse
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.TrueToFalse
 
 // --- Arithmetic mutation tests ---
 
@@ -350,7 +350,7 @@ let ``23. discover PlusToMinus mutation for + operator`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.PlusToMinus
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.PlusToMinus
 
 [<Fact>]
 let ``24. discover MinusToPlus mutation for - operator`` () =
@@ -363,7 +363,7 @@ let ``24. discover MinusToPlus mutation for - operator`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.MinusToPlus
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.MinusToPlus
 
 [<Fact>]
 let ``25. discover TimesToDivide mutation for * operator`` () =
@@ -376,7 +376,7 @@ let ``25. discover TimesToDivide mutation for * operator`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.TimesToDivide
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.TimesToDivide
 
 [<Fact>]
 let ``26. discover DivideToTimes mutation for / operator`` () =
@@ -389,7 +389,7 @@ let ``26. discover DivideToTimes mutation for / operator`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.DivideToTimes
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.DivideToTimes
 
 [<Fact>]
 let ``27. discover all 4 arithmetic mutation candidates in one function`` () =
@@ -407,10 +407,10 @@ let ``27. discover all 4 arithmetic mutation candidates in one function`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Contains MutationKind.PlusToMinus
-    |> TestApp.Assert_MutationKind_Has MutationKind.MinusToPlus
-    |> TestApp.Assert_MutationKind_Has MutationKind.TimesToDivide
-    |> TestApp.Assert_MutationKind_Has MutationKind.DivideToTimes
+    |> TestApp.Assert_MutationKind_Contains BuiltInMutation.PlusToMinus
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.MinusToPlus
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.TimesToDivide
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.DivideToTimes
 
 // --- Conditional mutation tests ---
 
@@ -425,7 +425,7 @@ let ``28. discover AndToOr mutation for && operator`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.AndToOr
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.AndToOr
 
 [<Fact>]
 let ``29. discover OrToAnd mutation for || operator`` () =
@@ -438,7 +438,7 @@ let ``29. discover OrToAnd mutation for || operator`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.OrToAnd
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.OrToAnd
 
 [<Fact>]
 let ``30. discover both AndToOr and OrToAnd in one function`` () =
@@ -451,8 +451,8 @@ let ``30. discover both AndToOr and OrToAnd in one function`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.AndToOr
-    |> TestApp.Assert_MutationKind_Has MutationKind.OrToAnd
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.AndToOr
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.OrToAnd
 
 // --- Option mutation tests ---
 
@@ -467,7 +467,7 @@ let ``31. discover SomeToNone mutation for Some constructor`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.SomeToNone
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.SomeToNone
 
 [<Fact>]
 let ``32. discover SomeToNone mutation in Option return`` () =
@@ -481,7 +481,7 @@ let ``32. discover SomeToNone mutation in Option return`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.SomeToNone
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.SomeToNone
 
 [<Fact>]
 let ``33. discover SomeToNone in nested Option expression`` () =
@@ -497,7 +497,7 @@ let ``33. discover SomeToNone in nested Option expression`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Contains MutationKind.SomeToNone
+    |> TestApp.Assert_MutationKind_Contains BuiltInMutation.SomeToNone
 
 [<Fact>]
 let ``34. discover SomeToNone in record update expression`` () =
@@ -511,7 +511,7 @@ let ``34. discover SomeToNone in record update expression`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.SomeToNone
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.SomeToNone
 
 [<Fact>]
 let ``35. discover SomeToNone in record update inside lambda pipeline`` () =
@@ -529,7 +529,7 @@ let ``35. discover SomeToNone in record update inside lambda pipeline`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.SomeToNone
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.SomeToNone
 
 [<Fact>]
 let ``36. discover SomeToNone with qualified Option.Some`` () =
@@ -543,7 +543,7 @@ let ``36. discover SomeToNone with qualified Option.Some`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.SomeToNone
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.SomeToNone
 
 // --- Qualified operator tests ---
 
@@ -558,7 +558,7 @@ let ``37. discover PlusToMinus with qualified LanguagePrimitives.op_Addition`` (
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.PlusToMinus
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.PlusToMinus
 
 [<Fact>]
 let ``38. discover AndToOr with qualified LanguagePrimitives.op_BooleanAnd`` () =
@@ -571,7 +571,7 @@ let ``38. discover AndToOr with qualified LanguagePrimitives.op_BooleanAnd`` () 
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.AndToOr
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.AndToOr
 
 [<Fact>]
 let ``39. discover GreaterToLess with qualified LanguagePrimitives.op_GreaterThan`` () =
@@ -584,7 +584,7 @@ let ``39. discover GreaterToLess with qualified LanguagePrimitives.op_GreaterTha
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.GreaterToLess
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.GreaterToLess
 
 [<Fact>]
 let ``40. discover TrueToFalse with qualified bool true`` () =
@@ -597,7 +597,7 @@ let ``40. discover TrueToFalse with qualified bool true`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.TrueToFalse
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.TrueToFalse
 
 // --- ReturnValue mutation tests ---
 
@@ -612,7 +612,7 @@ let ``41. discover ListReturnValueToEmpty for list expression`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.ReturnListValueToEmpty
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.ReturnListValueToEmpty
 
 [<Fact>]
 let ``42. discover ListReturnValueToEmpty in function return`` () =
@@ -626,7 +626,7 @@ let ``42. discover ListReturnValueToEmpty in function return`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.ReturnListValueToEmpty
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.ReturnListValueToEmpty
 
 [<Fact>]
 let ``43. discover ListReturnValueToEmpty in nested expression`` () =
@@ -641,7 +641,7 @@ let ``43. discover ListReturnValueToEmpty in nested expression`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Contains MutationKind.ReturnListValueToEmpty
+    |> TestApp.Assert_MutationKind_Contains BuiltInMutation.ReturnListValueToEmpty
 
 // --- Edge cases ---
 
@@ -707,7 +707,7 @@ let ``47. discover ConditionToNotCondition in simple if-then`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.ConditionToNotCondition
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.ConditionToNotCondition
 
 [<Fact>]
 let ``48. discover ConditionToNotCondition in if-then-else`` () =
@@ -724,7 +724,7 @@ let ``48. discover ConditionToNotCondition in if-then-else`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.ConditionToNotCondition
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.ConditionToNotCondition
 
 [<Fact>]
 let ``49. discover NotConditionToCondition in negated if`` () =
@@ -741,7 +741,7 @@ let ``49. discover NotConditionToCondition in negated if`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.NotConditionToCondition
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.NotConditionToCondition
 
 [<Fact>]
 let ``50. discover ConditionToNotCondition in nested if`` () =
@@ -761,7 +761,7 @@ let ``50. discover ConditionToNotCondition in nested if`` () =
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Count MutationKind.ConditionToNotCondition 2
+    |> TestApp.Assert_MutationKind_Count BuiltInMutation.ConditionToNotCondition 2
 
 [<Fact>]
 let ``51. discover both ConditionToNotCondition and NotConditionToCondition`` () =
@@ -779,5 +779,5 @@ let ``51. discover both ConditionToNotCondition and NotConditionToCondition`` ()
     // Act
     |> findMutationCandidates mutationCategories testFile
     // Assert
-    |> TestApp.Assert_MutationKind_Has MutationKind.ConditionToNotCondition
-    |> TestApp.Assert_MutationKind_Has MutationKind.NotConditionToCondition
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.ConditionToNotCondition
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.NotConditionToCondition

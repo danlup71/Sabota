@@ -7,7 +7,7 @@ type MutationId = int
 type MutationCandidate =
     {
         Id : MutationId
-        Kind : MutationKind
+        Kind : BuiltInMutation
         File: string
         Range : FSharp.Compiler.Text.Range
         Original : string

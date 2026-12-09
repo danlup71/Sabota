@@ -9,7 +9,7 @@ open Sabota.MutationTypes
 
 
 /// Get the display name for a mutation kind
-let mutationKindLabel (kind: MutationKind) : string =
+let mutationKindLabel (kind: BuiltInMutation) : string =
     match kind with
     | EqualityToInequality -> "= -> <>"
     | InequalityToEquality -> "<> -> ="
