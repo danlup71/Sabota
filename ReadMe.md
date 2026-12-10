@@ -44,7 +44,7 @@ sabota init -d src/Domain
 sabota init -s .
 ```
 
-For each case in a discovered discriminated union with `n` cases, initialization generates at most `n - 1` directed case-to-case mutations, and only between cases with identical payload types. If a case label is shared by multiple discovered union types, init qualifies it with its declaring type so mutations target the intended union; use qualified cases in source where labels collide. Generated entries are disabled by default so you can review and enable the suggestions. If `sabota.json` already exists, an init command with parameters replaces its entire `customMutations` array while preserving the other config settings. Running `sabota init` without parameters does not rewrite an existing config.
+For each case in a discovered discriminated union with `n` cases, initialization generates at most `n - 1` directed case-to-case mutations, and only between cases with identical payload types. If a case label is shared by multiple discovered union types, init qualifies it with its namespace, module, and type so mutations target the intended union; use the matching qualified case in source where labels collide. Generated entries are disabled by default so you can review and enable the suggestions. If `sabota.json` already exists, an init command with parameters replaces its entire `customMutations` array while preserving the other config settings. Running `sabota init` without parameters does not rewrite an existing config.
 
 ### Run mutation testing
 ```powershell
@@ -81,7 +81,7 @@ Custom mutations let you replace one F# union case with another. Add entries to 
 }
 ```
 
-Custom cases are discovered from the parsed F# syntax tree, so text in comments and string literals is not treated as a match. For a case used with an argument, such as `Some 42`, the whole case application is replaced rather than only its identifier.
+Custom cases are discovered from the parsed F# syntax tree, so text in comments and string literals is not treated as a match. When replacing payload-compatible cases, Sabota changes only the case constructor and preserves its payload and surrounding syntax. For other argument-bearing custom mutations, the whole case application (for example, `Some 42`) is replaced.
 
 ### Help & Version
 ```powershell
