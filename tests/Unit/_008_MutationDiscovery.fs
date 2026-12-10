@@ -376,3 +376,61 @@ let ``16. when a custom union case appears in code and text, only the syntax exp
         |> ignore
     finally
         TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``17. when a method and a union case share a name, only the union case is mutated`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.CustomUnionCaseMethodCollisionSource)
+
+    try
+        // Act
+        let candidates =
+            Sabota.Mutator.discoverMutationsForFile
+                Stub.CustomUnionCaseMethodCollisionMutationDefinitions
+                filePath
+                [ MutationCategory.Custom Stub.CustomUnionCaseMethodCollisionMutationName ]
+
+        // Assert
+        candidates
+        |> TestApp.Assert_Candidates_Count 1
+        |> TestApp.Assert_CustomMutationKind_Has Stub.CustomUnionCaseMethodCollisionMutationName
+        |> List.head
+        |> Sabota.Files.applyMutation
+        |> ignore
+
+        filePath
+        |> TestApp.Assert_FileContent_Equal Stub.CustomUnionCaseMethodCollisionExpectedSource
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``18. when a case label is shared across union types, only the qualified union case is mutated`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.CustomDuplicateUnionCaseSource)
+
+    try
+        // Act
+        let candidates =
+            Sabota.Mutator.discoverMutationsForFile
+                Stub.CustomDuplicateUnionCaseMutationDefinitions
+                filePath
+                [ MutationCategory.Custom Stub.CustomDuplicateUnionCaseMutationName ]
+
+        // Assert
+        candidates
+        |> TestApp.Assert_Candidates_Count 1
+        |> TestApp.Assert_CustomMutationKind_Has Stub.CustomDuplicateUnionCaseMutationName
+        |> List.head
+        |> Sabota.Files.applyMutation
+        |> ignore
+
+        filePath
+        |> TestApp.Assert_FileContent_Equal Stub.CustomDuplicateUnionCaseExpectedSource
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir

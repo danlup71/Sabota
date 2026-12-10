@@ -306,8 +306,35 @@ let ``14. when init has no parameters, existing custom mutations and settings ar
         Directory.SetCurrentDirectory(originalDir)
         TestApp.CleanSimulatedEnvironment baseDir
 
+
 [<Fact>]
-let ``15. when init has parameters but discovers no union cases, custom mutations are cleared`` () =
+let ``15. when init finds the same case label in different unions, generated mutations identify each union`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let originalDir = Directory.GetCurrentDirectory()
+    try
+        Directory.SetCurrentDirectory(baseDir)
+        let sourceFile = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.InitDuplicateCaseUnionSource)
+        let discoveredUnionCases =
+            [ sourceFile ]
+            |> TestApp.Assert_DiscoveredUnionCases_Equal Stub.InitDuplicateCaseUnionCases
+
+        // Act
+        discoveredUnionCases
+        |> initConfigWithDiscoveredUnionCases true
+        |> TestApp.Assert_ConfigCreated
+        |> ignore
+
+        // Assert
+        Path.Combine(baseDir, Stub.ConfigFileName)
+        |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal Stub.InitDuplicateCaseUnionMutations
+        |> ignore
+    finally
+        Directory.SetCurrentDirectory(originalDir)
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``16. when init has parameters but discovers no union cases, custom mutations are cleared`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let originalDir = Directory.GetCurrentDirectory()

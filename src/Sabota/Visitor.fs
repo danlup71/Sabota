@@ -44,7 +44,6 @@ let findMutationCandidates (customDefinitions: Map<string, MutationDefinition>) 
     let identifierMatches (configuredName: string) (names: string list) =
         let configuredNames = configuredName.Split('.', System.StringSplitOptions.RemoveEmptyEntries) |> Array.toList
         configuredNames = names
-        || (configuredNames.Length = 1 && List.tryLast names = List.tryHead configuredNames)
 
     let tryAddCustomCandidate name (definition: MutationDefinition) (expr: SynExpr) =
         if not (System.String.IsNullOrWhiteSpace definition.Original) then

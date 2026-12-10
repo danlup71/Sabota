@@ -44,7 +44,7 @@ sabota init -d src/Domain
 sabota init -s .
 ```
 
-For each discovered discriminated union with `n` cases, initialization generates at most `n × (n - 1)` directed case-to-case mutations. Generated entries are disabled by default so you can review and enable the suggestions. If `sabota.json` already exists, an init command with parameters replaces its entire `customMutations` array while preserving the other config settings. Running `sabota init` without parameters does not rewrite an existing config.
+For each case in a discovered discriminated union with `n` cases, initialization generates at most `n - 1` directed case-to-case mutations, and only between cases with identical payload types. If a case label is shared by multiple discovered union types, init qualifies it with its declaring type so mutations target the intended union; use qualified cases in source where labels collide. Generated entries are disabled by default so you can review and enable the suggestions. If `sabota.json` already exists, an init command with parameters replaces its entire `customMutations` array while preserving the other config settings. Running `sabota init` without parameters does not rewrite an existing config.
 
 ### Run mutation testing
 ```powershell

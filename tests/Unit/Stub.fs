@@ -120,6 +120,49 @@ let CustomUnionCaseSource =
           CustomUnionCaseStringLiteral
           CustomUnionCaseOriginalApplication ]
 
+/// Name used to identify a custom mutation for a DU case that collides with a method name.
+let CustomUnionCaseMethodCollisionMutationName = "CustomVerifyEmailToNoOp"
+
+/// DU case name that intentionally collides with a method name in the mutation-discovery fixture.
+let CustomUnionCaseMethodCollisionCaseName = "VerifyEmail"
+
+/// Module name containing the same-named method in the mutation-discovery fixture.
+let CustomUnionCaseMethodCollisionModuleName = "UserRepo"
+
+/// Union type name containing the colliding DU case in the mutation-discovery fixture.
+let CustomUnionCaseMethodCollisionTypeName = "VerificationResult"
+
+/// Replacement DU case name used by the same-named method regression test.
+let CustomUnionCaseMethodCollisionReplacementCaseName = "NoOp"
+
+/// Parameter name used by the same-named method regression test.
+let CustomUnionCaseMethodCollisionParameterName = "token"
+
+/// Method-result binding name used by the same-named method regression test.
+let CustomUnionCaseMethodCollisionMethodResultName = "methodResult"
+
+/// DU-result binding name used by the same-named method regression test.
+let CustomUnionCaseMethodCollisionUnionResultName = "unionResult"
+
+/// Custom mutation definition used to verify only the DU case is selected when a method has the same name.
+let CustomUnionCaseMethodCollisionMutationDefinition : MutationDefinition =
+    { Original = CustomUnionCaseMethodCollisionCaseName
+      Replacement = CustomUnionCaseMethodCollisionReplacementCaseName
+      Description = "Replace the verification case with no operation."
+      SurvivorInterpretation = "The tests did not detect that the verification case was replaced." }
+
+/// Custom mutation definitions for the DU case and same-named method regression test.
+let CustomUnionCaseMethodCollisionMutationDefinitions : Map<string, MutationDefinition> =
+    Map.ofList [ CustomUnionCaseMethodCollisionMutationName, CustomUnionCaseMethodCollisionMutationDefinition ]
+
+/// F# source containing a DU case and a qualified method with the same final identifier.
+let CustomUnionCaseMethodCollisionSource =
+    $"module {CustomUnionCaseMethodCollisionModuleName} =\n    let {CustomUnionCaseMethodCollisionCaseName} {CustomUnionCaseMethodCollisionParameterName} = {CustomUnionCaseMethodCollisionParameterName}\ntype {CustomUnionCaseMethodCollisionTypeName} = | {CustomUnionCaseMethodCollisionCaseName} | {CustomUnionCaseMethodCollisionReplacementCaseName}\nlet {CustomUnionCaseMethodCollisionMethodResultName} = {CustomUnionCaseMethodCollisionModuleName}.{CustomUnionCaseMethodCollisionCaseName} \"{CustomUnionCaseMethodCollisionParameterName}\"\nlet {CustomUnionCaseMethodCollisionUnionResultName} : {CustomUnionCaseMethodCollisionTypeName} = {CustomUnionCaseMethodCollisionCaseName}"
+
+/// Expected source after mutating the DU case without replacing the same-named method call.
+let CustomUnionCaseMethodCollisionExpectedSource =
+    $"module {CustomUnionCaseMethodCollisionModuleName} =\n    let {CustomUnionCaseMethodCollisionCaseName} {CustomUnionCaseMethodCollisionParameterName} = {CustomUnionCaseMethodCollisionParameterName}\ntype {CustomUnionCaseMethodCollisionTypeName} = | {CustomUnionCaseMethodCollisionCaseName} | {CustomUnionCaseMethodCollisionReplacementCaseName}\nlet {CustomUnionCaseMethodCollisionMethodResultName} = {CustomUnionCaseMethodCollisionModuleName}.{CustomUnionCaseMethodCollisionCaseName} \"{CustomUnionCaseMethodCollisionParameterName}\"\nlet {CustomUnionCaseMethodCollisionUnionResultName} : {CustomUnionCaseMethodCollisionTypeName} = {CustomUnionCaseMethodCollisionReplacementCaseName}"
+
 /// Default test project file name used in validate tests.
 let TestProjectName = "test.fsproj"
 
@@ -171,6 +214,79 @@ let InitDiscoveredUnionPendingCase = "InitPending"
 /// F# source used to verify init discovers declared union cases but ignores comments and strings.
 let InitDiscoveredUnionSource =
     $"type {InitDiscoveredUnionTypeName} = | {InitDiscoveredUnionSuccessCase} of string | {InitDiscoveredUnionAlternativeSuccessCase} of string | {InitDiscoveredUnionNumericCase} of int | {InitDiscoveredUnionFailureCase} | {InitDiscoveredUnionPendingCase}\n// type Ignored = | CommentCase\nlet text = \"type Ignored = | StringCase\""
+
+/// First union type used to verify duplicate case labels are qualified in generated mutations.
+let InitDuplicateCaseFirstTypeName = "FirstResult"
+
+/// Second union type used to verify duplicate case labels are qualified in generated mutations.
+let InitDuplicateCaseSecondTypeName = "SecondResult"
+
+/// Case label shared by two different union types in the init collision fixture.
+let InitDuplicateCaseSharedName = "Shared"
+
+/// First union's unique alternative case label in the init collision fixture.
+let InitDuplicateCaseFirstAlternativeName = "FirstReady"
+
+/// Second union's unique alternative case label in the init collision fixture.
+let InitDuplicateCaseSecondAlternativeName = "SecondReady"
+
+/// Value name bound to an instance of the first union in the duplicate-case fixture.
+let InitDuplicateCaseFirstValueName = "firstResult"
+
+/// Value name bound to an instance of the second union in the duplicate-case fixture.
+let InitDuplicateCaseSecondValueName = "secondResult"
+
+/// F# source with the same case label declared in two different union types.
+let InitDuplicateCaseUnionSource =
+    $"type {InitDuplicateCaseFirstTypeName} = | {InitDuplicateCaseSharedName} | {InitDuplicateCaseFirstAlternativeName}\ntype {InitDuplicateCaseSecondTypeName} = | {InitDuplicateCaseSharedName} | {InitDuplicateCaseSecondAlternativeName}"
+
+/// Union cases expected from the duplicate-case init fixture.
+let InitDuplicateCaseUnionCases =
+    [ { UnionTypeName = InitDuplicateCaseFirstTypeName
+        Name = $"{InitDuplicateCaseFirstTypeName}.{InitDuplicateCaseSharedName}"
+        Original = InitDuplicateCaseSharedName
+        PayloadTypes = None }
+      { UnionTypeName = InitDuplicateCaseFirstTypeName
+        Name = $"{InitDuplicateCaseFirstTypeName}.{InitDuplicateCaseFirstAlternativeName}"
+        Original = InitDuplicateCaseFirstAlternativeName
+        PayloadTypes = None }
+      { UnionTypeName = InitDuplicateCaseSecondTypeName
+        Name = $"{InitDuplicateCaseSecondTypeName}.{InitDuplicateCaseSharedName}"
+        Original = InitDuplicateCaseSharedName
+        PayloadTypes = None }
+      { UnionTypeName = InitDuplicateCaseSecondTypeName
+        Name = $"{InitDuplicateCaseSecondTypeName}.{InitDuplicateCaseSecondAlternativeName}"
+        Original = InitDuplicateCaseSecondAlternativeName
+        PayloadTypes = None } ]
+
+/// Expected init mutations with the shared case qualified to its declaring union.
+let InitDuplicateCaseUnionMutations =
+    [ (false, $"{InitDuplicateCaseFirstTypeName}.{InitDuplicateCaseSharedName}", InitDuplicateCaseFirstAlternativeName, $"{InitDuplicateCaseSharedName}To{InitDuplicateCaseFirstAlternativeName}", $"The tests did not detect that a successful {InitDuplicateCaseSharedName} became an {InitDuplicateCaseFirstAlternativeName}.")
+      (false, InitDuplicateCaseFirstAlternativeName, $"{InitDuplicateCaseFirstTypeName}.{InitDuplicateCaseSharedName}", $"{InitDuplicateCaseFirstAlternativeName}To{InitDuplicateCaseSharedName}", $"The tests did not detect that a successful {InitDuplicateCaseFirstAlternativeName} became an {InitDuplicateCaseSharedName}.")
+      (false, $"{InitDuplicateCaseSecondTypeName}.{InitDuplicateCaseSharedName}", InitDuplicateCaseSecondAlternativeName, $"{InitDuplicateCaseSharedName}To{InitDuplicateCaseSecondAlternativeName}", $"The tests did not detect that a successful {InitDuplicateCaseSharedName} became an {InitDuplicateCaseSecondAlternativeName}.")
+      (false, InitDuplicateCaseSecondAlternativeName, $"{InitDuplicateCaseSecondTypeName}.{InitDuplicateCaseSharedName}", $"{InitDuplicateCaseSecondAlternativeName}To{InitDuplicateCaseSharedName}", $"The tests did not detect that a successful {InitDuplicateCaseSecondAlternativeName} became an {InitDuplicateCaseSharedName}.") ]
+
+/// Name used to identify a custom mutation targeting a case label shared by two union types.
+let CustomDuplicateUnionCaseMutationName = "CustomFirstResultSharedToFirstReady"
+
+/// Custom mutation definition targeting the shared case in the first union type.
+let CustomDuplicateUnionCaseMutationDefinition : MutationDefinition =
+    { Original = $"{InitDuplicateCaseFirstTypeName}.{InitDuplicateCaseSharedName}"
+      Replacement = InitDuplicateCaseFirstAlternativeName
+      Description = "Replace the first result's shared case with its ready case."
+      SurvivorInterpretation = "The tests did not detect that the first result's shared case was replaced." }
+
+/// Custom mutation definitions for the duplicate union-case name regression test.
+let CustomDuplicateUnionCaseMutationDefinitions : Map<string, MutationDefinition> =
+    Map.ofList [ CustomDuplicateUnionCaseMutationName, CustomDuplicateUnionCaseMutationDefinition ]
+
+/// F# source using the same case label in two types with an explicit type qualifier at each use.
+let CustomDuplicateUnionCaseSource =
+    $"type {InitDuplicateCaseFirstTypeName} = | {InitDuplicateCaseSharedName} | {InitDuplicateCaseFirstAlternativeName}\ntype {InitDuplicateCaseSecondTypeName} = | {InitDuplicateCaseSharedName} | {InitDuplicateCaseSecondAlternativeName}\nlet {InitDuplicateCaseFirstValueName} : {InitDuplicateCaseFirstTypeName} = {InitDuplicateCaseFirstTypeName}.{InitDuplicateCaseSharedName}\nlet {InitDuplicateCaseSecondValueName} : {InitDuplicateCaseSecondTypeName} = {InitDuplicateCaseSecondTypeName}.{InitDuplicateCaseSharedName}"
+
+/// Expected source after only the first union's shared case is replaced.
+let CustomDuplicateUnionCaseExpectedSource =
+    $"type {InitDuplicateCaseFirstTypeName} = | {InitDuplicateCaseSharedName} | {InitDuplicateCaseFirstAlternativeName}\ntype {InitDuplicateCaseSecondTypeName} = | {InitDuplicateCaseSharedName} | {InitDuplicateCaseSecondAlternativeName}\nlet {InitDuplicateCaseFirstValueName} : {InitDuplicateCaseFirstTypeName} = {InitDuplicateCaseFirstAlternativeName}\nlet {InitDuplicateCaseSecondValueName} : {InitDuplicateCaseSecondTypeName} = {InitDuplicateCaseSecondTypeName}.{InitDuplicateCaseSharedName}"
 
 /// Discriminated-union cases expected from the init discovery source.
 let InitDiscoveredUnionCases =

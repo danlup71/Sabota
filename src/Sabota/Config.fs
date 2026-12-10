@@ -145,6 +145,16 @@ let resolvePathRelativeToConfig (configPath : string) (path : string) : string =
 /// New configs have all categories enabled and placeholder paths for testProject and solutionRoot.
 /// Returns true if the file was created, false if it already existed.
 let initConfigWithDiscoveredUnionCases (rewriteCustomMutations: bool) (discoveredUnionCases: DiscoveredUnionCase list) : bool =
+    let caseNameCounts =
+        discoveredUnionCases
+        |> List.countBy _.Original
+        |> Map.ofList
+
+    let mutationName (unionCase: DiscoveredUnionCase) =
+        match Map.tryFind unionCase.Original caseNameCounts with
+        | Some count when count > 1 -> unionCase.Name
+        | _ -> unionCase.Original
+
     let discoveredMutations =
         discoveredUnionCases
         |> List.groupBy _.UnionTypeName
@@ -155,8 +165,8 @@ let initConfigWithDiscoveredUnionCases (rewriteCustomMutations: bool) (discovere
                          && originalCase.PayloadTypes = replacementCase.PayloadTypes then
                           yield
                               ($"{originalCase.Original}To{replacementCase.Original}",
-                               originalCase.Original,
-                               replacementCase.Original,
+                               mutationName originalCase,
+                               mutationName replacementCase,
                                $"The tests did not detect that a successful {originalCase.Original} became an {replacementCase.Original}.") ])
     let usedMutationDescriptions = HashSet<string>(StringComparer.Ordinal)
     let discoveredMutations =
