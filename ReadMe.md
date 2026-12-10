@@ -9,6 +9,7 @@ Suggestions welcome.
 - Workspace isolation
 - HTML reporting
 - Configurable mutation categories
+- Custom F# discriminated-union mutations
 
 ## Installation
 
@@ -30,6 +31,21 @@ sabota init
 ```
 Creates a `sabota.json` in the current directory with all mutation categories enabled and a `timeout` of 60 seconds per test run. Edit the file to set your `testProject` and `solutionRoot` paths or adjust the timeout.
 
+To discover custom mutations while initializing, provide F# source paths:
+
+```powershell
+# Discover union cases in selected files
+sabota init -f src/Domain.fs
+
+# Recursively discover union cases in a directory
+sabota init -d src/Domain
+
+# Scan the solution root when no file or directory target is specified
+sabota init -s .
+```
+
+For each discovered discriminated union with `n` cases, initialization generates `n × (n - 1)` directed case-to-case mutations. Generated entries are disabled by default so you can review and enable the suggestions. If `sabota.json` already exists, an init command with parameters replaces its entire `customMutations` array while preserving the other config settings. Running `sabota init` without parameters does not rewrite an existing config.
+
 ### Run mutation testing
 ```powershell
 sabota
@@ -46,6 +62,26 @@ Reads settings from `sabota.json` in the current directory. Override any setting
 | `-config <path>` | Path to a custom config file |
 
 CLI arguments always take precedence over config file settings.
+
+### Custom mutations
+
+Custom mutations let you replace one F# union case with another. Add entries to the `customMutations` array in `sabota.json`; only entries with `enabled` set to `true` are applied. `original` identifies the case to match, `replacement` is the case to substitute, `description` names the mutation in results, and `survivorInterpretation` explains what surviving the mutation means.
+
+```json
+{
+  "customMutations": [
+    {
+      "enabled": true,
+      "original": "Yes",
+      "replacement": "No",
+      "description": "YesToNo",
+      "survivorInterpretation": "The tests did not detect that a successful Yes became a No."
+    }
+  ]
+}
+```
+
+Custom cases are discovered from the parsed F# syntax tree, so text in comments and string literals is not treated as a match. For a case used with an argument, such as `Some 42`, the whole case application is replaced rather than only its identifier.
 
 ### Help & Version
 ```powershell
@@ -87,8 +123,6 @@ dotnet publish src/Sabota/Sabota.fsproj -c Release
 The full source code used to produce these binaries is available in this repository.
 
 ### Roadmap
-- Custom business-domain mutations
-- DU discovery and mutation suggestions
 - Improved reporting and filtering
 - Additional mutation categories
 - Performance optimizations where needed
