@@ -11,7 +11,7 @@
         <RootNamespace>Sabota</RootNamespace>
         <PublishSingleFile>true</PublishSingleFile>
         <UseAppHost>true</UseAppHost>
-        <Version>0.3.3</Version>
+        <Version>0.4.1</Version>
         <Title>Sabota</Title>
         <Authors>danlup71</Authors>
         <Description>Mutation testing for F# using AST discovery and source-text mutations. Friendly neighborhood code vandalism for F#</Description>
@@ -22,7 +22,7 @@
         <PackageTags>fsharp; mutation-testing; testing; dotnet; cli; code-quality</PackageTags>
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <Company>Daniele Luppi</Company>
-        <AssemblyVersion>0.3.3</AssemblyVersion>
+        <AssemblyVersion>0.4.1</AssemblyVersion>
     </PropertyGroup>
     
     <ItemGroup>
