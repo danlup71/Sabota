@@ -387,3 +387,30 @@ let ``18. when a mutation times out, the report shows its status and treats it l
         |> ignore
     finally
         TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``19. when a union case mutation is previewed, surrounding parentheses and payload remain visible`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.CustomExternalPayloadUnionSource)
+
+    try
+        let candidate =
+            Sabota.Mutator.discoverMutationsForFile
+                Stub.CustomExternalPayloadUnionMutationDefinitions
+                filePath
+                [ MutationCategory.Custom Stub.CustomExternalPayloadUnionMutationName ]
+            |> TestApp.Assert_Candidates_Count 1
+            |> List.head
+
+        // Act
+        generatePreviewMutated
+            Stub.CustomExternalPayloadUnionSource
+            candidate.Range
+            candidate.Original
+            candidate.Replacement
+        // Assert
+        |> TestApp.Assert_Contains "Ok (<span class=\"mutation-highlight\">RecoverPasswordVerificationResult</span> ev, session)"
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir

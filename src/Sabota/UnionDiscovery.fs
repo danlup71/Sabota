@@ -29,7 +29,7 @@ let private normalizePayloadType (payloadType: string) =
     |> fun text -> Regex.Replace(text, @"\s*([*(),<>\[\]])\s*", "$1")
     |> fun text -> Regex.Replace(text, @"\s*->\s*", "->")
 
-let private discoverUnionCasesInParsedInput (source: string) (parsedInput: ParsedInput) : DiscoveredUnionCase list =
+let discoverUnionCasesInParsedInput (source: string) (parsedInput: ParsedInput) : DiscoveredUnionCase list =
     let rec visitTypeDefn (typeDefn: SynTypeDefn) =
         match typeDefn with
         | SynTypeDefn(

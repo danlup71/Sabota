@@ -113,6 +113,74 @@ let CustomUnionCaseOriginalApplication = "let value : int option = Some 42"
 /// Union case application after the custom mutation is applied.
 let CustomUnionCaseExpectedMutation = "let value : int option = None"
 
+/// Name used for a custom mutation between union cases that carry the same payload.
+let CustomPayloadUnionMutationName = "CustomPayloadSuccessToAlternative"
+
+/// Union type name used by the custom payload-preservation fixture.
+let CustomPayloadUnionTypeName = "PayloadResult"
+
+/// Original union case carrying a string payload in the preservation fixture.
+let CustomPayloadUnionOriginalCaseName = "PayloadSuccess"
+
+/// Replacement union case carrying the same string payload in the preservation fixture.
+let CustomPayloadUnionReplacementCaseName = "PayloadAlternative"
+
+/// Payload expression that must survive a custom union-case replacement.
+let CustomPayloadUnionValue = "payload"
+
+/// Value binding used by the custom payload-preservation fixture.
+let CustomPayloadUnionBindingName = "result"
+
+/// Definition for replacing one string-payload union case with another.
+let CustomPayloadUnionMutationDefinition : MutationDefinition =
+    { Original = CustomPayloadUnionOriginalCaseName
+      Replacement = CustomPayloadUnionReplacementCaseName
+      Description = "Replace one payload result case with another."
+      SurvivorInterpretation = "The tests did not detect that the payload result case changed." }
+
+/// Custom mutation definitions for the payload-preservation regression test.
+let CustomPayloadUnionMutationDefinitions : Map<string, MutationDefinition> =
+    Map.ofList [ CustomPayloadUnionMutationName, CustomPayloadUnionMutationDefinition ]
+
+/// Source where a custom payload-bearing case is replaced by another case with the same payload.
+let CustomPayloadUnionSource =
+    $"type {CustomPayloadUnionTypeName} = | {CustomPayloadUnionOriginalCaseName} of string | {CustomPayloadUnionReplacementCaseName} of string\nlet {CustomPayloadUnionBindingName} : {CustomPayloadUnionTypeName} = {CustomPayloadUnionOriginalCaseName} \"{CustomPayloadUnionValue}\""
+
+/// Expected source after replacing the case while preserving its payload expression.
+let CustomPayloadUnionExpectedSource =
+    $"type {CustomPayloadUnionTypeName} = | {CustomPayloadUnionOriginalCaseName} of string | {CustomPayloadUnionReplacementCaseName} of string\nlet {CustomPayloadUnionBindingName} : {CustomPayloadUnionTypeName} = {CustomPayloadUnionReplacementCaseName} \"{CustomPayloadUnionValue}\""
+
+/// Generated mutation name for replacing a case whose declaration is in another source file.
+let CustomExternalPayloadUnionMutationName = "LoginVerificationResultToRecoverPasswordVerificationResult"
+
+/// Original case name used by the cross-file payload-preservation fixture.
+let CustomExternalPayloadUnionOriginalCaseName = "LoginVerificationResult"
+
+/// Replacement case name used by the cross-file payload-preservation fixture.
+let CustomExternalPayloadUnionReplacementCaseName = "RecoverPasswordVerificationResult"
+
+/// Value names carried by the cross-file payload-preservation fixture.
+let CustomExternalPayloadUnionValueNames = [ "ev"; "session" ]
+
+/// Generated custom mutation definition for replacing a case declared outside the current file.
+let CustomExternalPayloadUnionMutationDefinition : MutationDefinition =
+    { Original = CustomExternalPayloadUnionOriginalCaseName
+      Replacement = CustomExternalPayloadUnionReplacementCaseName
+      Description = "Replace the login verification result case."
+      SurvivorInterpretation = "The tests did not detect that the login verification result case changed." }
+
+/// Custom mutations for the cross-file payload-preservation regression test.
+let CustomExternalPayloadUnionMutationDefinitions : Map<string, MutationDefinition> =
+    Map.ofList [ CustomExternalPayloadUnionMutationName, CustomExternalPayloadUnionMutationDefinition ]
+
+/// Use-site source for a case declared elsewhere, with a second value in the outer tuple.
+let CustomExternalPayloadUnionSource =
+    $"let result = Ok ({CustomExternalPayloadUnionOriginalCaseName} {List.head CustomExternalPayloadUnionValueNames}, {List.last CustomExternalPayloadUnionValueNames})"
+
+/// Expected source after replacing only the case constructor and retaining all payload values.
+let CustomExternalPayloadUnionExpectedSource =
+    $"let result = Ok ({CustomExternalPayloadUnionReplacementCaseName} {List.head CustomExternalPayloadUnionValueNames}, {List.last CustomExternalPayloadUnionValueNames})"
+
 /// F# source containing a union case in code, a comment, and a string literal.
 let CustomUnionCaseSource =
     String.concat "\n"

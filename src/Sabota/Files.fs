@@ -191,11 +191,10 @@ let applyMutation (mutation: MutationCandidate) : unit =
     let text = File.ReadAllText(filePath)
     let lines = text.Split('\n')
 
-    // FSharp.Compiler.Text range: StartLine/StartColumn are 1-based inclusive,
-    // EndLine/EndColumn are 1-based exclusive.
-    // For 0-based indices: start = value - 1, end (exclusive) = value (no subtraction)
+    // FSharp.Compiler.Text range: lines are 1-based, columns are 0-based,
+    // and the end column is exclusive.
     let startLine = r.StartLine - 1
-    let startCol = r.StartColumn - 1
+    let startCol = r.StartColumn
     let endLine = r.EndLine - 1
     let endCol = r.EndColumn
 

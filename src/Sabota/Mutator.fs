@@ -57,10 +57,14 @@ let generatePreviewMutated (source: string) (range: FSharp.Compiler.Text.Range) 
     let redBold = "<span class=\"mutation-highlight\">"
     let reset = "</span>"
 
-    // FSharp.Compiler.Text range: StartLine/StartColumn are 1-based inclusive,
-    // EndLine/EndColumn are 1-based exclusive.
+    // FSharp.Compiler.Text range: lines are 1-based, columns are 0-based,
+    // and the end column is exclusive.
     let startLine = range.StartLine - 1
-    let startCol = range.StartColumn - 1
+    let startCol =
+        if (original = "if condition then" || original = "if not condition then") && range.StartColumn > 0 then
+            range.StartColumn - 1
+        else
+            range.StartColumn
     let endLine = range.EndLine - 1
     let endCol = range.EndColumn
 
@@ -227,7 +231,7 @@ let discoverMutationsForFile (customDefinitions: Map<string, MutationDefinition>
             parsingOptions)
         |> Async.RunSynchronously
 
-    findMutationCandidates customDefinitions mutationCategories file parseResult.ParseTree
+    findMutationCandidatesWithSource customDefinitions mutationCategories file source parseResult.ParseTree
     |> List.map (enrich customDefinitions)
 
 /// Scan all target files and return a summary of discovered mutations per file.
@@ -292,7 +296,7 @@ let processFile (file : string) (workFolder : string) (workTestPrj : string) mut
 
     // Time candidate discovery
     let candidatesSw = Stopwatch.StartNew()
-    let candidates = findMutationCandidates customDefinitions mutationCategories file parseResult.ParseTree |> List.map (enrich customDefinitions)
+    let candidates = findMutationCandidatesWithSource customDefinitions mutationCategories file source parseResult.ParseTree |> List.map (enrich customDefinitions)
     stopAndRecord collector "find candidates" candidatesSw |> ignore
 
     let fileName = Path.GetFileName file

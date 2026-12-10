@@ -32,6 +32,7 @@ let ``01. when file contains boolean literals, discovery returns matching candid
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
+
 [<Fact>]
 let ``02. when file has no mutatable code, discovery returns empty list`` () =
     // Arrange
@@ -431,6 +432,64 @@ let ``18. when a case label is shared across union types, only the qualified uni
 
         filePath
         |> TestApp.Assert_FileContent_Equal Stub.CustomDuplicateUnionCaseExpectedSource
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``19. when a payload-bearing union case is replaced by a compatible case, its payload is preserved`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.CustomPayloadUnionSource)
+
+    try
+        // Act
+        let candidates =
+            Sabota.Mutator.discoverMutationsForFile
+                Stub.CustomPayloadUnionMutationDefinitions
+                filePath
+                [ MutationCategory.Custom Stub.CustomPayloadUnionMutationName ]
+
+        // Assert
+        candidates
+        |> TestApp.Assert_Candidates_Count 1
+        |> TestApp.Assert_CustomMutationKind_Has Stub.CustomPayloadUnionMutationName
+        |> List.head
+        |> Sabota.Files.applyMutation
+        |> ignore
+
+        filePath
+        |> TestApp.Assert_FileContent_Equal Stub.CustomPayloadUnionExpectedSource
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``20. when a generated union mutation is applied at an external use site, tuple payload values are preserved`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.CustomExternalPayloadUnionSource)
+
+    try
+        // Act
+        let candidates =
+            Sabota.Mutator.discoverMutationsForFile
+                Stub.CustomExternalPayloadUnionMutationDefinitions
+                filePath
+                [ MutationCategory.Custom Stub.CustomExternalPayloadUnionMutationName ]
+
+        // Assert
+        candidates
+        |> TestApp.Assert_Candidates_Count 1
+        |> TestApp.Assert_CustomMutationKind_Has Stub.CustomExternalPayloadUnionMutationName
+        |> List.head
+        |> Sabota.Files.applyMutation
+        |> ignore
+
+        filePath
+        |> TestApp.Assert_FileContent_Equal Stub.CustomExternalPayloadUnionExpectedSource
         |> ignore
     finally
         TestApp.CleanSimulatedEnvironment baseDir

@@ -9,10 +9,11 @@ open Sabota.MutationTypes
 
 // TODO danlup after prototyping refactor out with a proper algorithm 
 
-let findMutationCandidates (customDefinitions: Map<string, MutationDefinition>) mutationCategories (file: string) (parsedInput: ParsedInput) : MutationCandidate list =
+let findMutationCandidatesWithSource (customDefinitions: Map<string, MutationDefinition>) mutationCategories (file: string) (source: string) (parsedInput: ParsedInput) : MutationCandidate list =
     let mutable nextId : MutationId = 1
     let mutable acc : MutationCandidate list = []
     let enabledCategories : MutationCategory list = mutationCategories
+    let discoveredUnionCases = UnionDiscovery.discoverUnionCasesInParsedInput source parsedInput
     
     /// Prevent double-discovery of function identifiers already processed as application functions.
     let mutable processedFunctionRanges : Set<int * int * int * int> = Set.empty
@@ -45,13 +46,40 @@ let findMutationCandidates (customDefinitions: Map<string, MutationDefinition>) 
         let configuredNames = configuredName.Split('.', System.StringSplitOptions.RemoveEmptyEntries) |> Array.toList
         configuredNames = names
 
+    let hasMatchingPayloadTypes (originalName: string) (replacementName: string) =
+        let matchesCase configuredName (unionCase: DiscoveredUnionCase) =
+            configuredName = unionCase.Name || configuredName = unionCase.Original
+
+        discoveredUnionCases
+        |> List.exists (fun originalCase ->
+            matchesCase originalName originalCase
+            && Option.isSome originalCase.PayloadTypes
+            && discoveredUnionCases
+               |> List.exists (fun replacementCase ->
+                   matchesCase replacementName replacementCase
+                   && originalCase.UnionTypeName = replacementCase.UnionTypeName
+                   && originalCase.PayloadTypes = replacementCase.PayloadTypes))
+
+    let hasGeneratedUnionMutationName name (definition: MutationDefinition) =
+        let caseName (configuredName: string) =
+            configuredName.Split('.', System.StringSplitOptions.RemoveEmptyEntries)
+            |> Array.tryLast
+            |> Option.defaultValue configuredName
+
+        name = $"{caseName definition.Original}To{caseName definition.Replacement}"
+
     let tryAddCustomCandidate name (definition: MutationDefinition) (expr: SynExpr) =
         if not (System.String.IsNullOrWhiteSpace definition.Original) then
             match expr with
             | SynExpr.App(funcExpr = funcExpr; range = r) ->
                 match tryGetIdentifier funcExpr with
                 | Some (names, functionRange) when identifierMatches definition.Original names ->
-                    addCandidate (MutationKind.Custom name) r
+                    let candidateRange =
+                        if hasMatchingPayloadTypes definition.Original definition.Replacement
+                           || hasGeneratedUnionMutationName name definition then
+                            functionRange
+                        else r
+                    addCandidate (MutationKind.Custom name) candidateRange
                     processedFunctionRanges <- processedFunctionRanges.Add(rangeKey functionRange)
                 | _ -> ()
             | SynExpr.Ident ident ->
@@ -297,3 +325,10 @@ let findMutationCandidates (customDefinitions: Map<string, MutationDefinition>) 
     | ParsedInput.SigFile _ -> ()
 
     List.rev acc
+
+let findMutationCandidates (customDefinitions: Map<string, MutationDefinition>) mutationCategories (file: string) (parsedInput: ParsedInput) : MutationCandidate list =
+    let source =
+        if System.IO.File.Exists(file) then System.IO.File.ReadAllText(file)
+        else ""
+
+    findMutationCandidatesWithSource customDefinitions mutationCategories file source parsedInput
