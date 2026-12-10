@@ -151,7 +151,8 @@ let initConfigWithDiscoveredUnionCases (rewriteCustomMutations: bool) (discovere
         |> List.collect (fun (_, unionCases) ->
             [ for originalCase in unionCases do
                   for replacementCase in unionCases do
-                      if originalCase.Name <> replacementCase.Name then
+                      if originalCase.Name <> replacementCase.Name
+                         && originalCase.PayloadTypes = replacementCase.PayloadTypes then
                           yield
                               ($"{originalCase.Original}To{replacementCase.Original}",
                                originalCase.Original,

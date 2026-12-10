@@ -152,6 +152,7 @@ type DiscoveredUnionCase =
         UnionTypeName : string
         Name : string
         Original : string
+        PayloadTypes : string list option
     }
 
 type ConfigDefaults = {

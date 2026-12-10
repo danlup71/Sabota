@@ -1,12 +1,35 @@
 module Sabota.UnionDiscovery
 
 open System.IO
+open System.Text.RegularExpressions
 open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.Syntax
 open FSharp.Compiler.Text
 open Sabota.MutationTypes
 
-let private discoverUnionCasesInParsedInput (parsedInput: ParsedInput) : DiscoveredUnionCase list =
+let private getTextForRange (source: string) (r: range) =
+    let lines = source.Split('\n')
+    let startLine = r.StartLine - 1
+    let endLine = r.EndLine - 1
+
+    if startLine = endLine then
+        let line = lines[startLine]
+        line.Substring(r.StartColumn, r.EndColumn - r.StartColumn)
+    else
+        let firstPart = lines[startLine].Substring(r.StartColumn)
+        let middleParts =
+            [ for lineIndex in startLine + 1 .. endLine - 1 do
+                  yield lines[lineIndex] ]
+        let lastPart = lines[endLine].Substring(0, r.EndColumn)
+        String.concat "\n" (firstPart :: middleParts @ [ lastPart ])
+
+let private normalizePayloadType (payloadType: string) =
+    payloadType
+    |> fun text -> Regex.Replace(text.Trim(), @"\s+", " ")
+    |> fun text -> Regex.Replace(text, @"\s*([*(),<>\[\]])\s*", "$1")
+    |> fun text -> Regex.Replace(text, @"\s*->\s*", "->")
+
+let private discoverUnionCasesInParsedInput (source: string) (parsedInput: ParsedInput) : DiscoveredUnionCase list =
     let rec visitTypeDefn (typeDefn: SynTypeDefn) =
         match typeDefn with
         | SynTypeDefn(
@@ -15,10 +38,24 @@ let private discoverUnionCasesInParsedInput (parsedInput: ParsedInput) : Discove
           ) ->
             let typeName = typeLongId |> List.map _.idText |> String.concat "."
             unionCases
-            |> List.map (fun (SynUnionCase(ident = SynIdent(ident, _))) ->
+            |> List.map (fun (SynUnionCase(ident = SynIdent(ident, _); caseType = caseType)) ->
+                let payloadTypes =
+                    match caseType with
+                    | SynUnionCaseKind.Fields fields ->
+                        fields
+                        |> List.map (fun (SynField(fieldType = fieldType)) ->
+                            fieldType.Range
+                            |> getTextForRange source
+                            |> normalizePayloadType)
+                        |> function
+                            | [] -> None
+                            | types -> Some types
+                    | SynUnionCaseKind.FullType(fullType = fullType) ->
+                        Some [ fullType.Range |> getTextForRange source |> normalizePayloadType ]
                 { UnionTypeName = typeName
                   Name = $"{typeName}.{ident.idText}"
-                  Original = ident.idText })
+                  Original = ident.idText
+                  PayloadTypes = payloadTypes })
         | _ -> []
 
     let rec visitDecl (decl: SynModuleDecl) =
@@ -45,5 +82,5 @@ let discoverUnionCases (files: string list) : DiscoveredUnionCase list =
         checker.ParseFile(file, SourceText.ofString source, parsingOptions)
         |> Async.RunSynchronously
         |> _.ParseTree
-        |> discoverUnionCasesInParsedInput)
+        |> discoverUnionCasesInParsedInput source)
     |> List.distinctBy _.Name

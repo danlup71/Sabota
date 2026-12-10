@@ -206,7 +206,7 @@ let ``11. when init specifies files and directories together, the target conflic
     |> TestApp.Assert_ArgsError_Contains "mutually exclusive"
 
 [<Fact>]
-let ``12. when init discovers a three-case union, six directional mutations are generated`` () =
+let ``12. when init discovers a five-case union, only matching payloads are replaced`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let originalDir = Directory.GetCurrentDirectory()

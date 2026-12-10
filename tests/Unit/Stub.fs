@@ -156,7 +156,13 @@ let InitDiscoveredUnionTypeName = "InitResult"
 /// First discriminated-union case name used when testing init discovery.
 let InitDiscoveredUnionSuccessCase = "InitSuccess"
 
-/// Second discriminated-union case name used when testing init discovery.
+/// Second discriminated-union case name with a matching payload used when testing init discovery.
+let InitDiscoveredUnionAlternativeSuccessCase = "InitAlternativeSuccess"
+
+/// Discriminated-union case name with a different payload used when testing init discovery.
+let InitDiscoveredUnionNumericCase = "InitNumeric"
+
+/// Discriminated-union case name used when testing init discovery.
 let InitDiscoveredUnionFailureCase = "InitFailure"
 
 /// Third discriminated-union case name used to verify all directional replacements are generated.
@@ -164,22 +170,39 @@ let InitDiscoveredUnionPendingCase = "InitPending"
 
 /// F# source used to verify init discovers declared union cases but ignores comments and strings.
 let InitDiscoveredUnionSource =
-    $"type {InitDiscoveredUnionTypeName} = | {InitDiscoveredUnionSuccessCase} of string | {InitDiscoveredUnionFailureCase} | {InitDiscoveredUnionPendingCase}\n// type Ignored = | CommentCase\nlet text = \"type Ignored = | StringCase\""
+    $"type {InitDiscoveredUnionTypeName} = | {InitDiscoveredUnionSuccessCase} of string | {InitDiscoveredUnionAlternativeSuccessCase} of string | {InitDiscoveredUnionNumericCase} of int | {InitDiscoveredUnionFailureCase} | {InitDiscoveredUnionPendingCase}\n// type Ignored = | CommentCase\nlet text = \"type Ignored = | StringCase\""
 
 /// Discriminated-union cases expected from the init discovery source.
 let InitDiscoveredUnionCases =
     [ { UnionTypeName = InitDiscoveredUnionTypeName
         Name = $"{InitDiscoveredUnionTypeName}.{InitDiscoveredUnionSuccessCase}"
-        Original = InitDiscoveredUnionSuccessCase }
+        Original = InitDiscoveredUnionSuccessCase
+        PayloadTypes = Some [ "string" ] }
+      { UnionTypeName = InitDiscoveredUnionTypeName
+        Name = $"{InitDiscoveredUnionTypeName}.{InitDiscoveredUnionAlternativeSuccessCase}"
+        Original = InitDiscoveredUnionAlternativeSuccessCase
+        PayloadTypes = Some [ "string" ] }
+      { UnionTypeName = InitDiscoveredUnionTypeName
+        Name = $"{InitDiscoveredUnionTypeName}.{InitDiscoveredUnionNumericCase}"
+        Original = InitDiscoveredUnionNumericCase
+        PayloadTypes = Some [ "int" ] }
       { UnionTypeName = InitDiscoveredUnionTypeName
         Name = $"{InitDiscoveredUnionTypeName}.{InitDiscoveredUnionFailureCase}"
-        Original = InitDiscoveredUnionFailureCase }
+        Original = InitDiscoveredUnionFailureCase
+        PayloadTypes = None }
       { UnionTypeName = InitDiscoveredUnionTypeName
         Name = $"{InitDiscoveredUnionTypeName}.{InitDiscoveredUnionPendingCase}"
-        Original = InitDiscoveredUnionPendingCase } ]
+        Original = InitDiscoveredUnionPendingCase
+        PayloadTypes = None } ]
 
 /// Mutation description generated when the success case is replaced by the failure case.
 let InitSuccessToFailureDescription = $"{InitDiscoveredUnionSuccessCase}To{InitDiscoveredUnionFailureCase}"
+
+/// Mutation description generated when the success case is replaced by the matching-payload success case.
+let InitSuccessToAlternativeSuccessDescription = $"{InitDiscoveredUnionSuccessCase}To{InitDiscoveredUnionAlternativeSuccessCase}"
+
+/// Mutation description generated when the matching-payload success case is replaced by the success case.
+let InitAlternativeSuccessToSuccessDescription = $"{InitDiscoveredUnionAlternativeSuccessCase}To{InitDiscoveredUnionSuccessCase}"
 
 /// Mutation description generated when the failure case is replaced by the success case.
 let InitFailureToSuccessDescription = $"{InitDiscoveredUnionFailureCase}To{InitDiscoveredUnionSuccessCase}"
@@ -198,11 +221,9 @@ let InitPendingToFailureDescription = $"{InitDiscoveredUnionPendingCase}To{InitD
 
 /// Expected directional mutations generated from the discovered union cases.
 let InitDiscoveredUnionMutations =
-    [ (false, InitDiscoveredUnionSuccessCase, InitDiscoveredUnionFailureCase, InitSuccessToFailureDescription, $"The tests did not detect that a successful {InitDiscoveredUnionSuccessCase} became an {InitDiscoveredUnionFailureCase}.")
-      (false, InitDiscoveredUnionSuccessCase, InitDiscoveredUnionPendingCase, InitSuccessToPendingDescription, $"The tests did not detect that a successful {InitDiscoveredUnionSuccessCase} became an {InitDiscoveredUnionPendingCase}.")
-      (false, InitDiscoveredUnionFailureCase, InitDiscoveredUnionSuccessCase, InitFailureToSuccessDescription, $"The tests did not detect that a successful {InitDiscoveredUnionFailureCase} became an {InitDiscoveredUnionSuccessCase}.")
+    [ (false, InitDiscoveredUnionSuccessCase, InitDiscoveredUnionAlternativeSuccessCase, InitSuccessToAlternativeSuccessDescription, $"The tests did not detect that a successful {InitDiscoveredUnionSuccessCase} became an {InitDiscoveredUnionAlternativeSuccessCase}.")
+      (false, InitDiscoveredUnionAlternativeSuccessCase, InitDiscoveredUnionSuccessCase, InitAlternativeSuccessToSuccessDescription, $"The tests did not detect that a successful {InitDiscoveredUnionAlternativeSuccessCase} became an {InitDiscoveredUnionSuccessCase}.")
       (false, InitDiscoveredUnionFailureCase, InitDiscoveredUnionPendingCase, InitFailureToPendingDescription, $"The tests did not detect that a successful {InitDiscoveredUnionFailureCase} became an {InitDiscoveredUnionPendingCase}.")
-      (false, InitDiscoveredUnionPendingCase, InitDiscoveredUnionSuccessCase, InitPendingToSuccessDescription, $"The tests did not detect that a successful {InitDiscoveredUnionPendingCase} became an {InitDiscoveredUnionSuccessCase}.")
       (false, InitDiscoveredUnionPendingCase, InitDiscoveredUnionFailureCase, InitPendingToFailureDescription, $"The tests did not detect that a successful {InitDiscoveredUnionPendingCase} became an {InitDiscoveredUnionFailureCase}.") ]
 
 /// Existing custom mutation original value used to verify parameterized replacement and parameterless preservation.
@@ -212,7 +233,7 @@ let InitExistingCustomMutationOriginal = "KeepMe"
 let InitExistingCustomMutationReplacement = "Preserved"
 
 /// Existing custom mutation description collides with a discovered mutation to verify replacement.
-let InitExistingCustomMutationDescription = InitSuccessToFailureDescription
+let InitExistingCustomMutationDescription = InitSuccessToAlternativeSuccessDescription
 
 /// Existing custom mutation survivor interpretation used to verify parameterless preservation.
 let InitExistingCustomMutationSurvivorInterpretation = "Existing interpretation"
