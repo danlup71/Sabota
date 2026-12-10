@@ -367,3 +367,44 @@ let ``16. when init has parameters but discovers no union cases, custom mutation
     finally
         Directory.SetCurrentDirectory(originalDir)
         TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``17. when init finds same-named unions in different modules, generated mutations retain their scopes`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let originalDir = Directory.GetCurrentDirectory()
+    try
+        Directory.SetCurrentDirectory(baseDir)
+        let sourceFile = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.InitScopedUnionSource)
+        let discoveredUnionCases =
+            [ sourceFile ]
+            |> TestApp.Assert_DiscoveredUnionCases_Equal Stub.InitScopedUnionCases
+
+        // Act
+        discoveredUnionCases
+        |> initConfigWithDiscoveredUnionCases true
+        |> TestApp.Assert_ConfigCreated
+        |> ignore
+
+        // Assert
+        Path.Combine(baseDir, Stub.ConfigFileName)
+        |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal Stub.InitScopedUnionMutations
+        |> ignore
+    finally
+        Directory.SetCurrentDirectory(originalDir)
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``18. when a union is declared in an explicitly named top-level module, discovery retains that scope`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let sourceFile = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.InitNamedModuleSource)
+
+    try
+        // Act
+        [ sourceFile ]
+        // Assert
+        |> TestApp.Assert_DiscoveredUnionCases_Equal Stub.InitNamedModuleCases
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir

@@ -679,6 +679,15 @@ type TestApp =
             Assert.Equal(1, count)
             candidates
 
+    /// Assert that the candidates list contains the expected count of mutations with the given custom name.
+    /// Returns a function MutationCandidate list -> MutationCandidate list for pipeline chaining.
+    static member Assert_CustomMutationKind_Count (name : string) (expected : int) : MutationCandidate list -> MutationCandidate list =
+        fun candidates ->
+            let kind = MutationKind.Custom name
+            let count = candidates |> List.fold (fun acc candidate -> if candidate.Kind = kind then acc + 1 else acc) 0
+            Assert.Equal(expected, count)
+            candidates
+
     /// Assert that the candidates list contains exactly the expected count of mutations of the given Kind.
     /// Returns a function MutationCandidate list -> MutationCandidate list for pipeline chaining.
     static member Assert_MutationKind_Count (kind : BuiltInMutation) (expected : int) : MutationCandidate list -> MutationCandidate list =

@@ -113,6 +113,60 @@ let CustomUnionCaseOriginalApplication = "let value : int option = Some 42"
 /// Union case application after the custom mutation is applied.
 let CustomUnionCaseExpectedMutation = "let value : int option = None"
 
+/// Name used for replacing a payload-less case declared in the same union.
+let CustomNoOpUnionMutationName = "NoOpToAfterProfileVerifiedResult"
+
+/// Original case declared in the same-union declaration regression fixture.
+let CustomNoOpUnionOriginalCaseName = "NoOp"
+
+/// Replacement case declared before the original case in the regression fixture.
+let CustomNoOpUnionReplacementCaseName = "AfterProfileVerifiedResult"
+
+/// First executable binding used by the DU declaration exclusion fixture.
+let CustomNoOpUnionFirstBindingName = "first"
+
+/// Second executable binding used by the DU declaration exclusion fixture.
+let CustomNoOpUnionSecondBindingName = "second"
+
+/// Definition for replacing the payload-less fallback case at a use site.
+let CustomNoOpUnionMutationDefinition : MutationDefinition =
+    { Original = CustomNoOpUnionOriginalCaseName
+      Replacement = CustomNoOpUnionReplacementCaseName
+      Description = "Replace the fallback identification event."
+      SurvivorInterpretation = "The tests did not detect that the fallback identification event changed." }
+
+/// Custom mutation definitions for the DU declaration exclusion regression test.
+let CustomNoOpUnionMutationDefinitions : Map<string, MutationDefinition> =
+    Map.ofList [ CustomNoOpUnionMutationName, CustomNoOpUnionMutationDefinition ]
+
+/// Source containing the matching union case declaration and an executable use site.
+let CustomNoOpUnionSource =
+    $"type IdentificationEvent = | {CustomNoOpUnionReplacementCaseName} | {CustomNoOpUnionOriginalCaseName}\nlet {CustomNoOpUnionFirstBindingName} = Ok {CustomNoOpUnionOriginalCaseName}\nlet {CustomNoOpUnionSecondBindingName} = Ok {CustomNoOpUnionOriginalCaseName}"
+
+/// Expected source after changing both executable use sites, not the DU declaration.
+let CustomNoOpUnionExpectedSource =
+    $"type IdentificationEvent = | {CustomNoOpUnionReplacementCaseName} | {CustomNoOpUnionOriginalCaseName}\nlet {CustomNoOpUnionFirstBindingName} = Ok {CustomNoOpUnionReplacementCaseName}\nlet {CustomNoOpUnionSecondBindingName} = Ok {CustomNoOpUnionReplacementCaseName}"
+
+/// Union type declaring the original case in the cross-union mutation fixture.
+let CustomCrossUnionOriginalTypeName = "PersonalDataEvent"
+
+/// Union type declaring the replacement case in the cross-union mutation fixture.
+let CustomCrossUnionReplacementTypeName = "IdentificationEvent"
+
+/// Binding name used by the cross-union mutation fixture.
+let CustomCrossUnionBindingName = "personalDataEvent"
+
+/// Source file containing the original case from a different union than its configured replacement.
+let CustomCrossUnionSource =
+    $"type {CustomCrossUnionOriginalTypeName} = | {CustomNoOpUnionOriginalCaseName}\nlet {CustomCrossUnionBindingName} = {CustomNoOpUnionOriginalCaseName}"
+
+/// File name where the incompatible replacement case is declared.
+let CustomCrossUnionReplacementFileName = "Identification.fs"
+
+/// Separate source file declaring the incompatible replacement case.
+let CustomCrossUnionReplacementSource =
+    $"type {CustomCrossUnionReplacementTypeName} = | {CustomNoOpUnionReplacementCaseName}"
+
 /// Name used for a custom mutation between union cases that carry the same payload.
 let CustomPayloadUnionMutationName = "CustomPayloadSuccessToAlternative"
 
@@ -308,21 +362,138 @@ let InitDuplicateCaseSecondValueName = "secondResult"
 let InitDuplicateCaseUnionSource =
     $"type {InitDuplicateCaseFirstTypeName} = | {InitDuplicateCaseSharedName} | {InitDuplicateCaseFirstAlternativeName}\ntype {InitDuplicateCaseSecondTypeName} = | {InitDuplicateCaseSharedName} | {InitDuplicateCaseSecondAlternativeName}"
 
+/// Namespace containing same-named unions for scope-aware init discovery tests.
+let InitScopedUnionNamespaceName = "ScopeFixture"
+
+/// First nested module containing a same-named union in the scope-aware fixture.
+let InitScopedUnionFirstModuleName = "First"
+
+/// Second nested module containing a same-named union in the scope-aware fixture.
+let InitScopedUnionSecondModuleName = "Second"
+
+/// Union type name shared by the nested modules in the scope-aware fixture.
+let InitScopedUnionTypeName = "Result"
+
+/// First case label shared by the nested unions in the scope-aware fixture.
+let InitScopedUnionSharedCaseName = "Shared"
+
+/// Second case label shared by the nested unions in the scope-aware fixture.
+let InitScopedUnionReadyCaseName = "Ready"
+
+/// Qualified scope of the first nested union in the scope-aware fixture.
+let InitScopedUnionFirstScopeName = $"{InitScopedUnionNamespaceName}.{InitScopedUnionFirstModuleName}"
+
+/// Qualified scope of the second nested union in the scope-aware fixture.
+let InitScopedUnionSecondScopeName = $"{InitScopedUnionNamespaceName}.{InitScopedUnionSecondModuleName}"
+
+/// Fully qualified type name of the first nested union in the scope-aware fixture.
+let InitScopedUnionFirstTypeName = $"{InitScopedUnionFirstScopeName}.{InitScopedUnionTypeName}"
+
+/// Fully qualified type name of the second nested union in the scope-aware fixture.
+let InitScopedUnionSecondTypeName = $"{InitScopedUnionSecondScopeName}.{InitScopedUnionTypeName}"
+
+/// Source containing same-named unions and fully qualified references in separate modules.
+let InitScopedUnionSource =
+    String.concat "\n"
+        [ $"namespace {InitScopedUnionNamespaceName}"
+          $"module {InitScopedUnionFirstModuleName} ="
+          $"    type {InitScopedUnionTypeName} = | {InitScopedUnionSharedCaseName} | {InitScopedUnionReadyCaseName}"
+          $"    let firstValue = {InitScopedUnionFirstTypeName}.{InitScopedUnionSharedCaseName}"
+          $"module {InitScopedUnionSecondModuleName} ="
+          $"    type {InitScopedUnionTypeName} = | {InitScopedUnionSharedCaseName} | {InitScopedUnionReadyCaseName}"
+          $"    let secondValue = {InitScopedUnionSecondTypeName}.{InitScopedUnionSharedCaseName}" ]
+
+/// Union cases expected from scope-aware init discovery.
+let InitScopedUnionCases =
+    [ { ScopeName = InitScopedUnionFirstScopeName
+        UnionTypeName = InitScopedUnionFirstTypeName
+        Name = $"{InitScopedUnionFirstTypeName}.{InitScopedUnionSharedCaseName}"
+        Original = InitScopedUnionSharedCaseName
+        PayloadTypes = None }
+      { ScopeName = InitScopedUnionFirstScopeName
+        UnionTypeName = InitScopedUnionFirstTypeName
+        Name = $"{InitScopedUnionFirstTypeName}.{InitScopedUnionReadyCaseName}"
+        Original = InitScopedUnionReadyCaseName
+        PayloadTypes = None }
+      { ScopeName = InitScopedUnionSecondScopeName
+        UnionTypeName = InitScopedUnionSecondTypeName
+        Name = $"{InitScopedUnionSecondTypeName}.{InitScopedUnionSharedCaseName}"
+        Original = InitScopedUnionSharedCaseName
+        PayloadTypes = None }
+      { ScopeName = InitScopedUnionSecondScopeName
+        UnionTypeName = InitScopedUnionSecondTypeName
+        Name = $"{InitScopedUnionSecondTypeName}.{InitScopedUnionReadyCaseName}"
+        Original = InitScopedUnionReadyCaseName
+        PayloadTypes = None } ]
+
+/// Generated mutation values expected for unions with identical names in separate modules.
+let InitScopedUnionMutations =
+    [ (false, $"{InitScopedUnionFirstTypeName}.{InitScopedUnionSharedCaseName}", $"{InitScopedUnionFirstTypeName}.{InitScopedUnionReadyCaseName}", $"{InitScopedUnionSharedCaseName}To{InitScopedUnionReadyCaseName}", $"The tests did not detect that a successful {InitScopedUnionSharedCaseName} became an {InitScopedUnionReadyCaseName}.")
+      (false, $"{InitScopedUnionFirstTypeName}.{InitScopedUnionReadyCaseName}", $"{InitScopedUnionFirstTypeName}.{InitScopedUnionSharedCaseName}", $"{InitScopedUnionReadyCaseName}To{InitScopedUnionSharedCaseName}", $"The tests did not detect that a successful {InitScopedUnionReadyCaseName} became an {InitScopedUnionSharedCaseName}.")
+      (false, $"{InitScopedUnionSecondTypeName}.{InitScopedUnionSharedCaseName}", $"{InitScopedUnionSecondTypeName}.{InitScopedUnionReadyCaseName}", $"{InitScopedUnionSharedCaseName}To{InitScopedUnionReadyCaseName}_1", $"The tests did not detect that a successful {InitScopedUnionSharedCaseName} became an {InitScopedUnionReadyCaseName}.")
+      (false, $"{InitScopedUnionSecondTypeName}.{InitScopedUnionReadyCaseName}", $"{InitScopedUnionSecondTypeName}.{InitScopedUnionSharedCaseName}", $"{InitScopedUnionReadyCaseName}To{InitScopedUnionSharedCaseName}_1", $"The tests did not detect that a successful {InitScopedUnionReadyCaseName} became an {InitScopedUnionSharedCaseName}.") ]
+
+/// Explicit top-level module name used to verify module-scope discovery.
+let InitNamedModuleName = "NamedScope"
+
+/// Source declaring a union inside an explicitly named top-level module.
+let InitNamedModuleSource =
+    String.concat "\n"
+        [ $"module {InitNamedModuleName}"
+          $"type {InitScopedUnionTypeName} = | {InitScopedUnionSharedCaseName} | {InitScopedUnionReadyCaseName}" ]
+
+/// Union cases expected from the explicitly named top-level module fixture.
+let InitNamedModuleCases =
+    [ { ScopeName = InitNamedModuleName
+        UnionTypeName = $"{InitNamedModuleName}.{InitScopedUnionTypeName}"
+        Name = $"{InitNamedModuleName}.{InitScopedUnionTypeName}.{InitScopedUnionSharedCaseName}"
+        Original = InitScopedUnionSharedCaseName
+        PayloadTypes = None }
+      { ScopeName = InitNamedModuleName
+        UnionTypeName = $"{InitNamedModuleName}.{InitScopedUnionTypeName}"
+        Name = $"{InitNamedModuleName}.{InitScopedUnionTypeName}.{InitScopedUnionReadyCaseName}"
+        Original = InitScopedUnionReadyCaseName
+        PayloadTypes = None } ]
+
+/// Generated mutation name for replacing the shared case in the second scoped union.
+let CustomScopedUnionMutationName = $"{InitScopedUnionSharedCaseName}To{InitScopedUnionReadyCaseName}_1"
+
+/// Definition for the second scoped union mutation regression test.
+let CustomScopedUnionMutationDefinition : MutationDefinition =
+    { Original = $"{InitScopedUnionSecondTypeName}.{InitScopedUnionSharedCaseName}"
+      Replacement = $"{InitScopedUnionSecondTypeName}.{InitScopedUnionReadyCaseName}"
+      Description = CustomScopedUnionMutationName
+      SurvivorInterpretation = "The tests did not detect that the second scoped result changed." }
+
+/// Custom mutation definitions for the second scoped union regression test.
+let CustomScopedUnionMutationDefinitions : Map<string, MutationDefinition> =
+    Map.ofList [ CustomScopedUnionMutationName, CustomScopedUnionMutationDefinition ]
+
+/// Expected source after mutating only the second module's fully qualified case.
+let CustomScopedUnionExpectedSource =
+    InitScopedUnionSource.Replace(
+        $"{InitScopedUnionSecondTypeName}.{InitScopedUnionSharedCaseName}",
+        $"{InitScopedUnionSecondTypeName}.{InitScopedUnionReadyCaseName}")
+
 /// Union cases expected from the duplicate-case init fixture.
 let InitDuplicateCaseUnionCases =
-    [ { UnionTypeName = InitDuplicateCaseFirstTypeName
+    [ { ScopeName = ""
+        UnionTypeName = InitDuplicateCaseFirstTypeName
         Name = $"{InitDuplicateCaseFirstTypeName}.{InitDuplicateCaseSharedName}"
         Original = InitDuplicateCaseSharedName
         PayloadTypes = None }
-      { UnionTypeName = InitDuplicateCaseFirstTypeName
+      { ScopeName = ""
+        UnionTypeName = InitDuplicateCaseFirstTypeName
         Name = $"{InitDuplicateCaseFirstTypeName}.{InitDuplicateCaseFirstAlternativeName}"
         Original = InitDuplicateCaseFirstAlternativeName
         PayloadTypes = None }
-      { UnionTypeName = InitDuplicateCaseSecondTypeName
+      { ScopeName = ""
+        UnionTypeName = InitDuplicateCaseSecondTypeName
         Name = $"{InitDuplicateCaseSecondTypeName}.{InitDuplicateCaseSharedName}"
         Original = InitDuplicateCaseSharedName
         PayloadTypes = None }
-      { UnionTypeName = InitDuplicateCaseSecondTypeName
+      { ScopeName = ""
+        UnionTypeName = InitDuplicateCaseSecondTypeName
         Name = $"{InitDuplicateCaseSecondTypeName}.{InitDuplicateCaseSecondAlternativeName}"
         Original = InitDuplicateCaseSecondAlternativeName
         PayloadTypes = None } ]
@@ -358,23 +529,28 @@ let CustomDuplicateUnionCaseExpectedSource =
 
 /// Discriminated-union cases expected from the init discovery source.
 let InitDiscoveredUnionCases =
-    [ { UnionTypeName = InitDiscoveredUnionTypeName
+    [ { ScopeName = ""
+        UnionTypeName = InitDiscoveredUnionTypeName
         Name = $"{InitDiscoveredUnionTypeName}.{InitDiscoveredUnionSuccessCase}"
         Original = InitDiscoveredUnionSuccessCase
         PayloadTypes = Some [ "string" ] }
-      { UnionTypeName = InitDiscoveredUnionTypeName
+      { ScopeName = ""
+        UnionTypeName = InitDiscoveredUnionTypeName
         Name = $"{InitDiscoveredUnionTypeName}.{InitDiscoveredUnionAlternativeSuccessCase}"
         Original = InitDiscoveredUnionAlternativeSuccessCase
         PayloadTypes = Some [ "string" ] }
-      { UnionTypeName = InitDiscoveredUnionTypeName
+      { ScopeName = ""
+        UnionTypeName = InitDiscoveredUnionTypeName
         Name = $"{InitDiscoveredUnionTypeName}.{InitDiscoveredUnionNumericCase}"
         Original = InitDiscoveredUnionNumericCase
         PayloadTypes = Some [ "int" ] }
-      { UnionTypeName = InitDiscoveredUnionTypeName
+      { ScopeName = ""
+        UnionTypeName = InitDiscoveredUnionTypeName
         Name = $"{InitDiscoveredUnionTypeName}.{InitDiscoveredUnionFailureCase}"
         Original = InitDiscoveredUnionFailureCase
         PayloadTypes = None }
-      { UnionTypeName = InitDiscoveredUnionTypeName
+      { ScopeName = ""
+        UnionTypeName = InitDiscoveredUnionTypeName
         Name = $"{InitDiscoveredUnionTypeName}.{InitDiscoveredUnionPendingCase}"
         Original = InitDiscoveredUnionPendingCase
         PayloadTypes = None } ]

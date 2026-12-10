@@ -149,6 +149,7 @@ type MutationDefinition =
 
 type DiscoveredUnionCase =
     {
+        ScopeName : string
         UnionTypeName : string
         Name : string
         Original : string

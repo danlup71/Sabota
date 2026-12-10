@@ -493,3 +493,83 @@ let ``20. when a generated union mutation is applied at an external use site, tu
         |> ignore
     finally
         TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``21. when a generated mutation matches a DU declaration, only executable uses are candidates`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.CustomNoOpUnionSource)
+
+    try
+        // Act
+        let candidates =
+            Sabota.Mutator.discoverMutationsForFile
+                Stub.CustomNoOpUnionMutationDefinitions
+                filePath
+                [ MutationCategory.Custom Stub.CustomNoOpUnionMutationName ]
+
+        // Assert
+        candidates
+        |> TestApp.Assert_Candidates_Count 2
+        |> TestApp.Assert_CustomMutationKind_Count Stub.CustomNoOpUnionMutationName 2
+        |> List.iter Sabota.Files.applyMutation
+
+        filePath
+        |> TestApp.Assert_FileContent_Equal Stub.CustomNoOpUnionExpectedSource
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``22. when a generated replacement belongs to another union, the original case is not a candidate`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.CustomCrossUnionSource)
+    TestApp.CreateFileWithContent(baseDir, Stub.CustomCrossUnionReplacementFileName, Stub.CustomCrossUnionReplacementSource)
+    |> ignore
+
+    try
+        // Act
+        let candidates =
+            Sabota.Mutator.discoverMutationsForFile
+                Stub.CustomNoOpUnionMutationDefinitions
+                filePath
+                [ MutationCategory.Custom Stub.CustomNoOpUnionMutationName ]
+
+        // Assert
+        candidates
+        |> TestApp.Assert_Candidates_Count 0
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``23. when generated mutation names repeat across modules, the scoped mutation targets only its union`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.InitScopedUnionSource)
+
+    try
+        // Act
+        let candidates =
+            Sabota.Mutator.discoverMutationsForFile
+                Stub.CustomScopedUnionMutationDefinitions
+                filePath
+                [ MutationCategory.Custom Stub.CustomScopedUnionMutationName ]
+
+        // Assert
+        candidates
+        |> TestApp.Assert_Candidates_Count 1
+        |> TestApp.Assert_CustomMutationKind_Has Stub.CustomScopedUnionMutationName
+        |> List.head
+        |> Sabota.Files.applyMutation
+        |> ignore
+
+        filePath
+        |> TestApp.Assert_FileContent_Equal Stub.CustomScopedUnionExpectedSource
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir

@@ -7,21 +7,36 @@ open FSharp.Compiler.Text
 open Sabota.MutationCandidates
 open Sabota.MutationTypes
 
-// TODO danlup after prototyping refactor out with a proper algorithm 
+// TODO danlup after prototyping refactor out with a proper algorithm. On top of that is getting worst after unionDiscovery
+// for DU custom mutation support is missing the real AST checked-symbol filtering so at the end of this we need a proper refactor no question
 
 let findMutationCandidatesWithSource (customDefinitions: Map<string, MutationDefinition>) mutationCategories (file: string) (source: string) (parsedInput: ParsedInput) : MutationCandidate list =
     let mutable nextId : MutationId = 1
     let mutable acc : MutationCandidate list = []
     let enabledCategories : MutationCategory list = mutationCategories
     let discoveredUnionCases = UnionDiscovery.discoverUnionCasesInParsedInput source parsedInput
+    let unionCaseDeclarationRanges = UnionDiscovery.unionCaseDeclarationRangesInParsedInput parsedInput
     
     /// Prevent double-discovery of function identifiers already processed as application functions.
     let mutable processedFunctionRanges : Set<int * int * int * int> = Set.empty
 
+    let positionIsBefore (line, column) (otherLine, otherColumn) =
+        line < otherLine || (line = otherLine && column < otherColumn)
+
+    let rangesOverlap (first: range) (second: range) =
+        positionIsBefore (first.StartLine, first.StartColumn) (second.EndLine, second.EndColumn)
+        && positionIsBefore (second.StartLine, second.StartColumn) (first.EndLine, first.EndColumn)
+
     let addCandidate (kind: MutationKind) (r: range) =
-        let candidate = { Id = nextId; Kind = kind; File = file; Range = r; Original = ""; Replacement = ""; SurvivorInterpretation = "" }
-        nextId <- nextId + 1
-        acc <- candidate :: acc
+        let isUnionCaseDeclaration =
+            match kind with
+            | MutationKind.Custom _ -> unionCaseDeclarationRanges |> List.exists (rangesOverlap r)
+            | _ -> false
+
+        if not isUnionCaseDeclaration then
+            let candidate = { Id = nextId; Kind = kind; File = file; Range = r; Original = ""; Replacement = ""; SurvivorInterpretation = "" }
+            nextId <- nextId + 1
+            acc <- candidate :: acc
 
     let isEnabled (kind: MutationKind) =
         getCategory kind
@@ -66,10 +81,42 @@ let findMutationCandidatesWithSource (customDefinitions: Map<string, MutationDef
             |> Array.tryLast
             |> Option.defaultValue configuredName
 
-        name = $"{caseName definition.Original}To{caseName definition.Replacement}"
+        let expectedName = $"{caseName definition.Original}To{caseName definition.Replacement}"
+        if name = expectedName then
+            true
+        elif name.StartsWith($"{expectedName}_", System.StringComparison.Ordinal) then
+            let suffix = name.Substring(expectedName.Length + 1)
+            suffix.Length > 0 && suffix |> Seq.forall System.Char.IsDigit
+        else
+            false
+
+    let hasCompatibleGeneratedUnionCases name (definition: MutationDefinition) =
+        if not (hasGeneratedUnionMutationName name definition) then
+            true
+        else
+            let matchingCases configuredName =
+                discoveredUnionCases
+                |> List.filter (fun unionCase ->
+                    configuredName = unionCase.Name || configuredName = unionCase.Original)
+
+            let originalCases = matchingCases definition.Original
+            let replacementCases = matchingCases definition.Replacement
+
+            if List.isEmpty originalCases && List.isEmpty replacementCases then
+                true
+            elif List.isEmpty originalCases || List.isEmpty replacementCases then
+                false
+            else
+                originalCases
+                |> List.exists (fun originalCase ->
+                    replacementCases
+                    |> List.exists (fun replacementCase ->
+                        originalCase.UnionTypeName = replacementCase.UnionTypeName
+                        && originalCase.PayloadTypes = replacementCase.PayloadTypes))
 
     let tryAddCustomCandidate name (definition: MutationDefinition) (expr: SynExpr) =
-        if not (System.String.IsNullOrWhiteSpace definition.Original) then
+        if not (System.String.IsNullOrWhiteSpace definition.Original)
+           && hasCompatibleGeneratedUnionCases name definition then
             match expr with
             | SynExpr.App(funcExpr = funcExpr; range = r) ->
                 match tryGetIdentifier funcExpr with
