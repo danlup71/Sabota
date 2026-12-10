@@ -58,10 +58,27 @@ let htmlEscape (s: string) : string =
      .Replace("\"", "&quot;")
      .Replace("'", "&#39;")
 
-/// Strip ANSI escape codes from a string
-let stripAnsi (s: string) =
-    System.Text.RegularExpressions.Regex.Replace(s, @"\x1b\[[0-9;]*m", "")
-
+/// Strip ANSI SGR escape sequences (\x1b[...m) without System.Text.RegularExpressions
+let stripAnsi (s: string) : string =
+    if System.String.IsNullOrEmpty s then s
+    else
+        let sb = System.Text.StringBuilder(s.Length)
+        let mutable i = 0
+        while i < s.Length do
+            if s.[i] = '\u001b' && i + 1 < s.Length && s.[i + 1] = '[' then
+                let mutable j = i + 2
+                while j < s.Length && s.[j] <> 'm' do
+                    j <- j + 1
+                if j < s.Length && s.[j] = 'm' then
+                    i <- j + 1
+                else
+                    sb.Append(s.[i]) |> ignore
+                    i <- i + 1
+            else
+                sb.Append(s.[i]) |> ignore
+                i <- i + 1
+        sb.ToString()
+        
 let generateHtmlReportToDirectory (resultDir: string) (results: MutationResult list) (executionTime: TimeSpan) : string =
     Directory.CreateDirectory(resultDir) |> ignore
 
