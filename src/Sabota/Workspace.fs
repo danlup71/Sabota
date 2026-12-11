@@ -10,6 +10,7 @@ open Sabota.MultiError
 open Sabota.MutationTypes
 open Sabota.Mutator
 open Sabota.Performance
+open Sabota.UnionDiscovery
 
 /// Create a single work folder and copy the solution once for all files
 let createWorkFolder () : string =
@@ -219,10 +220,13 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
     stopAndRecord collector "file discovery" discoverSw |> ignore
     let allowedBuiltInCategories = workspace.Config.Categories
     let allowedCustomMutations = workspace.Config.CustomMutations
+    let solutionSourceFiles = discoverFiles (Directories [ workspace.Config.SolutionRoot ])
+    let unionCaseFiles = List.append files solutionSourceFiles |> List.distinct
+    let discoveredUnionCases = discoverUnionCases unionCaseFiles
 
     // Pre-scan: discover all mutations before processing
     let mutationScanSw = Stopwatch.StartNew()
-    let summary = discoverAllMutations allowedCustomMutations files allowedBuiltInCategories
+    let summary = discoverAllMutationsWithUnionCases allowedCustomMutations discoveredUnionCases files allowedBuiltInCategories
     stopAndRecord collector "mutation discovery" mutationScanSw |> ignore
 
     printColor ConsoleColor.Gray "**************************************************"
@@ -284,8 +288,8 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
     let result =
         files
         |> List.collect (fun file ->
-            processFile file workspace.Folder workspace.TestProject allowedBuiltInCategories allowedCustomMutations
-                     workspace.SolutionDir workspace.Config.TimeoutSeconds collector splitMode
+            processFile file workspace.Folder workspace.TestProject allowedBuiltInCategories allowedCustomMutations discoveredUnionCases
+                      workspace.SolutionDir workspace.Config.TimeoutSeconds collector splitMode
                      workspace.TestProjectArtifactsCache workspace.SolutionArtifactsCache
                      printProgressPrefix printProgressSuffix
         )

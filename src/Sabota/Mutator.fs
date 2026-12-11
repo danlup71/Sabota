@@ -215,7 +215,7 @@ let mutationOutcomeFromTestRunnerOutcome (survivorInterpretation: string) (testO
         }
     
 /// Parse a single file and return all mutation candidates enriched with definitions.
-let discoverMutationsForFile (allowedCustomMutations: Map<string, MutationDefinition>) (file : string) (allowedBuiltInCategories : MutationCategory list) : MutationCandidate list =
+let discoverMutationsForFileWithUnionCases (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (file : string) (allowedBuiltInCategories : MutationCategory list) : MutationCandidate list =
     let source = File.ReadAllText(file)
 
     let parsingOptions =
@@ -231,15 +231,19 @@ let discoverMutationsForFile (allowedCustomMutations: Map<string, MutationDefini
             parsingOptions)
         |> Async.RunSynchronously
 
-    findMutationCandidatesWithSource allowedCustomMutations allowedBuiltInCategories file source parseResult.ParseTree
+    findMutationCandidatesWithSource discoveredUnionCases allowedCustomMutations allowedBuiltInCategories file source parseResult.ParseTree
     |> List.map (enrich allowedCustomMutations)
 
+let discoverMutationsForFile (allowedCustomMutations: Map<string, MutationDefinition>) (file : string) (allowedBuiltInCategories : MutationCategory list) : MutationCandidate list =
+    let discoveredUnionCases = UnionDiscovery.discoverUnionCases [ file ]
+    discoverMutationsForFileWithUnionCases allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories
+
 /// Scan all target files and return a summary of discovered mutations per file.
-let discoverAllMutations (allowedCustomMutations: Map<string, MutationDefinition>) (files : string list) (allowedBuiltInCategories : MutationCategory list) : MutationDiscoverySummary =
+let discoverAllMutationsWithUnionCases (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (files : string list) (allowedBuiltInCategories : MutationCategory list) : MutationDiscoverySummary =
     let fileSummaries, allCandidates =
         files
         |> List.map (fun file ->
-            let candidates = discoverMutationsForFile allowedCustomMutations file allowedBuiltInCategories
+            let candidates = discoverMutationsForFileWithUnionCases allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories
             { File = file; MutationCount = List.length candidates }, candidates
         )
         |> List.unzip
@@ -261,8 +265,12 @@ let discoverAllMutations (allowedCustomMutations: Map<string, MutationDefinition
         Categories = categories
     }
 
+let discoverAllMutations (allowedCustomMutations: Map<string, MutationDefinition>) (files : string list) (allowedBuiltInCategories : MutationCategory list) : MutationDiscoverySummary =
+    let discoveredUnionCases = UnionDiscovery.discoverUnionCases files
+    discoverAllMutationsWithUnionCases allowedCustomMutations discoveredUnionCases files allowedBuiltInCategories
 
-let processFile (file : string) (workFolder : string) (workTestPrj : string) (allowedBuiltInCategories : MutationCategory list) (allowedCustomMutations: Map<string, MutationDefinition>) solutionRoot timeoutSeconds (collector : TimingCollector) (splitMode : bool) (testArtifactCache : string option) (solutionArtifactCache : string option) (onTestPrefix : int * string -> unit) (onTestSuffix : TestRunnerOutcome * Stopwatch -> unit) : list<MutationResult> =
+
+let processFile (file : string) (workFolder : string) (workTestPrj : string) (allowedBuiltInCategories : MutationCategory list) (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) solutionRoot timeoutSeconds (collector : TimingCollector) (splitMode : bool) (testArtifactCache : string option) (solutionArtifactCache : string option) (onTestPrefix : int * string -> unit) (onTestSuffix : TestRunnerOutcome * Stopwatch -> unit) : list<MutationResult> =
     // Restore build artifacts at file boundary so each file starts from a clean baseline
     // Within a file, obj/bin persist to enable incremental compilation
     let workTestPrjDir =
@@ -297,7 +305,7 @@ let processFile (file : string) (workFolder : string) (workTestPrj : string) (al
     // Time candidate discovery
     let candidatesSw = Stopwatch.StartNew()
     let candidates =
-        findMutationCandidatesWithSource allowedCustomMutations allowedBuiltInCategories file source parseResult.ParseTree
+        findMutationCandidatesWithSource discoveredUnionCases allowedCustomMutations allowedBuiltInCategories file source parseResult.ParseTree
         |> List.map (enrich allowedCustomMutations)
     stopAndRecord collector "find candidates" candidatesSw |> ignore
 

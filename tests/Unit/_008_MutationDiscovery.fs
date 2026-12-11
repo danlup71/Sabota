@@ -336,7 +336,7 @@ let ``15. when an enabled custom definition matches source text, the candidate i
         |> Sabota.Files.applyMutation
 
         filePath
-        |> TestApp.Assert_FileContent_Contains Stub.ConfiguredCustomMutationReplacement
+        |> TestApp.Assert_FileContent_Equal Stub.ConfiguredCustomMutationExpectedSource
         |> ignore
     finally
         TestApp.CleanSimulatedEnvironment baseDir
@@ -471,12 +471,33 @@ let ``20. when a generated union mutation is applied at an external use site, tu
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.CustomExternalPayloadUnionSource)
+    let declarationFilePath =
+        TestApp.CreateFileWithContent(
+            baseDir,
+            Stub.CustomExternalPayloadUnionDeclarationFileName,
+            Stub.CustomExternalPayloadUnionDeclarationSource)
 
     try
         // Act
-        let candidates =
-            Sabota.Mutator.discoverMutationsForFile
+        let summary =
+            Sabota.Mutator.discoverAllMutations
                 Stub.CustomExternalPayloadUnionMutationDefinitions
+                [ filePath; declarationFilePath ]
+                [ MutationCategory.Custom Stub.CustomExternalPayloadUnionMutationName ]
+        Assert.Equal(1, summary.TotalMutations)
+        Assert.Equal(
+            1,
+            summary.Files
+            |> List.find (fun fileSummary -> fileSummary.File = filePath)
+            |> _.MutationCount)
+
+        let discoveredUnionCases =
+            [ filePath; declarationFilePath ]
+            |> Sabota.UnionDiscovery.discoverUnionCases
+        let candidates =
+            Sabota.Mutator.discoverMutationsForFileWithUnionCases
+                Stub.CustomExternalPayloadUnionMutationDefinitions
+                discoveredUnionCases
                 filePath
                 [ MutationCategory.Custom Stub.CustomExternalPayloadUnionMutationName ]
 
@@ -527,14 +548,18 @@ let ``22. when a generated replacement belongs to another union, the original ca
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.CustomCrossUnionSource)
-    TestApp.CreateFileWithContent(baseDir, Stub.CustomCrossUnionReplacementFileName, Stub.CustomCrossUnionReplacementSource)
-    |> ignore
+    let replacementFilePath =
+        TestApp.CreateFileWithContent(baseDir, Stub.CustomCrossUnionReplacementFileName, Stub.CustomCrossUnionReplacementSource)
 
     try
         // Act
+        let discoveredUnionCases =
+            [ filePath; replacementFilePath ]
+            |> Sabota.UnionDiscovery.discoverUnionCases
         let candidates =
-            Sabota.Mutator.discoverMutationsForFile
+            Sabota.Mutator.discoverMutationsForFileWithUnionCases
                 Stub.CustomNoOpUnionMutationDefinitions
+                discoveredUnionCases
                 filePath
                 [ MutationCategory.Custom Stub.CustomNoOpUnionMutationName ]
 
@@ -547,7 +572,37 @@ let ``22. when a generated replacement belongs to another union, the original ca
 
 
 [<Fact>]
-let ``23. when generated mutation names repeat across modules, the scoped mutation targets only its union`` () =
+let ``23. when a custom label does not follow the generated convention, a cross-union replacement is still rejected`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.CustomCrossUnionSource)
+    let replacementFilePath =
+        TestApp.CreateFileWithContent(baseDir, Stub.CustomCrossUnionReplacementFileName, Stub.CustomCrossUnionReplacementSource)
+    let customMutations =
+        Map.ofList [ "Manual label", Stub.CustomNoOpUnionMutationDefinition ]
+
+    try
+        // Act
+        let discoveredUnionCases =
+            [ filePath; replacementFilePath ]
+            |> Sabota.UnionDiscovery.discoverUnionCases
+        let candidates =
+            Sabota.Mutator.discoverMutationsForFileWithUnionCases
+                customMutations
+                discoveredUnionCases
+                filePath
+                [ MutationCategory.Custom "Manual label" ]
+
+        // Assert
+        candidates
+        |> TestApp.Assert_Candidates_Count 0
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``24. when generated mutation names repeat across modules, the scoped mutation targets only its union`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.InitScopedUnionSource)

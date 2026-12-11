@@ -1,6 +1,7 @@
 module Tests._009_InitConfig
 
 open System.IO
+open System.Text.Json.Nodes
 open Xunit
 open Sabota.Args
 open Sabota.Config
@@ -182,6 +183,18 @@ let ``09. when init discovers a five-case union, only matching payloads are repl
         Path.Combine(baseDir, Stub.ConfigFileName)
         |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal Stub.InitDiscoveredUnionMutations
         |> ignore
+
+        let generatedConfigJson =
+            Path.Combine(baseDir, Stub.ConfigFileName)
+            |> File.ReadAllText
+            |> JsonNode.Parse
+            |> _.AsObject()
+        let generatedMutation =
+            generatedConfigJson["customMutations"].AsArray()
+            |> Seq.find (fun mutation -> mutation["description"].GetValue<string>() = Stub.InitSuccessToAlternativeSuccessDescription)
+            |> _.AsObject()
+        Assert.False(generatedMutation.ContainsKey("unionTypeName"))
+        Assert.False(generatedMutation.ContainsKey("payloadTypes"))
     finally
         Directory.SetCurrentDirectory(originalDir)
         TestApp.CleanSimulatedEnvironment baseDir

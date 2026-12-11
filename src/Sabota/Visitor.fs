@@ -9,14 +9,115 @@ open Sabota.MutationTypes
 // TODO danlup after prototyping refactor out with a proper algorithm. On top of that is getting worst after unionDiscovery
 // for DU custom mutation support is missing the real AST checked-symbol filtering so at the end of this we need a proper refactor no question
 
-let findMutationCandidatesWithSource (allowedCustomMutations: Map<string, MutationDefinition>) (allowedBuiltInCategories: MutationCategory list) (file: string) (source: string) (parsedInput: ParsedInput) : MutationCandidate list =
+type private SourceRangeKey =
+    { StartLine: int
+      StartColumn: int
+      EndLine: int
+      EndColumn: int }
+
+type private CandidateForExpressionResult =
+    { CandidateRange: range option
+      ProcessedFunctionRanges: Set<SourceRangeKey> }
+
+let private rangeKey (r: range) =
+    { StartLine = r.StartLine
+      StartColumn = r.StartColumn
+      EndLine = r.EndLine
+      EndColumn = r.EndColumn }
+
+let rec private tryGetIdentifier (expr: SynExpr) =
+    match expr with
+    | SynExpr.Ident ident -> Some ([ ident.idText ], ident.idRange)
+    | SynExpr.LongIdent(longDotId = synLongIdent; range = r) ->
+        Some (synLongIdent.LongIdent |> List.map _.idText, r)
+    | SynExpr.Paren(expr = innerExpr) -> tryGetIdentifier innerExpr
+    | _ -> None
+
+let private identifierMatches (configuredName: string) (names: string list) =
+    let configuredNames = configuredName.Split('.', System.StringSplitOptions.RemoveEmptyEntries) |> Array.toList
+    configuredNames = names
+
+let private addCandidateForExpression (name: string) (definition: MutationDefinition) (useFunctionRangeForApplication: bool) (processedFunctionRanges: Set<SourceRangeKey>) (expr: SynExpr) : CandidateForExpressionResult =
+    match expr with
+    | SynExpr.App(funcExpr = funcExpr; range = r) ->
+        match tryGetIdentifier funcExpr with
+        | Some (names, functionRange) when identifierMatches definition.Original names ->
+            let candidateRange =
+                if useFunctionRangeForApplication then functionRange
+                else r
+            { CandidateRange = Some candidateRange
+              ProcessedFunctionRanges = processedFunctionRanges.Add(rangeKey functionRange) }
+        | _ ->
+            { CandidateRange = None
+              ProcessedFunctionRanges = processedFunctionRanges }
+    | SynExpr.Ident ident ->
+        let r = ident.idRange
+        if not (processedFunctionRanges.Contains(rangeKey r))
+           && identifierMatches definition.Original [ ident.idText ] then
+            { CandidateRange = Some r
+              ProcessedFunctionRanges = processedFunctionRanges }
+        else
+            { CandidateRange = None
+              ProcessedFunctionRanges = processedFunctionRanges }
+    | SynExpr.LongIdent(longDotId = synLongIdent; range = r) ->
+        let names = synLongIdent.LongIdent |> List.map _.idText
+        if not (processedFunctionRanges.Contains(rangeKey r))
+           && identifierMatches definition.Original names then
+            { CandidateRange = Some r
+              ProcessedFunctionRanges = processedFunctionRanges }
+        else
+            { CandidateRange = None
+              ProcessedFunctionRanges = processedFunctionRanges }
+    | _ ->
+        { CandidateRange = None
+          ProcessedFunctionRanges = processedFunctionRanges }
+
+let private matchingUnionCases (discoveredUnionCases: DiscoveredUnionCase list) (configuredName: string) =
+    discoveredUnionCases
+    |> List.filter (fun unionCase ->
+        configuredName = unionCase.Name || configuredName = unionCase.Original)
+
+let private hasMatchingPayloadTypes (discoveredUnionCases: DiscoveredUnionCase list) (originalName: string) (replacementName: string) =
+    let originalCases = matchingUnionCases discoveredUnionCases originalName
+    let replacementCases = matchingUnionCases discoveredUnionCases replacementName
+
+    originalCases
+    |> List.exists (fun originalCase ->
+        Option.isSome originalCase.PayloadTypes
+        && (replacementCases
+            |> List.exists (fun replacementCase ->
+                originalCase.UnionTypeName = replacementCase.UnionTypeName
+                && originalCase.PayloadTypes = replacementCase.PayloadTypes)))
+
+let private isAllowedUnionCaseReplacement (discoveredUnionCases: DiscoveredUnionCase list) (definition: MutationDefinition) =
+    let originalCases = matchingUnionCases discoveredUnionCases definition.Original
+    let replacementCases = matchingUnionCases discoveredUnionCases definition.Replacement
+
+    let matchingCasesBelongToOneUnion (cases: DiscoveredUnionCase list) =
+        cases
+        |> List.map _.UnionTypeName
+        |> List.distinct
+        |> List.length
+        <= 1
+
+    match originalCases, replacementCases with
+    | [], _ | _, [] -> false
+    | _ when not (matchingCasesBelongToOneUnion originalCases && matchingCasesBelongToOneUnion replacementCases) -> false
+    | _ ->
+        originalCases
+        |> List.exists (fun originalCase ->
+            replacementCases
+            |> List.exists (fun replacementCase ->
+                originalCase.UnionTypeName = replacementCase.UnionTypeName
+                && originalCase.PayloadTypes = replacementCase.PayloadTypes))
+
+let findMutationCandidatesWithSource (discoveredUnionCases: DiscoveredUnionCase list) (allowedCustomMutations: Map<string, MutationDefinition>) (allowedBuiltInCategories: MutationCategory list) (file: string) (source: string) (parsedInput: ParsedInput) : MutationCandidate list =
     let mutable nextId : MutationId = 1
     let mutable acc : MutationCandidate list = []
-    let discoveredUnionCases = UnionDiscovery.discoverUnionCasesInParsedInput source parsedInput
     let unionCaseDeclarationRanges = UnionDiscovery.unionCaseDeclarationRangesInParsedInput parsedInput
     
     /// Prevent double-discovery of function identifiers already processed as application functions.
-    let mutable processedFunctionRanges : Set<int * int * int * int> = Set.empty
+    let mutable processedFunctionRanges : Set<SourceRangeKey> = Set.empty
 
     let positionIsBefore (line, column) (otherLine, otherColumn) =
         line < otherLine || (line = otherLine && column < otherColumn)
@@ -41,98 +142,17 @@ let findMutationCandidatesWithSource (allowedCustomMutations: Map<string, Mutati
         if allowedBuiltInCategories |> List.contains (getCategory mutationKind) then
             addCandidate mutationKind range
 
-    let rangeKey (r: range) = r.StartLine, r.StartColumn, r.EndLine, r.EndColumn
-
-    let rec tryGetIdentifier (expr: SynExpr) =
-        match expr with
-        | SynExpr.Ident ident -> Some ([ ident.idText ], ident.idRange)
-        | SynExpr.LongIdent(longDotId = synLongIdent; range = r) ->
-            Some (synLongIdent.LongIdent |> List.map _.idText, r)
-        | SynExpr.Paren(expr = innerExpr) -> tryGetIdentifier innerExpr
-        | _ -> None
-
-    let identifierMatches (configuredName: string) (names: string list) =
-        let configuredNames = configuredName.Split('.', System.StringSplitOptions.RemoveEmptyEntries) |> Array.toList
-        configuredNames = names
-
-    let matchingUnionCases configuredName =
-        discoveredUnionCases
-        |> List.filter (fun unionCase ->
-            configuredName = unionCase.Name || configuredName = unionCase.Original)
-
-    let hasMatchingPayloadTypes (originalName: string) (replacementName: string) =
-        let originalCases = matchingUnionCases originalName
-        let replacementCases = matchingUnionCases replacementName
-
-        originalCases
-        |> List.exists (fun originalCase ->
-            Option.isSome originalCase.PayloadTypes
-            && (replacementCases
-                |> List.exists (fun replacementCase ->
-                    originalCase.UnionTypeName = replacementCase.UnionTypeName
-                    && originalCase.PayloadTypes = replacementCase.PayloadTypes)))
-
-    let matchesCustomMutationNameConvention name (definition: MutationDefinition) =
-        let caseName (configuredName: string) =
-            configuredName.Split('.', System.StringSplitOptions.RemoveEmptyEntries)
-            |> Array.tryLast
-            |> Option.defaultValue configuredName
-
-        let expectedName = $"{caseName definition.Original}To{caseName definition.Replacement}"
-        if name = expectedName then
-            true
-        elif name.StartsWith($"{expectedName}_", System.StringComparison.Ordinal) then
-            let suffix = name.Substring(expectedName.Length + 1)
-            suffix.Length > 0 && suffix |> Seq.forall System.Char.IsDigit
-        else
-            false
-
-    let isAllowedUnionCaseReplacement (definition: MutationDefinition) =
-        let originalCases = matchingUnionCases definition.Original
-        let replacementCases = matchingUnionCases definition.Replacement
-
-        match originalCases, replacementCases with
-        | [], [] -> true
-        | [], _ | _, [] -> false
-        | _ ->
-            originalCases
-            |> List.exists (fun originalCase ->
-                replacementCases
-                |> List.exists (fun replacementCase ->
-                    originalCase.UnionTypeName = replacementCase.UnionTypeName
-                    && originalCase.PayloadTypes = replacementCase.PayloadTypes))
-
     let tryAddCustomCandidate name (definition: MutationDefinition) (expr: SynExpr) =
-        let followsUnionCaseNameConvention = matchesCustomMutationNameConvention name definition
-        let isAllowedByUnionCaseCompatibility =
-            not followsUnionCaseNameConvention || isAllowedUnionCaseReplacement definition
+        if isAllowedUnionCaseReplacement discoveredUnionCases definition then
+            let useFunctionRangeForApplication =
+                hasMatchingPayloadTypes discoveredUnionCases definition.Original definition.Replacement
 
-        if isAllowedByUnionCaseCompatibility then
-            match expr with
-            | SynExpr.App(funcExpr = funcExpr; range = r) ->
-                match tryGetIdentifier funcExpr with
-                | Some (names, functionRange) when identifierMatches definition.Original names ->
-                    let replacesCaseAndKeepsItsApplication =
-                        followsUnionCaseNameConvention
-                        || hasMatchingPayloadTypes definition.Original definition.Replacement
-                    let candidateRange =
-                        if replacesCaseAndKeepsItsApplication then
-                            functionRange
-                        else r
-                    addCandidate (MutationKind.Custom name) candidateRange
-                    processedFunctionRanges <- processedFunctionRanges.Add(rangeKey functionRange)
-                | _ -> ()
-            | SynExpr.Ident ident ->
-                let r = ident.idRange
-                if not (processedFunctionRanges.Contains(rangeKey r))
-                   && identifierMatches definition.Original [ ident.idText ] then
-                    addCandidate (MutationKind.Custom name) r
-            | SynExpr.LongIdent(longDotId = synLongIdent; range = r) ->
-                let names = synLongIdent.LongIdent |> List.map _.idText
-                if not (processedFunctionRanges.Contains(rangeKey r))
-                   && identifierMatches definition.Original names then
-                    addCandidate (MutationKind.Custom name) r
-            | _ -> ()
+            let result =
+                addCandidateForExpression name definition useFunctionRangeForApplication processedFunctionRanges expr
+
+            processedFunctionRanges <- result.ProcessedFunctionRanges
+            result.CandidateRange
+            |> Option.iter (addCandidate (MutationKind.Custom name))
 
     let checkIdent (names: string list) (r: range) =
         match names with
@@ -370,4 +390,5 @@ let findMutationCandidates (allowedCustomMutations: Map<string, MutationDefiniti
         if System.IO.File.Exists(file) then System.IO.File.ReadAllText(file)
         else ""
 
-    findMutationCandidatesWithSource allowedCustomMutations allowedBuiltInCategories file source parsedInput
+    let discoveredUnionCases = UnionDiscovery.discoverUnionCasesInParsedInput source parsedInput
+    findMutationCandidatesWithSource discoveredUnionCases allowedCustomMutations allowedBuiltInCategories file source parsedInput

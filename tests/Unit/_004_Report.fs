@@ -393,11 +393,20 @@ let ``19. when a union case mutation is previewed, surrounding parentheses and p
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.CustomExternalPayloadUnionSource)
+    let declarationFilePath =
+        TestApp.CreateFileWithContent(
+            baseDir,
+            Stub.CustomExternalPayloadUnionDeclarationFileName,
+            Stub.CustomExternalPayloadUnionDeclarationSource)
 
     try
+        let discoveredUnionCases =
+            [ filePath; declarationFilePath ]
+            |> Sabota.UnionDiscovery.discoverUnionCases
         let candidate =
-            Sabota.Mutator.discoverMutationsForFile
+            Sabota.Mutator.discoverMutationsForFileWithUnionCases
                 Stub.CustomExternalPayloadUnionMutationDefinitions
+                discoveredUnionCases
                 filePath
                 [ MutationCategory.Custom Stub.CustomExternalPayloadUnionMutationName ]
             |> TestApp.Assert_Candidates_Count 1

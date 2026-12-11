@@ -85,33 +85,38 @@ let ConfiguredCustomMutationDefinitions : Map<string, MutationDefinition> =
     Map.ofList [ ConfiguredCustomMutationDescription, ConfiguredCustomMutationDefinition ]
 
 /// F# source used to verify custom mutation discovery and application.
-let ConfiguredCustomMutationSource = $"let response = {ConfiguredCustomMutationOriginal}"
+let ConfiguredCustomMutationSource =
+    $"type ConfiguredResult = | {ConfiguredCustomMutationOriginal} | {ConfiguredCustomMutationReplacement}\nlet response = {ConfiguredCustomMutationOriginal}"
 
-/// Name used for a custom mutation targeting an option union case.
-let CustomUnionCaseMutationName = "CustomSomeToNone"
+/// Expected source after applying the configured DU case mutation.
+let ConfiguredCustomMutationExpectedSource =
+    $"type ConfiguredResult = | {ConfiguredCustomMutationOriginal} | {ConfiguredCustomMutationReplacement}\nlet response = {ConfiguredCustomMutationReplacement}"
+
+/// Name used for a custom mutation targeting a same-payload union case.
+let CustomUnionCaseMutationName = "CustomPresentToAbsent"
 
 /// Definition used to verify custom mutations resolve union cases as syntax expressions.
 let CustomUnionCaseMutationDefinition : MutationDefinition =
-    { Original = "Some"
-      Replacement = "None"
-      Description = "Replace an option value with no value."
-      SurvivorInterpretation = "The tests did not detect that the option value was removed." }
+    { Original = "Present"
+      Replacement = "Absent"
+      Description = "Replace one payload-bearing union case with another."
+      SurvivorInterpretation = "The tests did not detect that the payload-bearing union case changed." }
 
 /// Custom union case mutation keyed by its configured name.
 let CustomUnionCaseMutationDefinitions : Map<string, MutationDefinition> =
     Map.ofList [ CustomUnionCaseMutationName, CustomUnionCaseMutationDefinition ]
 
 /// Comment occurrence that must not be discovered as a custom mutation.
-let CustomUnionCaseComment = "// Some appears in this comment"
+let CustomUnionCaseComment = "// Present appears in this comment"
 
 /// String literal occurrence that must not be discovered as a custom mutation.
-let CustomUnionCaseStringLiteral = "let text = \"Some\""
+let CustomUnionCaseStringLiteral = "let text = \"Present\""
 
 /// Union case application that should be replaced by the custom mutation.
-let CustomUnionCaseOriginalApplication = "let value : int option = Some 42"
+let CustomUnionCaseOriginalApplication = "type UserChoice = | Present of int | Absent of int\nlet value : UserChoice = Present 42"
 
 /// Union case application after the custom mutation is applied.
-let CustomUnionCaseExpectedMutation = "let value : int option = None"
+let CustomUnionCaseExpectedMutation = "type UserChoice = | Present of int | Absent of int\nlet value : UserChoice = Absent 42"
 
 /// Name used for replacing a payload-less case declared in the same union.
 let CustomNoOpUnionMutationName = "NoOpToAfterProfileVerifiedResult"
@@ -207,6 +212,9 @@ let CustomPayloadUnionExpectedSource =
 /// Generated mutation name for replacing a case whose declaration is in another source file.
 let CustomExternalPayloadUnionMutationName = "LoginVerificationResultToRecoverPasswordVerificationResult"
 
+/// File containing the union declaration for the cross-file payload-preservation fixture.
+let CustomExternalPayloadUnionDeclarationFileName = "external-union.fs"
+
 /// Original case name used by the cross-file payload-preservation fixture.
 let CustomExternalPayloadUnionOriginalCaseName = "LoginVerificationResult"
 
@@ -230,6 +238,10 @@ let CustomExternalPayloadUnionMutationDefinitions : Map<string, MutationDefiniti
 /// Use-site source for a case declared elsewhere, with a second value in the outer tuple.
 let CustomExternalPayloadUnionSource =
     $"let result = Ok ({CustomExternalPayloadUnionOriginalCaseName} {List.head CustomExternalPayloadUnionValueNames}, {List.last CustomExternalPayloadUnionValueNames})"
+
+/// Union declaration kept in a separate file for the cross-file payload-preservation fixture.
+let CustomExternalPayloadUnionDeclarationSource =
+    $"type LoginVerification = | {CustomExternalPayloadUnionOriginalCaseName} of string | {CustomExternalPayloadUnionReplacementCaseName} of string"
 
 /// Expected source after replacing only the case constructor and retaining all payload values.
 let CustomExternalPayloadUnionExpectedSource =
