@@ -6,7 +6,7 @@ open Sabota.MutationCandidates
 open Sabota.Visitor
 open TestApp
 
-let findMutationCandidates = findMutationCandidates Map.empty
+let findMutationCandidates = Sabota.Visitor.findMutationCandidates Map.empty
 
 let mutationCategories = Stub.AllMutationCategories
 let testFile = "test.fs"
@@ -783,3 +783,21 @@ let ``51. discover both ConditionToNotCondition and NotConditionToCondition`` ()
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.ConditionToNotCondition
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.NotConditionToCondition
+
+[<Fact>]
+let ``52. only candidates in allowed built-in categories are discovered`` () =
+    // Arrange
+    let source = """
+    module TestModule
+    let isEqual x y = x = y
+    let flag = true
+    """
+    let parsedInput = TestApp.parseSource source
+
+    // Act
+    let candidates = findMutationCandidates [ MutationCategory.Equality ] testFile parsedInput
+
+    // Assert
+    candidates
+    |> TestApp.Assert_Candidates_Count 1
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.EqualityToInequality

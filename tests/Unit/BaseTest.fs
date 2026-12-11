@@ -827,17 +827,17 @@ type TestApp =
     /// Returns a tuple of (baseDir, filePath, enrichedCandidate) for use in the test.
     /// The caller is responsible for cleaning up baseDir.
     /// Example:
-    ///   let baseDir, filePath, candidate = TestApp.CreateMutationTestEnv("let flag = true", TrueToFalse, categories)
+    ///   let baseDir, filePath, candidate = TestApp.CreateMutationTestEnv("let flag = true", TrueToFalse)
     ///   try
     ///       applyMutation candidate
     ///       filePath |> TestApp.Assert_FileContent_Contains "false"
     ///   finally
     ///       TestApp.CleanSimulatedEnvironment baseDir
-    static member CreateMutationTestEnv(source : string, kind : BuiltInMutation, categories : MutationCategory list) : string * string * MutationCandidate =
+    static member CreateMutationTestEnv(source : string, kind : BuiltInMutation) : string * string * MutationCandidate =
         let baseDir = TestApp.CreateSimulatedBaseDir()
         let filePath = TestApp.CreateFileWithContent(baseDir, "test.fs", source)
         let parsed = TestApp.parseSource source
-        let candidates = Sabota.Visitor.findMutationCandidates Map.empty categories filePath parsed
+        let candidates = Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories filePath parsed
         let candidate = candidates |> List.find (fun c -> c.Kind = BuiltIn kind)
         let enriched = Sabota.MuationDefinitions.enrich Map.empty candidate
         (baseDir, filePath, enriched)

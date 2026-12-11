@@ -1,6 +1,5 @@
 ﻿module Sabota.Visitor
 
-open System.Linq
 open FSharp.Compiler.Syntax
 open FSharp.Compiler.Text
 
@@ -10,10 +9,9 @@ open Sabota.MutationTypes
 // TODO danlup after prototyping refactor out with a proper algorithm. On top of that is getting worst after unionDiscovery
 // for DU custom mutation support is missing the real AST checked-symbol filtering so at the end of this we need a proper refactor no question
 
-let findMutationCandidatesWithSource (customDefinitions: Map<string, MutationDefinition>) mutationCategories (file: string) (source: string) (parsedInput: ParsedInput) : MutationCandidate list =
+let findMutationCandidatesWithSource (allowedCustomMutations: Map<string, MutationDefinition>) (allowedBuiltInCategories: MutationCategory list) (file: string) (source: string) (parsedInput: ParsedInput) : MutationCandidate list =
     let mutable nextId : MutationId = 1
     let mutable acc : MutationCandidate list = []
-    let enabledCategories : MutationCategory list = mutationCategories
     let discoveredUnionCases = UnionDiscovery.discoverUnionCasesInParsedInput source parsedInput
     let unionCaseDeclarationRanges = UnionDiscovery.unionCaseDeclarationRangesInParsedInput parsedInput
     
@@ -38,13 +36,9 @@ let findMutationCandidatesWithSource (customDefinitions: Map<string, MutationDef
             nextId <- nextId + 1
             acc <- candidate :: acc
 
-    let isEnabled (kind: MutationKind) =
-        getCategory kind
-        |> enabledCategories.Contains
-        
-    let tryAddMutationCandidate kind range =
+    let addBuiltInCandidate kind range =
         let mutationKind = BuiltIn kind
-        if isEnabled mutationKind then
+        if allowedBuiltInCategories |> List.contains (getCategory mutationKind) then
             addCandidate mutationKind range
 
     let rangeKey (r: range) = r.StartLine, r.StartColumn, r.EndLine, r.EndColumn
@@ -143,26 +137,26 @@ let findMutationCandidatesWithSource (customDefinitions: Map<string, MutationDef
 
     let checkIdent (names: string list) (r: range) =
         match names with
-        | [ "op_Equality" ] | _ :: [ "op_Equality" ] | [ "=" ] -> tryAddMutationCandidate EqualityToInequality r
-        | [ "op_Inequality" ] | _ :: [ "op_Inequality" ] | [ "<>" ] -> tryAddMutationCandidate InequalityToEquality r
+        | [ "op_Equality" ] | _ :: [ "op_Equality" ] | [ "=" ] -> addBuiltInCandidate EqualityToInequality r
+        | [ "op_Inequality" ] | _ :: [ "op_Inequality" ] | [ "<>" ] -> addBuiltInCandidate InequalityToEquality r
         | [ "op_GreaterThan" ] | _ :: [ "op_GreaterThan" ] | [ ">" ] -> 
-            tryAddMutationCandidate GreaterToGreaterOrEqual r
-            tryAddMutationCandidate GreaterToLess r
-            tryAddMutationCandidate GreaterToLessOrEqual r
-        | [ "op_GreaterThanOrEqual" ] | _ :: [ "op_GreaterThanOrEqual" ] | [ ">=" ] -> tryAddMutationCandidate GreaterOrEqualToGreater r
+            addBuiltInCandidate GreaterToGreaterOrEqual r
+            addBuiltInCandidate GreaterToLess r
+            addBuiltInCandidate GreaterToLessOrEqual r
+        | [ "op_GreaterThanOrEqual" ] | _ :: [ "op_GreaterThanOrEqual" ] | [ ">=" ] -> addBuiltInCandidate GreaterOrEqualToGreater r
         | [ "op_LessThan" ] | _ :: [ "op_LessThan" ] | [ "<" ] -> 
-            tryAddMutationCandidate LessToLessOrEqual r
-            tryAddMutationCandidate LessToGreater r
-            tryAddMutationCandidate LessToGreaterOrEqual r
-        | [ "op_LessThanOrEqual" ] | _ :: [ "op_LessThanOrEqual" ] | [ "<=" ] -> tryAddMutationCandidate LessOrEqualToLess r
-        | [ "op_Addition" ] | _ :: [ "op_Addition" ] | [ "+" ] -> tryAddMutationCandidate PlusToMinus r
-        | [ "op_Subtraction" ] | _ :: [ "op_Subtraction" ] | [ "-" ] -> tryAddMutationCandidate MinusToPlus r
-        | [ "op_Multiply" ] | _ :: [ "op_Multiply" ] | [ "*" ] -> tryAddMutationCandidate TimesToDivide r
-        | [ "op_Divide" ] | _ :: [ "op_Divide" ] | [ "op_Division" ] | _ :: [ "op_Division" ] | [ "/" ] -> tryAddMutationCandidate DivideToTimes r
-        | [ "op_BooleanAnd" ] | _ :: [ "op_BooleanAnd" ] | [ "&&" ] -> tryAddMutationCandidate AndToOr r
-        | [ "op_BooleanOr" ] | _ :: [ "op_BooleanOr" ] | [ "||" ] -> tryAddMutationCandidate OrToAnd r
-        | [ "true" ] -> tryAddMutationCandidate TrueToFalse r
-        | [ "false" ] -> tryAddMutationCandidate FalseToTrue r
+            addBuiltInCandidate LessToLessOrEqual r
+            addBuiltInCandidate LessToGreater r
+            addBuiltInCandidate LessToGreaterOrEqual r
+        | [ "op_LessThanOrEqual" ] | _ :: [ "op_LessThanOrEqual" ] | [ "<=" ] -> addBuiltInCandidate LessOrEqualToLess r
+        | [ "op_Addition" ] | _ :: [ "op_Addition" ] | [ "+" ] -> addBuiltInCandidate PlusToMinus r
+        | [ "op_Subtraction" ] | _ :: [ "op_Subtraction" ] | [ "-" ] -> addBuiltInCandidate MinusToPlus r
+        | [ "op_Multiply" ] | _ :: [ "op_Multiply" ] | [ "*" ] -> addBuiltInCandidate TimesToDivide r
+        | [ "op_Divide" ] | _ :: [ "op_Divide" ] | [ "op_Division" ] | _ :: [ "op_Division" ] | [ "/" ] -> addBuiltInCandidate DivideToTimes r
+        | [ "op_BooleanAnd" ] | _ :: [ "op_BooleanAnd" ] | [ "&&" ] -> addBuiltInCandidate AndToOr r
+        | [ "op_BooleanOr" ] | _ :: [ "op_BooleanOr" ] | [ "||" ] -> addBuiltInCandidate OrToAnd r
+        | [ "true" ] -> addBuiltInCandidate TrueToFalse r
+        | [ "false" ] -> addBuiltInCandidate FalseToTrue r
         | _ -> ()
 
     
@@ -192,22 +186,22 @@ let findMutationCandidatesWithSource (customDefinitions: Map<string, MutationDef
         match expr with
         | SynExpr.App(funcExpr = f; range = r) ->
             if isSomeIdent f then
-                tryAddMutationCandidate SomeToNone r
+                addBuiltInCandidate SomeToNone r
 
-            customDefinitions
+            allowedCustomMutations
             |> Map.iter (fun name definition -> tryAddCustomCandidate name definition expr)
         | SynExpr.LongIdent(longDotId = synLongIdent; range = m) ->
             let names = synLongIdent.LongIdent |> List.map _.idText
             checkIdent names m
-            customDefinitions
+            allowedCustomMutations
             |> Map.iter (fun name definition -> tryAddCustomCandidate name definition expr)
         | SynExpr.Ident(ident) ->
             checkIdent [ ident.idText ] ident.idRange
-            customDefinitions
+            allowedCustomMutations
             |> Map.iter (fun name definition -> tryAddCustomCandidate name definition expr)
-        | SynExpr.Const(constant = SynConst.Bool(true); range = r) -> tryAddMutationCandidate TrueToFalse r
-        | SynExpr.Const(constant = SynConst.Bool(false); range = r) -> tryAddMutationCandidate FalseToTrue r
-        | SynExpr.ArrayOrListComputed(isArray = false; range = r) -> tryAddMutationCandidate ReturnListValueToEmpty r
+        | SynExpr.Const(constant = SynConst.Bool(true); range = r) -> addBuiltInCandidate TrueToFalse r
+        | SynExpr.Const(constant = SynConst.Bool(false); range = r) -> addBuiltInCandidate FalseToTrue r
+        | SynExpr.ArrayOrListComputed(isArray = false; range = r) -> addBuiltInCandidate ReturnListValueToEmpty r
         | _ -> ()
 
     let rec analyzeExpr (expr: SynExpr) =
@@ -274,15 +268,14 @@ let findMutationCandidatesWithSource (customDefinitions: Map<string, MutationDef
         | SynExpr.IfThenElse(ifExpr = e1; thenExpr = e2; elseExpr = e3Opt) ->
                                                     // Check if condition is negated with "not"
                                                     match e1 with
-                                                    | SynExpr.App(funcExpr = f; argExpr = arg; range = r) when isNotIdent f && isEnabled (BuiltIn ConditionToNotCondition) ->
+                                                    | SynExpr.App(funcExpr = f; argExpr = arg; range = r) when isNotIdent f ->
                                                         // Condition is "not (something)" - can remove the "not"
-                                                        tryAddMutationCandidate NotConditionToCondition r
+                                                        addBuiltInCandidate NotConditionToCondition r
                                                         analyzeExpr f
                                                         analyzeExpr arg
                                                     | _ ->
                                                         // Condition is not negated - can add "not"
-                                                        if isEnabled (BuiltIn ConditionToNotCondition) then
-                                                            tryAddMutationCandidate ConditionToNotCondition e1.Range
+                                                        addBuiltInCandidate ConditionToNotCondition e1.Range
                                                         analyzeExpr e1
                                                     analyzeExpr e2
                                                     e3Opt |> Option.iter analyzeExpr
@@ -373,9 +366,9 @@ let findMutationCandidatesWithSource (customDefinitions: Map<string, MutationDef
 
     List.rev acc
 
-let findMutationCandidates (customDefinitions: Map<string, MutationDefinition>) mutationCategories (file: string) (parsedInput: ParsedInput) : MutationCandidate list =
+let findMutationCandidates (allowedCustomMutations: Map<string, MutationDefinition>) (allowedBuiltInCategories: MutationCategory list) (file: string) (parsedInput: ParsedInput) : MutationCandidate list =
     let source =
         if System.IO.File.Exists(file) then System.IO.File.ReadAllText(file)
         else ""
 
-    findMutationCandidatesWithSource customDefinitions mutationCategories file source parsedInput
+    findMutationCandidatesWithSource allowedCustomMutations allowedBuiltInCategories file source parsedInput

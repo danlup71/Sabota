@@ -11,7 +11,7 @@ open Sabota.MuationDefinitions
 open Sabota.Report
 open TestApp
 
-let findMutationCandidates = findMutationCandidates Map.empty
+let findMutationCandidates = Sabota.Visitor.findMutationCandidates Map.empty
 
 // --- US-006: Link to surviving mutation location ---
 

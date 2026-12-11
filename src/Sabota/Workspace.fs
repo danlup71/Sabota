@@ -217,10 +217,12 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
     let discoverSw = Stopwatch.StartNew()
     let files = discoverFiles workspace.Target
     stopAndRecord collector "file discovery" discoverSw |> ignore
+    let allowedBuiltInCategories = workspace.Config.Categories
+    let allowedCustomMutations = workspace.Config.CustomMutations
 
     // Pre-scan: discover all mutations before processing
     let mutationScanSw = Stopwatch.StartNew()
-    let summary = discoverAllMutations workspace.Config.CustomMutations files workspace.Config.Categories
+    let summary = discoverAllMutations allowedCustomMutations files allowedBuiltInCategories
     stopAndRecord collector "mutation discovery" mutationScanSw |> ignore
 
     printColor ConsoleColor.Gray "**************************************************"
@@ -282,7 +284,7 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
     let result =
         files
         |> List.collect (fun file ->
-            processFile file workspace.Folder workspace.TestProject workspace.Config.Categories workspace.Config.CustomMutations
+            processFile file workspace.Folder workspace.TestProject allowedBuiltInCategories allowedCustomMutations
                      workspace.SolutionDir workspace.Config.TimeoutSeconds collector splitMode
                      workspace.TestProjectArtifactsCache workspace.SolutionArtifactsCache
                      printProgressPrefix printProgressSuffix
