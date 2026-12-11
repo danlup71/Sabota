@@ -203,24 +203,24 @@ let findMutationCandidatesWithSource (discoveredUnionCases: DiscoveredUnionCase 
             | _ -> false
         | _ -> false
 
-    let findCandidatesInExpression (expr: SynExpr) =
+    let addCustomCandidatesForExpression (expr: SynExpr) =
+        allowedCustomMutations
+        |> Map.iter (fun name definition -> tryAddCustomCandidate name definition expr)
+
+    let addCandidatesForExpression (expr: SynExpr) =
         match expr with
         | SynExpr.App(funcExpr = f; range = r) ->
             if isSomeIdent f then addBuiltInCandidate SomeToNone r
-
-            allowedCustomMutations
-            |> Map.iter (fun name definition -> tryAddCustomCandidate name definition expr)
+            addCustomCandidatesForExpression expr
             
         | SynExpr.LongIdent(longDotId = synLongIdent; range = m) ->
             let names = synLongIdent.LongIdent |> List.map _.idText
             checkIdent names m
-            allowedCustomMutations
-            |> Map.iter (fun name definition -> tryAddCustomCandidate name definition expr)
+            addCustomCandidatesForExpression expr
             
         | SynExpr.Ident(ident) ->
             checkIdent [ ident.idText ] ident.idRange
-            allowedCustomMutations
-            |> Map.iter (fun name definition -> tryAddCustomCandidate name definition expr)
+            addCustomCandidatesForExpression expr
             
         | SynExpr.Const(constant = SynConst.Bool(true); range = r) -> addBuiltInCandidate TrueToFalse r
         | SynExpr.Const(constant = SynConst.Bool(false); range = r) -> addBuiltInCandidate FalseToTrue r
@@ -228,7 +228,7 @@ let findMutationCandidatesWithSource (discoveredUnionCases: DiscoveredUnionCase 
         | _ -> ()
 
     let rec analyzeExpression (expr: SynExpr) =
-        findCandidatesInExpression expr
+        addCandidatesForExpression expr
         visitChildren expr
 
     and visitChildren expr =                
