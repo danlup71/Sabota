@@ -648,3 +648,21 @@ let ``25. when a configured path contains an invalid value, validation reports i
         |> ignore
     finally
         TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``26. when config omits categories, loading prints an error and fails`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
+    File.WriteAllText(configPath, Stub.ConfigDtoMissingCategoriesJson)
+
+    try
+        // Act
+        configPath
+        |> TestApp.Assert_ConfigLoad_Fails
+        // Assert
+        |> TestApp.Assert_ConfigLoad_Error_Contains "categories"
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir

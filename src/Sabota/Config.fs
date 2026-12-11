@@ -102,12 +102,8 @@ let createOrUpdateConfig (discoveredMutations: MutationDefinition list) : bool =
         true
 
 let parseCategories (categories : Dictionary<string, bool>) : MutationCategory list =
-    if isNull categories then
-        printfn "Warning: 'categories' key not found in config, using all categories"
-        stringToCategory.Values |> Seq.toList
-    else
-        categories
-        |> stringDictionaryToCategoryList
+    categories
+    |> stringDictionaryToCategoryList
 
 let parseCustomMutations (customMutations : CustomMutationDto array) : Map<string, MutationDefinition> =
     if isNull customMutations then
@@ -141,6 +137,9 @@ let private validateAndConvert (configDto : SabotaConfig) : ConfigDefaults =
 
     if configDto.Timeout <= 0 then
         failConfigLoad "Invalid config value for 'timeout': expected a positive integer number of seconds."
+
+    if isNull configDto.Categories then
+        failConfigLoad "Invalid config value for 'categories': a value is required."
 
     {
         TestProject = configDto.TestProject

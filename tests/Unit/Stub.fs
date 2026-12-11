@@ -690,6 +690,9 @@ let ConfigDtoMalformedMutationsJson =
 /// Config JSON with a non-boolean category value used to verify strict deserialization.
 let ConfigDtoInvalidCategoriesJson = """{"categories":{"Arithmetic":"banana"}}"""
 
+/// Config JSON with required values but no categories object.
+let ConfigDtoMissingCategoriesJson = $"""{{"testProject":"{TestProjectName}","solutionRoot":"{SolutionRootName}","timeout":{DefaultTestTimeoutSeconds},"customMutations":[]}}"""
+
 /// Malformed config JSON with a trailing comma on line three, used to verify line reporting.
 let ConfigMalformedJson =
     """{
