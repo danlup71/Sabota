@@ -3,6 +3,8 @@ module Sabota.Args
 open System
 open System.IO
 open Sabota.Config
+open Sabota.ConfigDto
+open Sabota.KernelFunctions
 open Sabota.MultiError
 open Sabota.MutationTypes
 
@@ -20,13 +22,6 @@ type ParseResult =
     | Help
     | Version
     | Error of string
-
-let hasInitParameters (args : ParsedArgs) : bool =
-    args.TestProject.IsSome
-    || args.SolutionRoot.IsSome
-    || args.Target.IsSome
-    || args.Categories.IsSome
-    || args.ConfigPath.IsSome
 
 let parseArgs (args : string[]) : ParseResult =
     let mutable testProject = None
@@ -103,6 +98,59 @@ let parseArgs (args : string[]) : ParseResult =
     else
         Ok parsedArgs
 
+let validateSettings (configPath : string) (cli : ParsedArgs) (config : ConfigDefaults) : Result<ConfigDefaults, MultiError> =
+    let testProject = defaultArg cli.TestProject config.TestProject
+    let solutionRoot = defaultArg cli.SolutionRoot config.SolutionRoot
+    let invalidPath (error : exn) =
+        Result.Error (ValidationError $"Invalid path in config or command line: {error.Message}")
+
+    if String.IsNullOrWhiteSpace testProject then
+        Result.Error (MissingTestProject "Missing required argument: -t (test project). Set it via CLI or in sabota.json.")
+    elif String.IsNullOrWhiteSpace solutionRoot then
+        Result.Error (MissingSolutionRoot "Missing required argument: -s (solution root). Set it via CLI or in sabota.json.")
+    else
+        try
+            let resolvePath fromCommandLine path =
+                if fromCommandLine then Path.GetFullPath path
+                else resolvePathRelativeToConfig configPath path
+
+            let testProject = resolvePath cli.TestProject.IsSome testProject
+            let solutionRoot = resolvePath cli.SolutionRoot.IsSome solutionRoot
+            let fileOpt, directoryOpt =
+                match cli.Target with
+                | Some (Files files) ->
+                    Some (files |> List.map Path.GetFullPath |> String.concat ","), None
+                | Some (Directories directories) ->
+                    None, Some (directories |> List.map Path.GetFullPath |> String.concat ",")
+                | None ->
+                    match config.File, config.Directory with
+                    | Some file, _ -> Some (resolvePath false file), None
+                    | _, Some directory -> None, Some (resolvePath false directory)
+                    | None, None ->
+                        printfn "Neither -f nor -d provided; using solution root (-s) as directory target."
+                        None, Some solutionRoot
+
+            let categories =
+                match cli.Categories with
+                | Some value ->
+                    printfn $"Using categories from CLI argument: %s{value}"
+                    CsvStringToCategoryList value
+                | None -> config.Categories
+
+            Result.Ok {
+                TestProject = testProject
+                SolutionRoot = solutionRoot
+                TimeoutSeconds = config.TimeoutSeconds
+                File = fileOpt
+                Directory = directoryOpt
+                Categories = categories
+                CustomMutations = config.CustomMutations
+            }
+        with
+        | :? ArgumentException as error -> invalidPath error
+        | :? NotSupportedException as error -> invalidPath error
+        | :? PathTooLongException as error -> invalidPath error
+
 let loadSettings () : Result<ConfigDefaults, MultiError> =
     migrateOldConfig () |> ignore
 
@@ -114,74 +162,16 @@ let loadSettings () : Result<ConfigDefaults, MultiError> =
         | Help -> Result.Error (ParseError "Unexpected 'help' argument in loadSettings")
         | Version -> Result.Error (ParseError "Unexpected '--version' argument in loadSettings")
 
-    let configPath =
+    let configResult =
         cliResult
-        |> Result.map (fun args -> defaultArg args.ConfigPath (defaultConfigPath ()))
-        |> Result.defaultWith (fun _ -> defaultConfigPath ())
+        |> Result.map (fun cli ->
+            let configPath = defaultArg cli.ConfigPath (defaultConfigPath ())
+            let config = loadConfig configPath
+            cli, config, configPath
+        )
 
-    let config = loadConfig configPath
-
-    cliResult
-    |> Result.bind (fun cli ->
-        let testProjectOpt =
-            match cli.TestProject with
-            | Some v -> Some v
-            | None -> Some config.TestProject
-        match testProjectOpt with
-        | None -> Result.Error (MissingTestProject "Missing required argument: -t (test project). Set it via CLI or in sabota.json.")
-        | Some _ -> Result.Ok (cli, testProjectOpt)
-    )
-    |> Result.bind (fun (cli, testProjectOpt) ->
-        let solutionRootOpt =
-            match cli.SolutionRoot with
-            | Some v -> Some v
-            | None -> Some config.SolutionRoot
-        match solutionRootOpt with
-        | None -> Result.Error (MissingSolutionRoot "Missing required argument: -s (solution root). Set it via CLI or in sabota.json.")
-        | Some _ -> Result.Ok (cli, testProjectOpt, solutionRootOpt)
-    )
-    |> Result.bind (fun (cli, testProjectOpt, solutionRootOpt) ->
-        let testProject = defaultArg testProjectOpt "impossible"
-        let solutionRoot = defaultArg solutionRootOpt "impossible"
-
-        // Resolve target: CLI takes precedence, then config, then fallback to solution root
-        let fileOpt, directoryOpt =
-            match cli.Target with
-            | Some (Files files) ->
-                let abs_files = List.map Path.GetFullPath files
-                Some (String.concat "," abs_files), None
-            | Some (Directories dirs) ->
-                let abs_dirs = List.map Path.GetFullPath dirs
-                None, Some (String.concat "," abs_dirs)
-            | None ->
-                match config.File, config.Directory with
-                | Some f, _ -> Some f, None
-                | _, Some d -> None, Some d
-                | None, None ->
-                    printfn "Neither -f nor -d provided; using solution root (-s) as directory target."
-                    None, Some solutionRoot
-
-        let mutationCategories =
-            match cli.Categories with
-            | Some cats ->
-                printfn $"Using categories from CLI argument: %s{cats}"
-                parseCategoriesString cats
-            | None -> config.Categories
-
-        // Build merged ConfigDefaults with all resolved values
-        let mergedConfig =
-            {
-                TestProject = Path.GetFullPath testProject
-                SolutionRoot = Path.GetFullPath solutionRoot
-                TimeoutSeconds = config.TimeoutSeconds
-                File = fileOpt
-                Directory = directoryOpt
-                Categories = mutationCategories
-                CustomMutations = config.CustomMutations
-            }
-
-        Result.Ok mergedConfig
-    )
+    configResult
+    |> Result.bind (fun (cli, config, configPath) -> validateSettings configPath cli config)
 
 
 /// Check that all resolved paths exist on disk and have the correct extensions.

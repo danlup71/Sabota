@@ -2,6 +2,8 @@
 
 open System
 
+let defaultTestTimeoutSeconds = 60
+
 type MutationCategory =
     | Equality
     | RelationalBoundary
@@ -156,16 +158,26 @@ type DiscoveredUnionCase =
         PayloadTypes : string list option
     }
 
-type ConfigDefaults = {
-    TestProject : string
-    SolutionRoot : string
-    TimeoutSeconds : int
-    File : string option
-    Directory : string option
-    Categories : MutationCategory list
-    CustomMutations : Map<string, MutationDefinition>
-}
-
+type ConfigDefaults =
+    {
+        TestProject : string
+        SolutionRoot : string
+        TimeoutSeconds : int
+        File : string option
+        Directory : string option
+        Categories : MutationCategory list
+        CustomMutations : Map<string, MutationDefinition>
+    }
+    static member Default =
+        {
+            TestProject = ""
+            SolutionRoot = ""
+            TimeoutSeconds = defaultTestTimeoutSeconds
+            File = None
+            Directory = None
+            Categories = List.Empty
+            CustomMutations = Map.empty
+        }
     
 type Workspace =
     { Folder : string

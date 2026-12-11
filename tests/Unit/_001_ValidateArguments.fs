@@ -484,6 +484,7 @@ let ``38. when -config flag points to a custom config file, that config is loade
             "{\n" +
             "    \"testProject\": \"custom_test.fsproj\",\n" +
             "    \"solutionRoot\": \"custom_solution\",\n" +
+            sprintf "    \"timeout\": %d,\n" Stub.DefaultTestTimeoutSeconds +
             "    \"file\": \"\",\n" +
             "    \"directory\": \"\",\n" +
             "    \"categories\":\n" +
@@ -493,7 +494,8 @@ let ``38. when -config flag points to a custom config file, that config is loade
             "}"
         File.WriteAllText(customConfigPath, json) |> ignore
         // Act
-        let config = Sabota.Config.loadConfig customConfigPath
+        let config =
+            Sabota.Config.loadConfig customConfigPath
         // Assert
         Assert.EndsWith("custom_test.fsproj", config.TestProject)
         Assert.EndsWith("custom_solution", config.SolutionRoot)

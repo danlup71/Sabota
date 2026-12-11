@@ -6,6 +6,7 @@ open System.Text.Json
 open System.Text.Json.Nodes
 open Xunit
 open Sabota.Args
+open Sabota.MultiError
 open Sabota.MutationTypes
 open Sabota.MutationCandidates
 open Sabota.Files
@@ -76,6 +77,13 @@ type TestApp =
 
         loop 0
         tokens.ToArray()
+
+    /// Assert that an optional value equals the expected value.
+    /// Returns the option for pipeline chaining.
+    static member Assert_Option_Equal<'T when 'T : equality> (expected : 'T option) : 'T option -> 'T option =
+        fun actual ->
+            Assert.Equal(expected, actual)
+            actual
 
     /// Unwrap a ParseResult Ok value, asserting on the Target field's size.
     /// Returns a function ParseResult -> ParsedArgs for pipeline chaining.
@@ -909,6 +917,66 @@ type TestApp =
             Assert.Equal(expected, actual)
             actual
 
+    /// Assert that config loading fails and return the thrown error.
+    static member Assert_ConfigLoad_Fails (configPath : string) : exn =
+        Assert.Throws<Sabota.ConfigJson.ConfigLoadException>(fun () -> Sabota.Config.loadConfig configPath |> ignore)
+
+    /// Assert that a config loading error contains the expected text.
+    /// Returns the error for pipeline chaining.
+    static member Assert_ConfigLoad_Error_Contains(expected : string) : exn -> exn =
+        fun error ->
+            Assert.Contains(expected, error.Message)
+            error
+
+    /// Assert that config settings pass validation and return the normalized values.
+    static member Assert_ConfigResolve_Success (result : Result<ConfigDefaults, MultiError>) : ConfigDefaults =
+        match result with
+        | Result.Ok config -> config
+        | Result.Error error ->
+            Assert.Fail($"Expected config settings to be valid, got {error}")
+            Unchecked.defaultof<ConfigDefaults>
+
+    /// Assert that config validation fails with a message containing the expected text.
+    static member Assert_ConfigResolve_Error_Contains(expected : string) : Result<ConfigDefaults, MultiError> -> Result<ConfigDefaults, MultiError> =
+        fun result ->
+            match result with
+            | Result.Error (ValidationError message) ->
+                Assert.Contains(expected, message)
+                result
+            | Result.Error error ->
+                Assert.Fail($"Expected a config validation error, got {error}")
+                result
+            | Result.Ok _ ->
+                Assert.Fail("Expected config path resolution to fail")
+                result
+
+    /// Assert that config validation fails because the test project is missing.
+    static member Assert_RequiredSettings_MissingTestProject (result : Result<ConfigDefaults, MultiError>) : Result<ConfigDefaults, MultiError> =
+        match result with
+        | Result.Error (MissingTestProject message) ->
+            Assert.Contains("Missing required argument", message)
+            result
+        | Result.Error error ->
+            Assert.Fail($"Expected a missing test project error, got {error}")
+            result
+        | Result.Ok _ ->
+            Assert.Fail("Expected required settings validation to fail")
+            result
+
+    /// Assert that config validation fails because the solution root is missing.
+    static member Assert_RequiredSettings_MissingSolutionRoot (result : Result<ConfigDefaults, MultiError>) : Result<ConfigDefaults, MultiError> =
+        match result with
+        | Result.Error (MissingSolutionRoot message) ->
+            Assert.Contains("Missing required argument", message)
+            result
+        | Result.Error error ->
+            Assert.Fail($"Expected a missing solution root error, got {error}")
+            result
+        | Result.Ok _ ->
+            Assert.Fail("Expected required settings validation to fail")
+            result
+
+
     /// Assert that a ConfigDefaults record has the expected TestProject path.
     /// Returns a function ConfigDefaults -> ConfigDefaults for pipeline chaining.
     static member Assert_Config_TestProject (expected : string) : ConfigDefaults -> ConfigDefaults =
@@ -949,6 +1017,13 @@ type TestApp =
     static member Assert_Config_Categories_Count (expected : int) : ConfigDefaults -> ConfigDefaults =
         fun config ->
             Assert.Equal(expected, List.length config.Categories)
+            config
+
+    /// Assert that a ConfigDefaults record contains the expected enabled categories.
+    /// Returns a function ConfigDefaults -> ConfigDefaults for pipeline chaining.
+    static member Assert_Config_Categories_Equal (expected : MutationCategory list) : ConfigDefaults -> ConfigDefaults =
+        fun config ->
+            Assert.True(Set.ofList expected = Set.ofList config.Categories, "Enabled config categories did not match")
             config
 
     /// Assert that a ConfigDefaults record's categories contain the expected category.
@@ -1068,8 +1143,8 @@ type TestApp =
         let dirValue = Option.defaultValue "" directory |> escape
         let timeoutJson =
             timeoutSeconds
-            |> Option.map (sprintf "    \"timeout\": %d,\n")
-            |> Option.defaultValue ""
+            |> Option.defaultValue Stub.DefaultTestTimeoutSeconds
+            |> sprintf "    \"timeout\": %d,\n"
         let customMutationsJson =
             match customMutations with
             | None -> ""

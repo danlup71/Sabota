@@ -6,22 +6,25 @@ open Xunit
 open Sabota.MutationTypes
 open TestApp
 
+let private noCliOverrides : Sabota.Args.ParsedArgs =
+    { TestProject = None
+      SolutionRoot = None
+      Target = None
+      Categories = None
+      ConfigPath = None }
+
 
 [<Fact>]
-let ``01. when config file does not exist, returns empty defaults`` () =
+let ``01. when config file does not exist, loading prints initialization guidance and fails`` () =
     // Arrange
-    let nonExistentPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString(), "nonexistent.json")
+    let nonExistentPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString(), Stub.NonExistentConfigFileName)
 
-    // Act & Assert
+    // Act
     nonExistentPath
-    |> Sabota.Config.loadConfig
-    |> TestApp.Assert_Config_TestProject ""
-    |> TestApp.Assert_Config_SolutionRoot ""
-    |> TestApp.Assert_Config_File None
-    |> TestApp.Assert_Config_Directory None
-    |> TestApp.Assert_Config_TimeoutSeconds Stub.DefaultTestTimeoutSeconds
-    |> TestApp.Assert_Config_Categories_Count 9
-    |> TestApp.Assert_Config_CustomMutations_Equals Map.empty
+    |> TestApp.Assert_ConfigLoad_Fails
+    // Assert
+    |> TestApp.Assert_ConfigLoad_Error_Contains "Config file not found"
+    |> TestApp.Assert_ConfigLoad_Error_Contains "sabota init"
     |> ignore
 
 
@@ -46,7 +49,10 @@ let ``02. when config has relative test project path, it is resolved to absolute
         let expectedTestProject = Path.GetFullPath(testProjectFile)
 
         // Act
-        let config = Sabota.Config.loadConfig configPath
+        let config =
+            Sabota.Config.loadConfig configPath
+            |> Sabota.Args.validateSettings configPath noCliOverrides
+            |> TestApp.Assert_ConfigResolve_Success
 
         // Assert
         config
@@ -77,7 +83,10 @@ let ``03. when config has relative solution root path, it is resolved to absolut
         let expectedSolutionRoot = Path.GetFullPath(resourcesDir)
 
         // Act
-        let config = Sabota.Config.loadConfig configPath
+        let config =
+            Sabota.Config.loadConfig configPath
+            |> Sabota.Args.validateSettings configPath noCliOverrides
+            |> TestApp.Assert_ConfigResolve_Success
 
         // Assert
         config
@@ -109,7 +118,10 @@ let ``04. when config has parent directory traversal paths, they are normalized`
         )
 
         // Act
-        let config = Sabota.Config.loadConfig configPath
+        let config =
+            Sabota.Config.loadConfig configPath
+            |> Sabota.Args.validateSettings configPath noCliOverrides
+            |> TestApp.Assert_ConfigResolve_Success
 
         // Assert - paths should not contain '..'
         config.TestProject
@@ -143,7 +155,10 @@ let ``05. when config has absolute paths, they are preserved and normalized`` ()
         )
 
         // Act
-        let config = Sabota.Config.loadConfig configPath
+        let config =
+            Sabota.Config.loadConfig configPath
+            |> Sabota.Args.validateSettings configPath noCliOverrides
+            |> TestApp.Assert_ConfigResolve_Success
 
         // Assert
         config
@@ -166,13 +181,14 @@ let ``06. when config has empty file and directory fields, they are None`` () =
         let configPath = TestApp.CreateConfigFile(
             baseDir, Stub.ConfigFileName,
             Stub.TestProjectName,
-            "",
+            Stub.SolutionRootName,
             None, None,
             [("Equality", true)]
         )
 
         // Act
-        let config = Sabota.Config.loadConfig configPath
+        let config =
+            Sabota.Config.loadConfig configPath
 
         // Assert
         config
@@ -193,13 +209,14 @@ let ``07. when config has enabled categories, they are loaded`` () =
         let configPath = TestApp.CreateConfigFile(
             baseDir, Stub.ConfigFileName,
             Stub.TestProjectName,
-            "",
+            Stub.SolutionRootName,
             None, None,
             [("Equality", true); ("Boolean", true); ("Arithmetic", false)]
         )
 
         // Act
-        let config = Sabota.Config.loadConfig configPath
+        let config =
+            Sabota.Config.loadConfig configPath
 
         // Assert
         config
@@ -223,7 +240,7 @@ let ``08. when config has all categories enabled, all are loaded`` () =
         let configPath = TestApp.CreateConfigFile(
             baseDir, Stub.ConfigFileName,
             Stub.TestProjectName,
-            "",
+            Stub.SolutionRootName,
             None, None,
             [("Equality", true); ("RelationalBoundary", true); ("RelationalReversal", true);
              ("Boolean", true); ("Arithmetic", true); ("Conditional", true);
@@ -231,7 +248,8 @@ let ``08. when config has all categories enabled, all are loaded`` () =
         )
 
         // Act
-        let config = Sabota.Config.loadConfig configPath
+        let config =
+            Sabota.Config.loadConfig configPath
 
         // Assert
         config
@@ -242,7 +260,7 @@ let ``08. when config has all categories enabled, all are loaded`` () =
 
 
 [<Fact>]
-let ``09. when resolvePathRelativeToConfig receives relative path, it returns absolute path`` () =
+let ``09. when config contains a relative path, it is resolved against config directory`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
@@ -251,7 +269,7 @@ let ``09. when resolvePathRelativeToConfig receives relative path, it returns ab
     let expectedPath = Path.GetFullPath(Path.Combine(baseDir, relativePath))
     try
         // Act
-        let resolvedPath = Sabota.Config.resolvePathRelativeToConfig configPath relativePath
+        let resolvedPath = Sabota.KernelFunctions.resolvePathRelativeToConfig configPath relativePath
 
         // Assert
         resolvedPath
@@ -264,7 +282,7 @@ let ``09. when resolvePathRelativeToConfig receives relative path, it returns ab
 
 
 [<Fact>]
-let ``10. when resolvePathRelativeToConfig receives absolute path, it returns normalized path`` () =
+let ``10. when config contains an absolute path, it is normalized`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
@@ -273,7 +291,7 @@ let ``10. when resolvePathRelativeToConfig receives absolute path, it returns no
     let expectedPath = Path.GetFullPath(absolutePath)
     try
         // Act
-        let resolvedPath = Sabota.Config.resolvePathRelativeToConfig configPath absolutePath
+        let resolvedPath = Sabota.KernelFunctions.resolvePathRelativeToConfig configPath absolutePath
 
         // Assert
         resolvedPath
@@ -309,7 +327,10 @@ let ``11. when config file has relative file field, it is resolved to absolute``
         let expectedFile = Path.GetFullPath(fileFs)
 
         // Act
-        let config = Sabota.Config.loadConfig configPath
+        let config =
+            Sabota.Config.loadConfig configPath
+            |> Sabota.Args.validateSettings configPath noCliOverrides
+            |> TestApp.Assert_ConfigResolve_Success
 
         // Assert
         config
@@ -341,7 +362,10 @@ let ``12. when config file has relative directory field, it is resolved to absol
         let expectedDir = Path.GetFullPath(srcDir)
 
         // Act
-        let config = Sabota.Config.loadConfig configPath
+        let config =
+            Sabota.Config.loadConfig configPath
+            |> Sabota.Args.validateSettings configPath noCliOverrides
+            |> TestApp.Assert_ConfigResolve_Success
 
         // Assert
         config
@@ -370,7 +394,8 @@ let ``13. when config includes custom mutations, only enabled definitions are ma
 
     try
         // Act
-        let config = Sabota.Config.loadConfig configPath
+        let config =
+            Sabota.Config.loadConfig configPath
 
         // Assert
         config
@@ -405,8 +430,10 @@ let ``14. when config specifies a test timeout, the configured seconds are loade
         TestApp.CleanSimulatedEnvironment baseDir
 
 
-[<Fact>]
-let ``15. when config has a non-positive test timeout, the default is used`` () =
+[<Theory>]
+[<InlineData(0)>]
+[<InlineData(-1)>]
+let ``15. when config has a non-positive test timeout, loading prints an error and fails`` (timeoutSeconds : int) =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let configPath =
@@ -417,14 +444,207 @@ let ``15. when config has a non-positive test timeout, the default is used`` () 
             None,
             None,
             [(Stub.ConfiguredCategoryName, true)],
-            timeoutSeconds = 0
+            timeoutSeconds = timeoutSeconds
         )
 
     try
         // Act
-        Sabota.Config.loadConfig configPath
+        configPath
+        |> TestApp.Assert_ConfigLoad_Fails
         // Assert
-        |> TestApp.Assert_Config_TimeoutSeconds Stub.DefaultTestTimeoutSeconds
+        |> TestApp.Assert_ConfigLoad_Error_Contains "timeout"
+        |> TestApp.Assert_ConfigLoad_Error_Contains "positive"
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``16. when config has an empty test project, loading prints an error and fails`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let configPath =
+        TestApp.CreateConfigFile(
+            baseDir, Stub.ConfigFileName,
+            "",
+            Stub.SolutionRootName,
+            None,
+            None,
+            [(Stub.ConfiguredCategoryName, true)]
+        )
+
+    try
+        // Act
+        configPath
+        |> TestApp.Assert_ConfigLoad_Fails
+        // Assert
+        |> TestApp.Assert_ConfigLoad_Error_Contains "testProject"
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``17. when config has an empty solution root, loading prints an error and fails`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let configPath =
+        TestApp.CreateConfigFile(
+            baseDir, Stub.ConfigFileName,
+            Stub.TestProjectName,
+            "",
+            None,
+            None,
+            [(Stub.ConfiguredCategoryName, true)]
+        )
+
+    try
+        // Act
+        configPath
+        |> TestApp.Assert_ConfigLoad_Fails
+        // Assert
+        |> TestApp.Assert_ConfigLoad_Error_Contains "solutionRoot"
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``18. when config omits the timeout, loading prints an error and fails`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
+    File.WriteAllText(configPath, Stub.ConfigDtoMissingTimeoutJson)
+
+    try
+        // Act
+        configPath
+        |> TestApp.Assert_ConfigLoad_Fails
+        // Assert
+        |> TestApp.Assert_ConfigLoad_Error_Contains "timeout"
+        |> TestApp.Assert_ConfigLoad_Error_Contains "positive"
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``19. when config timeout is not an integer, loading reports malformed config and fails`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
+    File.WriteAllText(configPath, Stub.ConfigDtoInvalidTimeoutJson)
+
+    try
+        // Act
+        configPath
+        |> TestApp.Assert_ConfigLoad_Fails
+        // Assert
+        |> TestApp.Assert_ConfigLoad_Error_Contains "Malformed config file"
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``20. when a custom mutation field has the wrong type, loading prints an error and fails`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
+    File.WriteAllText(configPath, Stub.ConfigDtoMalformedMutationsJson)
+
+    try
+        // Act
+        configPath
+        |> TestApp.Assert_ConfigLoad_Fails
+        // Assert
+        |> TestApp.Assert_ConfigLoad_Error_Contains "Malformed config file"
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``21. when a category value is not a boolean, loading prints an error and fails`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
+    File.WriteAllText(configPath, Stub.ConfigDtoInvalidCategoriesJson)
+
+    try
+        // Act
+        configPath
+        |> TestApp.Assert_ConfigLoad_Fails
+        // Assert
+        |> TestApp.Assert_ConfigLoad_Error_Contains "Malformed config file"
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``22. when config JSON is malformed, loading prints the source line and fails`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
+    File.WriteAllText(configPath, Stub.ConfigMalformedJson)
+
+    try
+        // Act
+        configPath
+        |> TestApp.Assert_ConfigLoad_Fails
+        // Assert
+        |> TestApp.Assert_ConfigLoad_Error_Contains "Malformed config file"
+        |> TestApp.Assert_ConfigLoad_Error_Contains "line 3"
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``23. when the test project is missing, validation reports a missing requirement`` () =
+    // Arrange
+    let configPath = Path.Combine(Path.GetTempPath(), Stub.ConfigFileName)
+    let config = { ConfigDefaults.Default with SolutionRoot = Stub.SolutionRootName }
+
+    // Act
+    config
+    |> Sabota.Args.validateSettings configPath noCliOverrides
+    // Assert
+    |> TestApp.Assert_RequiredSettings_MissingTestProject
+    |> ignore
+
+
+[<Fact>]
+let ``24. when the solution root is missing, validation reports a missing requirement`` () =
+    // Arrange
+    let configPath = Path.Combine(Path.GetTempPath(), Stub.ConfigFileName)
+    let config = { ConfigDefaults.Default with TestProject = Stub.TestProjectName }
+
+    // Act
+    config
+    |> Sabota.Args.validateSettings configPath noCliOverrides
+    // Assert
+    |> TestApp.Assert_RequiredSettings_MissingSolutionRoot
+    |> ignore
+
+
+[<Fact>]
+let ``25. when a configured path contains an invalid value, validation reports it`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
+    let config =
+        { ConfigDefaults.Default with
+            TestProject = Stub.InvalidPathName
+            SolutionRoot = Stub.SolutionRootName }
+
+    try
+        // Act
+        config
+        |> Sabota.Args.validateSettings configPath noCliOverrides
+        // Assert
+        |> TestApp.Assert_ConfigResolve_Error_Contains "Invalid path in config or command line"
         |> ignore
     finally
         TestApp.CleanSimulatedEnvironment baseDir

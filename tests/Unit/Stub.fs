@@ -644,7 +644,16 @@ let ExcludedBuildDirs = Set.ofList ["debug"; "release"; "bin"; "obj"]
 /// Config file name used in config loading tests.
 let ConfigFileName = "sabota.json"
 
-/// Default test timeout in seconds used when configuration omits the timeout value.
+/// Placeholder test-project path generated in a new config file.
+let ConfigTestProjectPlaceholder = "Path_To_UnitTest.fsproj"
+
+/// Placeholder solution-root path generated in a new config file.
+let ConfigSolutionRootPlaceholder = "Path_To_Solution_Folder"
+
+/// Non-existent config file name used to verify missing-config errors.
+let NonExistentConfigFileName = "nonexistent.json"
+
+/// Test timeout in seconds included in generated config fixtures unless overridden.
 let DefaultTestTimeoutSeconds = 60
 
 /// Explicit test timeout in seconds used by configuration loading tests.
@@ -667,6 +676,28 @@ let UnitTestDirName = "UnitTest"
 
 /// Custom config file name used in -config flag tests.
 let CustomConfigFileName = "custom_config.json"
+
+/// Config JSON with required paths but no timeout, used to verify timeout validation.
+let ConfigDtoMissingTimeoutJson = $"""{{"testProject":"{TestProjectName}","solutionRoot":"{SolutionRootName}","categories":{{}},"customMutations":[]}}"""
+
+/// Config JSON with an invalid timeout and empty sections used to verify timeout validation errors.
+let ConfigDtoInvalidTimeoutJson = """{"timeout":"invalid","categories":{},"customMutations":[]}"""
+
+/// Config JSON containing a custom mutation field with the wrong type to verify deserialization fails.
+let ConfigDtoMalformedMutationsJson =
+    """{"categories":{},"customMutations":[null,{"enabled":true,"original":7,"replacement":"No","description":"broken","survivorInterpretation":"broken"}]}"""
+
+/// Config JSON with a non-boolean category value used to verify strict deserialization.
+let ConfigDtoInvalidCategoriesJson = """{"categories":{"Arithmetic":"banana"}}"""
+
+/// Malformed config JSON with a trailing comma on line three, used to verify line reporting.
+let ConfigMalformedJson =
+    """{
+  "testProject": "sample",
+}"""
+
+/// Path containing a null character, used to verify path-resolution errors are separate from missing requirements.
+let InvalidPathName = "invalid\u0000path"
 
 
 

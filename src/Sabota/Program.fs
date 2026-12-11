@@ -24,16 +24,22 @@ match parseArgs (System.Environment.GetCommandLineArgs()) with
 | Init args ->
     let filesToDiscover = discoverInitFiles args
     let discoveredUnionCases = discoverUnionCases filesToDiscover
-    initConfigWithDiscoveredUnionCases (hasInitParameters args) discoveredUnionCases |> ignore
+    discoveredUnionCases
+    |> discoverCustomMutations
+    |> createOrUpdateConfig
+    |> ignore
     exit 0
 
 | _ ->
-    match run() with
-    | Result.Ok runResult ->
-        reportResults runResult
-        exit 0
+    try
+        match run() with
+        | Result.Ok runResult ->
+            reportResults runResult
+            exit 0
 
-    | Result.Error err ->
-        printError err
-        exit 1
+        | Result.Error err ->
+            printError err
+            exit 1
+    with
+    | Sabota.ConfigJson.ConfigLoadException _ -> exit 1
     

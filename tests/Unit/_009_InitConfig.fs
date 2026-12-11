@@ -31,85 +31,33 @@ let ``02. when initialization is followed by option flags, initialization is sti
     |> ignore
 
 [<Fact>]
-let ``03. when config file does not exist, init creates it with all categories enabled`` () =
+let ``03. when initialization creates a config without discovered unions, all defaults are present`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let originalDir = Directory.GetCurrentDirectory()
     try
         Directory.SetCurrentDirectory(baseDir)
         // Act
-        let created = initConfig ()
-        // Assert
-        Assert.True(created, "initConfig should return true when file is created")
+        []
+        |> discoverCustomMutations
+        |> createOrUpdateConfig
+        |> TestApp.Assert_ConfigCreated
+        |> ignore
         let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
-        Assert.True(File.Exists configPath, $"Config file should exist at {configPath}")
-        let config = loadConfig configPath
-        config
-        |> TestApp.Assert_Config_Categories_Count 9
+        // Assert
+        configPath
+        |> loadConfig
+        |> TestApp.Assert_Config_TestProject Stub.ConfigTestProjectPlaceholder
+        |> TestApp.Assert_Config_SolutionRoot Stub.ConfigSolutionRootPlaceholder
         |> TestApp.Assert_Config_TimeoutSeconds Stub.DefaultTestTimeoutSeconds
+        |> TestApp.Assert_Config_Categories_Equal Stub.AllMutationCategories
         |> ignore
     finally
         Directory.SetCurrentDirectory(originalDir)
         TestApp.CleanSimulatedEnvironment baseDir
 
 [<Fact>]
-let ``04. when config file already exists, init does not overwrite it`` () =
-    // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let originalDir = Directory.GetCurrentDirectory()
-    try
-        Directory.SetCurrentDirectory(baseDir)
-        let existingPath = Path.Combine(baseDir, Stub.ConfigFileName)
-        File.WriteAllText(existingPath, "{ existing content }") |> ignore
-        // Act
-        let created = initConfig ()
-        // Assert
-        Assert.False(created, "initConfig should return false when file already exists")
-        let content = File.ReadAllText(existingPath)
-        Assert.Equal("{ existing content }", content)
-    finally
-        Directory.SetCurrentDirectory(originalDir)
-        TestApp.CleanSimulatedEnvironment baseDir
-
-[<Fact>]
-let ``05. when init creates config, testProject and solutionRoot are placeholder paths`` () =
-    // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let originalDir = Directory.GetCurrentDirectory()
-    try
-        Directory.SetCurrentDirectory(baseDir)
-        // Act
-        initConfig () |> ignore
-        let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
-        let content = File.ReadAllText(configPath)
-        // Assert
-        Assert.Contains("Path_To_UnitTest.fsproj", content)
-        Assert.Contains("Path_To_Solution_Folder", content)
-    finally
-        Directory.SetCurrentDirectory(originalDir)
-        TestApp.CleanSimulatedEnvironment baseDir
-
-[<Fact>]
-let ``06. when init creates config, all categories are set to true`` () =
-    // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let originalDir = Directory.GetCurrentDirectory()
-    try
-        Directory.SetCurrentDirectory(baseDir)
-        // Act
-        initConfig () |> ignore
-        let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
-        let content = File.ReadAllText(configPath)
-        // Assert
-        let expectedCategories = ["Equality"; "RelationalBoundary"; "RelationalReversal"; "Boolean"; "Arithmetic"; "Conditional"; "Option"; "ReturnListValue"; "ControlFlow"]
-        for cat in expectedCategories do
-            Assert.Contains($"\"{cat}\": true", content)
-    finally
-        Directory.SetCurrentDirectory(originalDir)
-        TestApp.CleanSimulatedEnvironment baseDir
-
-[<Fact>]
-let ``07. when init specifies files, only those files are marked for discovery`` () =
+let ``04. when init specifies files, only those files are marked for discovery`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, Stub.SolutionRootName, [Stub.File1FsName; Stub.File2FsName], [], baseDir)
@@ -128,7 +76,7 @@ let ``07. when init specifies files, only those files are marked for discovery``
         TestApp.CleanSimulatedEnvironment baseDir
 
 [<Fact>]
-let ``08. when init specifies directories, recursive source files are marked and generated files are excluded`` () =
+let ``05. when init specifies directories, recursive source files are marked and generated files are excluded`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, Stub.SolutionRootName, [], [Stub.Dir1Name; Stub.Dir2Name], baseDir)
@@ -158,7 +106,7 @@ let ``08. when init specifies directories, recursive source files are marked and
         TestApp.CleanSimulatedEnvironment baseDir
 
 [<Fact>]
-let ``09. when init specifies a solution root, recursive source files are marked for discovery`` () =
+let ``06. when init specifies a solution root, recursive source files are marked for discovery`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, Stub.SolutionRootName, [], [], baseDir)
@@ -184,7 +132,7 @@ let ``09. when init specifies a solution root, recursive source files are marked
         TestApp.CleanSimulatedEnvironment baseDir
 
 [<Fact>]
-let ``10. when init has no discovery path, no files are marked for discovery`` () =
+let ``07. when init has no discovery path, no files are marked for discovery`` () =
     // Arrange
     "init"
     |> TestApp.ParseCommandLine
@@ -196,7 +144,7 @@ let ``10. when init has no discovery path, no files are marked for discovery`` (
     |> ignore
 
 [<Fact>]
-let ``11. when init specifies files and directories together, the target conflict is reported`` () =
+let ``08. when init specifies files and directories together, the target conflict is reported`` () =
     // Arrange
     $"init -f {Stub.FileFsName} -d {Stub.DirSrcName}"
     |> TestApp.ParseCommandLine
@@ -206,7 +154,7 @@ let ``11. when init specifies files and directories together, the target conflic
     |> TestApp.Assert_ArgsError_Contains "mutually exclusive"
 
 [<Fact>]
-let ``12. when init discovers a five-case union, only matching payloads are replaced`` () =
+let ``09. when init discovers a five-case union, only matching payloads are replaced`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let originalDir = Directory.GetCurrentDirectory()
@@ -225,7 +173,8 @@ let ``12. when init discovers a five-case union, only matching payloads are repl
             files
             |> TestApp.Assert_DiscoveredUnionCases_Equal Stub.InitDiscoveredUnionCases
         discoveredUnionCases
-        |> initConfigWithDiscoveredUnionCases true
+        |> discoverCustomMutations
+        |> createOrUpdateConfig
         |> TestApp.Assert_ConfigCreated
         |> ignore
 
@@ -238,7 +187,7 @@ let ``12. when init discovers a five-case union, only matching payloads are repl
         TestApp.CleanSimulatedEnvironment baseDir
 
 [<Fact>]
-let ``13. when init discovers union cases in an existing config, custom mutations are replaced and other settings are preserved`` () =
+let ``10. when init discovers union cases in an existing config, custom mutations are replaced and other settings are preserved`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let originalDir = Directory.GetCurrentDirectory()
@@ -247,12 +196,6 @@ let ``13. when init discovers union cases in an existing config, custom mutation
         let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
         File.WriteAllText(configPath, Stub.InitExistingConfigJson)
         let sourceFile = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.InitDiscoveredUnionSource)
-        let shouldRewriteCustomMutations =
-            $"init -f \"{sourceFile}\""
-            |> TestApp.ParseCommandLine
-            |> parseArgs
-            |> TestApp.Assert_ParseResult_IsInit()
-            |> hasInitParameters
         let discoveredUnionCases =
             [ sourceFile ]
             |> TestApp.Assert_DiscoveredUnionCases_Equal Stub.InitDiscoveredUnionCases
@@ -260,7 +203,8 @@ let ``13. when init discovers union cases in an existing config, custom mutation
 
         // Act
         discoveredUnionCases
-        |> initConfigWithDiscoveredUnionCases shouldRewriteCustomMutations
+        |> discoverCustomMutations
+        |> createOrUpdateConfig
         |> TestApp.Assert_ConfigNotCreated
         |> ignore
 
@@ -274,7 +218,7 @@ let ``13. when init discovers union cases in an existing config, custom mutation
         TestApp.CleanSimulatedEnvironment baseDir
 
 [<Fact>]
-let ``14. when init has no parameters, existing custom mutations and settings are preserved`` () =
+let ``11. when no union cases are available, existing custom mutations are cleared and other settings are preserved`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let originalDir = Directory.GetCurrentDirectory()
@@ -282,24 +226,17 @@ let ``14. when init has no parameters, existing custom mutations and settings ar
         Directory.SetCurrentDirectory(baseDir)
         let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
         File.WriteAllText(configPath, Stub.InitExistingConfigJson)
-        let shouldRewriteCustomMutations =
-            "init"
-            |> TestApp.ParseCommandLine
-            |> parseArgs
-            |> TestApp.Assert_ParseResult_IsInit()
-            |> hasInitParameters
-        let expectedMutations =
-            [ (true, Stub.InitExistingCustomMutationOriginal, Stub.InitExistingCustomMutationReplacement, Stub.InitExistingCustomMutationDescription, Stub.InitExistingCustomMutationSurvivorInterpretation) ]
 
         // Act
         []
-        |> initConfigWithDiscoveredUnionCases shouldRewriteCustomMutations
+        |> discoverCustomMutations
+        |> createOrUpdateConfig
         |> TestApp.Assert_ConfigNotCreated
         |> ignore
 
         // Assert
         configPath
-        |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal expectedMutations
+        |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal []
         |> TestApp.Assert_ConfigFile_OtherProperties_Equal Stub.InitExistingConfigJson
         |> ignore
     finally
@@ -308,7 +245,7 @@ let ``14. when init has no parameters, existing custom mutations and settings ar
 
 
 [<Fact>]
-let ``15. when init finds the same case label in different unions, generated mutations identify each union`` () =
+let ``12. when init finds the same case label in different unions, generated mutations identify each union`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let originalDir = Directory.GetCurrentDirectory()
@@ -321,7 +258,8 @@ let ``15. when init finds the same case label in different unions, generated mut
 
         // Act
         discoveredUnionCases
-        |> initConfigWithDiscoveredUnionCases true
+        |> discoverCustomMutations
+        |> createOrUpdateConfig
         |> TestApp.Assert_ConfigCreated
         |> ignore
 
@@ -334,7 +272,7 @@ let ``15. when init finds the same case label in different unions, generated mut
         TestApp.CleanSimulatedEnvironment baseDir
 
 [<Fact>]
-let ``16. when init has parameters but discovers no union cases, custom mutations are cleared`` () =
+let ``13. when selected files contain no union cases, existing custom mutations are cleared`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let originalDir = Directory.GetCurrentDirectory()
@@ -343,19 +281,14 @@ let ``16. when init has parameters but discovers no union cases, custom mutation
         let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
         File.WriteAllText(configPath, Stub.InitExistingConfigJson)
         let sourceFile = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, "let answer = 42")
-        let shouldRewriteCustomMutations =
-            $"init -f \"{sourceFile}\""
-            |> TestApp.ParseCommandLine
-            |> parseArgs
-            |> TestApp.Assert_ParseResult_IsInit()
-            |> hasInitParameters
         let discoveredUnionCases =
             [ sourceFile ]
             |> TestApp.Assert_DiscoveredUnionCases_Equal []
 
         // Act
         discoveredUnionCases
-        |> initConfigWithDiscoveredUnionCases shouldRewriteCustomMutations
+        |> discoverCustomMutations
+        |> createOrUpdateConfig
         |> TestApp.Assert_ConfigNotCreated
         |> ignore
 
@@ -369,7 +302,7 @@ let ``16. when init has parameters but discovers no union cases, custom mutation
         TestApp.CleanSimulatedEnvironment baseDir
 
 [<Fact>]
-let ``17. when init finds same-named unions in different modules, generated mutations retain their scopes`` () =
+let ``14. when init finds same-named unions in different modules, generated mutations retain their scopes`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let originalDir = Directory.GetCurrentDirectory()
@@ -382,7 +315,8 @@ let ``17. when init finds same-named unions in different modules, generated muta
 
         // Act
         discoveredUnionCases
-        |> initConfigWithDiscoveredUnionCases true
+        |> discoverCustomMutations
+        |> createOrUpdateConfig
         |> TestApp.Assert_ConfigCreated
         |> ignore
 
@@ -395,7 +329,7 @@ let ``17. when init finds same-named unions in different modules, generated muta
         TestApp.CleanSimulatedEnvironment baseDir
 
 [<Fact>]
-let ``18. when a union is declared in an explicitly named top-level module, discovery retains that scope`` () =
+let ``15. when a union is declared in an explicitly named top-level module, discovery retains that scope`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let sourceFile = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.InitNamedModuleSource)

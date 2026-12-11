@@ -34,10 +34,13 @@
 
     <ItemGroup>
         <Compile Include="Performance.fs" />
+        <Compile Include="KernelFunctions.fs" />
         <Compile Include="MutationTypes.fs" />
         <Compile Include="MutationCandidates.fs" />
         <Compile Include="MutationDefinitions.fs" />
         <Compile Include="MultiError.fs" />
+        <Compile Include="ConfigDto.fs" />
+        <Compile Include="ConfigJson.fs" />
         <Compile Include="Config.fs" />
         <Compile Include="Args.fs" />
         <Compile Include="Files.fs" />
