@@ -55,21 +55,24 @@ let findMutationCandidatesWithSource (allowedCustomMutations: Map<string, Mutati
         let configuredNames = configuredName.Split('.', System.StringSplitOptions.RemoveEmptyEntries) |> Array.toList
         configuredNames = names
 
-    let hasMatchingPayloadTypes (originalName: string) (replacementName: string) =
-        let matchesCase configuredName (unionCase: DiscoveredUnionCase) =
-            configuredName = unionCase.Name || configuredName = unionCase.Original
-
+    let matchingUnionCases configuredName =
         discoveredUnionCases
-        |> List.exists (fun originalCase ->
-            matchesCase originalName originalCase
-            && Option.isSome originalCase.PayloadTypes
-            && discoveredUnionCases
-               |> List.exists (fun replacementCase ->
-                   matchesCase replacementName replacementCase
-                   && originalCase.UnionTypeName = replacementCase.UnionTypeName
-                   && originalCase.PayloadTypes = replacementCase.PayloadTypes))
+        |> List.filter (fun unionCase ->
+            configuredName = unionCase.Name || configuredName = unionCase.Original)
 
-    let hasGeneratedUnionMutationName name (definition: MutationDefinition) =
+    let hasMatchingPayloadTypes (originalName: string) (replacementName: string) =
+        let originalCases = matchingUnionCases originalName
+        let replacementCases = matchingUnionCases replacementName
+
+        originalCases
+        |> List.exists (fun originalCase ->
+            Option.isSome originalCase.PayloadTypes
+            && (replacementCases
+                |> List.exists (fun replacementCase ->
+                    originalCase.UnionTypeName = replacementCase.UnionTypeName
+                    && originalCase.PayloadTypes = replacementCase.PayloadTypes)))
+
+    let matchesCustomMutationNameConvention name (definition: MutationDefinition) =
         let caseName (configuredName: string) =
             configuredName.Split('.', System.StringSplitOptions.RemoveEmptyEntries)
             |> Array.tryLast
@@ -84,39 +87,36 @@ let findMutationCandidatesWithSource (allowedCustomMutations: Map<string, Mutati
         else
             false
 
-    let hasCompatibleGeneratedUnionCases name (definition: MutationDefinition) =
-        if not (hasGeneratedUnionMutationName name definition) then
-            true
-        else
-            let matchingCases configuredName =
-                discoveredUnionCases
-                |> List.filter (fun unionCase ->
-                    configuredName = unionCase.Name || configuredName = unionCase.Original)
+    let isAllowedUnionCaseReplacement (definition: MutationDefinition) =
+        let originalCases = matchingUnionCases definition.Original
+        let replacementCases = matchingUnionCases definition.Replacement
 
-            let originalCases = matchingCases definition.Original
-            let replacementCases = matchingCases definition.Replacement
-
-            if List.isEmpty originalCases && List.isEmpty replacementCases then
-                true
-            elif List.isEmpty originalCases || List.isEmpty replacementCases then
-                false
-            else
-                originalCases
-                |> List.exists (fun originalCase ->
-                    replacementCases
-                    |> List.exists (fun replacementCase ->
-                        originalCase.UnionTypeName = replacementCase.UnionTypeName
-                        && originalCase.PayloadTypes = replacementCase.PayloadTypes))
+        match originalCases, replacementCases with
+        | [], [] -> true
+        | [], _ | _, [] -> false
+        | _ ->
+            originalCases
+            |> List.exists (fun originalCase ->
+                replacementCases
+                |> List.exists (fun replacementCase ->
+                    originalCase.UnionTypeName = replacementCase.UnionTypeName
+                    && originalCase.PayloadTypes = replacementCase.PayloadTypes))
 
     let tryAddCustomCandidate name (definition: MutationDefinition) (expr: SynExpr) =
-        if hasCompatibleGeneratedUnionCases name definition then
+        let followsUnionCaseNameConvention = matchesCustomMutationNameConvention name definition
+        let isAllowedByUnionCaseCompatibility =
+            not followsUnionCaseNameConvention || isAllowedUnionCaseReplacement definition
+
+        if isAllowedByUnionCaseCompatibility then
             match expr with
             | SynExpr.App(funcExpr = funcExpr; range = r) ->
                 match tryGetIdentifier funcExpr with
                 | Some (names, functionRange) when identifierMatches definition.Original names ->
+                    let replacesCaseAndKeepsItsApplication =
+                        followsUnionCaseNameConvention
+                        || hasMatchingPayloadTypes definition.Original definition.Replacement
                     let candidateRange =
-                        if hasMatchingPayloadTypes definition.Original definition.Replacement
-                           || hasGeneratedUnionMutationName name definition then
+                        if replacesCaseAndKeepsItsApplication then
                             functionRange
                         else r
                     addCandidate (MutationKind.Custom name) candidateRange
