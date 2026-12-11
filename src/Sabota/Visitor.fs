@@ -109,8 +109,7 @@ let findMutationCandidatesWithSource (allowedCustomMutations: Map<string, Mutati
                         && originalCase.PayloadTypes = replacementCase.PayloadTypes))
 
     let tryAddCustomCandidate name (definition: MutationDefinition) (expr: SynExpr) =
-        if not (System.String.IsNullOrWhiteSpace definition.Original)
-           && hasCompatibleGeneratedUnionCases name definition then
+        if hasCompatibleGeneratedUnionCases name definition then
             match expr with
             | SynExpr.App(funcExpr = funcExpr; range = r) ->
                 match tryGetIdentifier funcExpr with

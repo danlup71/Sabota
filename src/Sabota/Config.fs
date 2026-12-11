@@ -110,22 +110,32 @@ let parseCustomMutations (customMutations : CustomMutationDto array) : Map<strin
         Map.empty
     else
         customMutations
-        |> Seq.choose (fun mutation ->
-            if isNull (box mutation) || not mutation.Enabled
-               || isNull mutation.Original
-               || isNull mutation.Replacement
-               || isNull mutation.Description
-               || isNull mutation.SurvivorInterpretation then
-                None
-            else
+        |> Array.mapi (fun index mutation ->
+            if isNull (box mutation) then
+                failConfigLoad $"Invalid config value for 'customMutations[{index}]': a value is required."
+
+            let validateField fieldName value =
+                if String.IsNullOrWhiteSpace value then
+                    failConfigLoad $"Invalid config value for 'customMutations[{index}].{fieldName}': a value is required."
+                value
+
+            let original = validateField "original" mutation.Original
+            let replacement = validateField "replacement" mutation.Replacement
+            let description = validateField "description" mutation.Description
+            let survivorInterpretation = validateField "survivorInterpretation" mutation.SurvivorInterpretation
+
+            if mutation.Enabled then
                 Some (
-                    mutation.Description,
-                    { Original = mutation.Original
-                      Replacement = mutation.Replacement
-                      Description = mutation.Description
-                      SurvivorInterpretation = mutation.SurvivorInterpretation }
+                    description,
+                    { Original = original
+                      Replacement = replacement
+                      Description = description
+                      SurvivorInterpretation = survivorInterpretation }
                 )
+            else
+                None
         )
+        |> Seq.choose id
         |> Map.ofSeq
 
 let private validateAndConvert (configDto : SabotaConfig) : ConfigDefaults =

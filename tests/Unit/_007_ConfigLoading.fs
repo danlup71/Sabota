@@ -651,7 +651,59 @@ let ``25. when a configured path contains an invalid value, validation reports i
 
 
 [<Fact>]
-let ``26. when config omits categories, loading prints an error and fails`` () =
+let ``26. when a custom mutation field is null or blank, config loading fails`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
+    let requiredFields = [ "original"; "replacement"; "description"; "survivorInterpretation" ]
+    let invalidValues = [ null; ""; "   " ]
+
+    try
+        // Act and assert
+        for field in requiredFields do
+            for value in invalidValues do
+                let jsonValue =
+                    if isNull value then "null"
+                    else System.Text.Json.JsonSerializer.Serialize(value)
+
+                let fieldValue name defaultValue =
+                    if field = name then jsonValue else defaultValue
+
+                let customMutationJson =
+                    sprintf """{"enabled":false,"original":%s,"replacement":%s,"description":%s,"survivorInterpretation":%s}"""
+                        (fieldValue "original" "\"Yes\"")
+                        (fieldValue "replacement" "\"No\"")
+                        (fieldValue "description" "\"Replace Yes with No\"")
+                        (fieldValue "survivorInterpretation" "\"The tests did not detect the replacement.\"")
+
+                let configJson =
+                    sprintf """{"testProject":"test.fsproj","solutionRoot":".","timeout":60,"categories":{"Equality":true},"customMutations":[%s]}"""
+                        customMutationJson
+
+                File.WriteAllText(configPath, configJson)
+
+                configPath
+                |> TestApp.Assert_ConfigLoad_Fails
+                |> TestApp.Assert_ConfigLoad_Error_Contains $"customMutations[0].{field}"
+                |> TestApp.Assert_ConfigLoad_Error_Contains "required"
+                |> ignore
+
+        File.WriteAllText(
+            configPath,
+            """{"testProject":"test.fsproj","solutionRoot":".","timeout":60,"categories":{"Equality":true},"customMutations":[null]}"""
+        )
+
+        configPath
+        |> TestApp.Assert_ConfigLoad_Fails
+        |> TestApp.Assert_ConfigLoad_Error_Contains "customMutations[0]"
+        |> TestApp.Assert_ConfigLoad_Error_Contains "required"
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``27. when config omits categories, loading prints an error and fails`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
