@@ -188,10 +188,10 @@ let findMutationCandidatesWithSource (customDefinitions: Map<string, MutationDef
             | _ -> false
         | _ -> false
 
-    let discoverMutations (expr: SynExpr) =
+    let findCandidatesInExpression (expr: SynExpr) =
         match expr with
         | SynExpr.App(funcExpr = f; range = r) ->
-            if isSomeIdent f && isEnabled (BuiltIn SomeToNone) then
+            if isSomeIdent f then
                 tryAddMutationCandidate SomeToNone r
 
             customDefinitions
@@ -211,7 +211,7 @@ let findMutationCandidatesWithSource (customDefinitions: Map<string, MutationDef
         | _ -> ()
 
     let rec analyzeExpr (expr: SynExpr) =
-        discoverMutations expr
+        findCandidatesInExpression expr
         visitChildren expr
 
     and visitChildren expr =                
