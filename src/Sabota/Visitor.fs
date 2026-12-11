@@ -37,13 +37,13 @@ let private identifierMatches (configuredName: string) (names: string list) =
     let configuredNames = configuredName.Split('.', System.StringSplitOptions.RemoveEmptyEntries) |> Array.toList
     configuredNames = names
 
-let private addCandidateForExpression (name: string) (definition: MutationDefinition) (useFunctionRangeForApplication: bool) (processedFunctionRanges: Set<SourceRangeKey>) (expr: SynExpr) : CandidateForExpressionResult =
+let private addCandidateForExpression (name: string) (definition: MutationDefinition) (hasMatchingDuPayloadTypes: bool) (processedFunctionRanges: Set<SourceRangeKey>) (expr: SynExpr) : CandidateForExpressionResult =
     match expr with
     | SynExpr.App(funcExpr = funcExpr; range = r) ->
         match tryGetIdentifier funcExpr with
         | Some (names, functionRange) when identifierMatches definition.Original names ->
             let candidateRange =
-                if useFunctionRangeForApplication then functionRange
+                if hasMatchingDuPayloadTypes then functionRange
                 else r
             { CandidateRange = Some candidateRange
               ProcessedFunctionRanges = processedFunctionRanges.Add(rangeKey functionRange) }
@@ -89,27 +89,28 @@ let private hasMatchingPayloadTypes (discoveredUnionCases: DiscoveredUnionCase l
                 originalCase.UnionTypeName = replacementCase.UnionTypeName
                 && originalCase.PayloadTypes = replacementCase.PayloadTypes)))
 
-let private isAllowedUnionCaseReplacement (discoveredUnionCases: DiscoveredUnionCase list) (definition: MutationDefinition) =
+let private notTheSameUnion (originalCases: DiscoveredUnionCase list) (replacementCases: DiscoveredUnionCase list) =
+    let unionNames cases = cases |> List.map _.UnionTypeName |> List.distinct
+    let originalUnionNames = unionNames originalCases
+    let replacementUnionNames = unionNames replacementCases
+
+    originalUnionNames.Length <> 1 || originalUnionNames <> replacementUnionNames
+
+let private sameUnionAndSamePayload (originalCase: DiscoveredUnionCase) (replacementCase: DiscoveredUnionCase) =
+    originalCase.UnionTypeName = replacementCase.UnionTypeName
+    && originalCase.PayloadTypes = replacementCase.PayloadTypes
+
+let private isSameTypeUnionAndPayloadCase (discoveredUnionCases: DiscoveredUnionCase list) (definition: MutationDefinition) =
     let originalCases = matchingUnionCases discoveredUnionCases definition.Original
     let replacementCases = matchingUnionCases discoveredUnionCases definition.Replacement
 
-    let matchingCasesBelongToOneUnion (cases: DiscoveredUnionCase list) =
-        cases
-        |> List.map _.UnionTypeName
-        |> List.distinct
-        |> List.length
-        <= 1
-
-    match originalCases, replacementCases with
-    | [], _ | _, [] -> false
-    | _ when not (matchingCasesBelongToOneUnion originalCases && matchingCasesBelongToOneUnion replacementCases) -> false
-    | _ ->
+    if notTheSameUnion originalCases replacementCases then
+        false
+    else
         originalCases
         |> List.exists (fun originalCase ->
             replacementCases
-            |> List.exists (fun replacementCase ->
-                originalCase.UnionTypeName = replacementCase.UnionTypeName
-                && originalCase.PayloadTypes = replacementCase.PayloadTypes))
+            |> List.exists (sameUnionAndSamePayload originalCase))
 
 let findMutationCandidatesWithSource (discoveredUnionCases: DiscoveredUnionCase list) (allowedCustomMutations: Map<string, MutationDefinition>) (allowedBuiltInCategories: MutationCategory list) (file: string) (source: string) (parsedInput: ParsedInput) : MutationCandidate list =
     let mutable nextId : MutationId = 1
@@ -143,12 +144,13 @@ let findMutationCandidatesWithSource (discoveredUnionCases: DiscoveredUnionCase 
             addCandidate mutationKind range
 
     let tryAddCustomCandidate name (definition: MutationDefinition) (expr: SynExpr) =
-        if isAllowedUnionCaseReplacement discoveredUnionCases definition then
-            let useFunctionRangeForApplication =
+
+        if isSameTypeUnionAndPayloadCase discoveredUnionCases definition then
+            let hasMatchingDuPayloadTypes =
                 hasMatchingPayloadTypes discoveredUnionCases definition.Original definition.Replacement
 
             let result =
-                addCandidateForExpression name definition useFunctionRangeForApplication processedFunctionRanges expr
+                addCandidateForExpression name definition hasMatchingDuPayloadTypes processedFunctionRanges expr
 
             processedFunctionRanges <- result.ProcessedFunctionRanges
             result.CandidateRange
@@ -204,20 +206,22 @@ let findMutationCandidatesWithSource (discoveredUnionCases: DiscoveredUnionCase 
     let findCandidatesInExpression (expr: SynExpr) =
         match expr with
         | SynExpr.App(funcExpr = f; range = r) ->
-            if isSomeIdent f then
-                addBuiltInCandidate SomeToNone r
+            if isSomeIdent f then addBuiltInCandidate SomeToNone r
 
             allowedCustomMutations
             |> Map.iter (fun name definition -> tryAddCustomCandidate name definition expr)
+            
         | SynExpr.LongIdent(longDotId = synLongIdent; range = m) ->
             let names = synLongIdent.LongIdent |> List.map _.idText
             checkIdent names m
             allowedCustomMutations
             |> Map.iter (fun name definition -> tryAddCustomCandidate name definition expr)
+            
         | SynExpr.Ident(ident) ->
             checkIdent [ ident.idText ] ident.idRange
             allowedCustomMutations
             |> Map.iter (fun name definition -> tryAddCustomCandidate name definition expr)
+            
         | SynExpr.Const(constant = SynConst.Bool(true); range = r) -> addBuiltInCandidate TrueToFalse r
         | SynExpr.Const(constant = SynConst.Bool(false); range = r) -> addBuiltInCandidate FalseToTrue r
         | SynExpr.ArrayOrListComputed(isArray = false; range = r) -> addBuiltInCandidate ReturnListValueToEmpty r
