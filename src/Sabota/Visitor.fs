@@ -215,7 +215,7 @@ let private addCustomCandidatesForExpression (context: CandidateDiscoveryContext
     context.AllowedCustomMutations
     |> Map.iter (fun name definition -> tryAddCustomCandidate context name definition expr)
 
-let private addCandidatesForExpression (context: CandidateDiscoveryContext) (expr: SynExpr) =
+let private discoverCandidates (context: CandidateDiscoveryContext) (expr: SynExpr) =
     match expr with
     | SynExpr.App(funcExpr = f; range = r) ->
         if isSomeIdent f then addBuiltInCandidate context SomeToNone r
@@ -230,75 +230,34 @@ let private addCandidatesForExpression (context: CandidateDiscoveryContext) (exp
     | SynExpr.Const(constant = SynConst.Bool(true); range = r) -> addBuiltInCandidate context TrueToFalse r
     | SynExpr.Const(constant = SynConst.Bool(false); range = r) -> addBuiltInCandidate context FalseToTrue r
     | SynExpr.ArrayOrListComputed(isArray = false; range = r) -> addBuiltInCandidate context ReturnListValueToEmpty r
+    | SynExpr.IfThenElse(ifExpr = condition) ->
+        match condition with
+        | SynExpr.App(funcExpr = f; range = r) when isNotIdent f ->
+            addBuiltInCandidate context NotConditionToCondition r
+        | _ ->
+            addBuiltInCandidate context ConditionToNotCondition condition.Range
     | _ -> ()
 
-let rec private analyzeExpression (context: CandidateDiscoveryContext) (expr: SynExpr) =
-    addCandidatesForExpression context expr
-    visitChildren context expr
+let private expressionsInMatchClause (SynMatchClause(whenExpr = whenOpt; resultExpr = resultExpr)) =
+    (whenOpt |> Option.toList) @ [ resultExpr ]
 
-and private visitChildren (context: CandidateDiscoveryContext) (expr: SynExpr) =
+let private expressionsInBinding (SynBinding(expr = expr)) =
+    [ expr ]
+
+let private children (expr: SynExpr) : SynExpr list =
     match expr with
     | SynExpr.AnonRecd(copyInfo = copyInfo; recordFields = fields) ->
-        copyInfo |> Option.iter (fun (e, _) -> analyzeExpression context e)
-        fields |> List.iter (fun (_, _, e) -> analyzeExpression context e)
-    | SynExpr.Paren(expr = e) -> analyzeExpression context e
-    | SynExpr.Quote(quotedExpr = e) -> analyzeExpression context e
-    | SynExpr.Typed(expr = e) -> analyzeExpression context e
-    | SynExpr.Tuple(exprs = exprs) -> exprs |> List.iter (analyzeExpression context)
-    | SynExpr.ArrayOrList(exprs = exprs) -> exprs |> List.iter (analyzeExpression context)
-    | SynExpr.Record(copyInfo = copyInfo; recordFields = fields) ->
-        copyInfo |> Option.iter (fun (e, _) -> analyzeExpression context e)
-        fields
-        |> List.iter (fun synRecordField ->
-            match synRecordField with
-            | SynExprRecordField(expr = Some e) -> analyzeExpression context e
-            | _ -> ())
-    | SynExpr.New(expr = e) -> analyzeExpression context e
-    | SynExpr.While(whileExpr = e1; doExpr = e2)
-    | SynExpr.WhileBang(whileExpr = e1; doExpr = e2) ->
-        analyzeExpression context e1
-        analyzeExpression context e2
-    | SynExpr.For(identBody = e1; toBody = e2; doBody = e3) ->
-        analyzeExpression context e1
-        analyzeExpression context e2
-        analyzeExpression context e3
-    | SynExpr.ForEach(enumExpr = e1; bodyExpr = e2) ->
-        analyzeExpression context e1
-        analyzeExpression context e2
-    | SynExpr.ArrayOrListComputed(expr = e) -> analyzeExpression context e
-    | SynExpr.ComputationExpr(expr = e) -> analyzeExpression context e
-    | SynExpr.Lambda(body = e) -> analyzeExpression context e
-    | SynExpr.MatchLambda(matchClauses = clauses) -> clauses |> List.iter (visitMatchClause context)
-    | SynExpr.Match(expr = e; clauses = clauses)
-    | SynExpr.MatchBang(expr = e; clauses = clauses) ->
-        analyzeExpression context e
-        clauses |> List.iter (visitMatchClause context)
+        (copyInfo |> Option.map fst |> Option.toList) @ (fields |> List.map (fun (_, _, e) -> e))
+    | SynExpr.Paren(expr = e)
+    | SynExpr.Quote(quotedExpr = e)
+    | SynExpr.Typed(expr = e)
+    | SynExpr.New(expr = e)
+    | SynExpr.ArrayOrListComputed(expr = e)
+    | SynExpr.ComputationExpr(expr = e)
+    | SynExpr.Lambda(body = e)
     | SynExpr.Do(expr = e)
-    | SynExpr.DoBang(expr = e) -> analyzeExpression context e
-    | SynExpr.LetOrUse(synLetOrUse) ->
-        synLetOrUse.Bindings |> List.iter (visitBinding context)
-        analyzeExpression context synLetOrUse.Body
-    | SynExpr.TryWith(tryExpr = e1; withCases = clauses) ->
-        analyzeExpression context e1
-        clauses |> List.iter (visitMatchClause context)
-    | SynExpr.TryFinally(tryExpr = e1; finallyExpr = e2) ->
-        analyzeExpression context e1
-        analyzeExpression context e2
-    | SynExpr.Lazy(expr = e) -> analyzeExpression context e
-    | SynExpr.Sequential(expr1 = e1; expr2 = e2) ->
-        analyzeExpression context e1
-        analyzeExpression context e2
-    | SynExpr.IfThenElse(ifExpr = e1; thenExpr = e2; elseExpr = e3Opt) ->
-        match e1 with
-        | SynExpr.App(funcExpr = f; argExpr = arg; range = r) when isNotIdent f ->
-            addBuiltInCandidate context NotConditionToCondition r
-            analyzeExpression context f
-            analyzeExpression context arg
-        | _ ->
-            addBuiltInCandidate context ConditionToNotCondition e1.Range
-            analyzeExpression context e1
-        analyzeExpression context e2
-        e3Opt |> Option.iter (analyzeExpression context)
+    | SynExpr.DoBang(expr = e)
+    | SynExpr.Lazy(expr = e)
     | SynExpr.LongIdentSet(expr = e)
     | SynExpr.DotGet(expr = e)
     | SynExpr.IndexFromEnd(expr = e)
@@ -310,35 +269,64 @@ and private visitChildren (context: CandidateDiscoveryContext) (expr: SynExpr) =
     | SynExpr.InferredDowncast(expr = e)
     | SynExpr.AddressOf(expr = e)
     | SynExpr.TraitCall(argExpr = e)
-    | SynExpr.YieldOrReturn(expr = e) -> analyzeExpression context e
+    | SynExpr.YieldOrReturn(expr = e)
+    | SynExpr.DebugPoint(innerExpr = e) -> [ e ]
+    | SynExpr.Tuple(exprs = exprs)
+    | SynExpr.ArrayOrList(exprs = exprs) -> exprs
+    | SynExpr.Record(copyInfo = copyInfo; recordFields = fields) ->
+        let copyExpression = copyInfo |> Option.map fst |> Option.toList
+        let fieldExpressions =
+            fields
+            |> List.choose (fun synRecordField ->
+                match synRecordField with
+                | SynExprRecordField(expr = Some e) -> Some e
+                | _ -> None)
+        copyExpression @ fieldExpressions
+    | SynExpr.While(whileExpr = e1; doExpr = e2)
+    | SynExpr.WhileBang(whileExpr = e1; doExpr = e2) ->
+        [ e1; e2 ]
+    | SynExpr.For(identBody = e1; toBody = e2; doBody = e3) ->
+        [ e1; e2; e3 ]
+    | SynExpr.ForEach(enumExpr = e1; bodyExpr = e2) ->
+        [ e1; e2 ]
+    | SynExpr.MatchLambda(matchClauses = clauses) -> clauses |> List.collect expressionsInMatchClause
+    | SynExpr.Match(expr = e; clauses = clauses)
+    | SynExpr.MatchBang(expr = e; clauses = clauses) ->
+        e :: (clauses |> List.collect expressionsInMatchClause)
+    | SynExpr.LetOrUse(synLetOrUse) ->
+        (synLetOrUse.Bindings |> List.collect expressionsInBinding) @ [ synLetOrUse.Body ]
+    | SynExpr.TryWith(tryExpr = e1; withCases = clauses) ->
+        e1 :: (clauses |> List.collect expressionsInMatchClause)
+    | SynExpr.TryFinally(tryExpr = e1; finallyExpr = e2) ->
+        [ e1; e2 ]
+    | SynExpr.Sequential(expr1 = e1; expr2 = e2) ->
+        [ e1; e2 ]
+    | SynExpr.IfThenElse(ifExpr = e1; thenExpr = e2; elseExpr = e3Opt) ->
+        [ e1; e2 ] @ (e3Opt |> Option.toList)
     | SynExpr.DotSet(targetExpr = e1; rhsExpr = e2)
     | SynExpr.Set(targetExpr = e1; rhsExpr = e2)
     | SynExpr.JoinIn(lhsExpr = e1; rhsExpr = e2)
     | SynExpr.App(funcExpr = e1; argExpr = e2)
     | SynExpr.Dynamic(funcExpr = e1; argExpr = e2) ->
-        analyzeExpression context e1
-        analyzeExpression context e2
+        [ e1; e2 ]
     | SynExpr.DotIndexedGet(objectExpr = e; indexArgs = idx) ->
-        analyzeExpression context e
-        analyzeExpression context idx
+        [ e; idx ]
     | SynExpr.DotIndexedSet(objectExpr = e1; indexArgs = idx; valueExpr = e2) ->
-        analyzeExpression context e1
-        analyzeExpression context idx
-        analyzeExpression context e2
+        [ e1; idx; e2 ]
     | SynExpr.IndexRange(expr1 = e1; expr2 = e2) ->
-        e1 |> Option.iter (analyzeExpression context)
-        e2 |> Option.iter (analyzeExpression context)
+        (e1 |> Option.toList) @ (e2 |> Option.toList)
     | SynExpr.DotNamedIndexedPropertySet(targetExpr = e1; argExpr = e2; rhsExpr = e3) ->
-        analyzeExpression context e1
-        analyzeExpression context e2
-        analyzeExpression context e3
+        [ e1; e2; e3 ]
     | SynExpr.InterpolatedString(contents = contents) ->
         contents
-        |> List.iter (function
-            | SynInterpolatedStringPart.FillExpr(e, _) -> analyzeExpression context e
-            | _ -> ())
-    | SynExpr.DebugPoint(innerExpr = e) -> analyzeExpression context e
-    | _ -> ()
+        |> List.choose (function
+            | SynInterpolatedStringPart.FillExpr(e, _) -> Some e
+            | _ -> None)
+    | _ -> []
+
+let rec private analyzeExpression (context: CandidateDiscoveryContext) (expr: SynExpr) =
+    discoverCandidates context expr
+    children expr |> List.iter (analyzeExpression context)
 
 and private visitMatchClause (context: CandidateDiscoveryContext) (SynMatchClause(whenExpr = whenOpt; resultExpr = e)) =
     whenOpt |> Option.iter (analyzeExpression context)
