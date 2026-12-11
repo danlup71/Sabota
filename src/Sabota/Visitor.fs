@@ -227,141 +227,141 @@ let findMutationCandidatesWithSource (discoveredUnionCases: DiscoveredUnionCase 
         | SynExpr.ArrayOrListComputed(isArray = false; range = r) -> addBuiltInCandidate ReturnListValueToEmpty r
         | _ -> ()
 
-    let rec analyzeExpr (expr: SynExpr) =
+    let rec analyzeExpression (expr: SynExpr) =
         findCandidatesInExpression expr
         visitChildren expr
 
     and visitChildren expr =                
         match expr with
         | SynExpr.AnonRecd(copyInfo = copyInfo; recordFields = fields) ->
-                                                                copyInfo |> Option.iter (fun (e, _) -> analyzeExpr e)
-                                                                fields |> List.iter (fun (_, _, e) -> analyzeExpr e)
+                                                                copyInfo |> Option.iter (fun (e, _) -> analyzeExpression e)
+                                                                fields |> List.iter (fun (_, _, e) -> analyzeExpression e)
 
                     
-        | SynExpr.Paren(expr = e) -> analyzeExpr e
-        | SynExpr.Quote(quotedExpr = e) -> analyzeExpr e
-        | SynExpr.Typed(expr = e) -> analyzeExpr e
-        | SynExpr.Tuple(exprs = exprs) -> exprs |> List.iter analyzeExpr
-        | SynExpr.ArrayOrList(exprs = exprs) -> exprs |> List.iter analyzeExpr
+        | SynExpr.Paren(expr = e) -> analyzeExpression e
+        | SynExpr.Quote(quotedExpr = e) -> analyzeExpression e
+        | SynExpr.Typed(expr = e) -> analyzeExpression e
+        | SynExpr.Tuple(exprs = exprs) -> exprs |> List.iter analyzeExpression
+        | SynExpr.ArrayOrList(exprs = exprs) -> exprs |> List.iter analyzeExpression
         | SynExpr.Record(copyInfo = copyInfo; recordFields = fields) ->
-                                                                copyInfo |> Option.iter (fun (e, _) -> analyzeExpr e)
+                                                                copyInfo |> Option.iter (fun (e, _) -> analyzeExpression e)
                                                                 fields |> List.iter (fun synRecordField ->
                                                                     match synRecordField with
-                                                                    | SynExprRecordField(expr = Some e) -> analyzeExpr e
+                                                                    | SynExprRecordField(expr = Some e) -> analyzeExpression e
                                                                     | _ -> ())
-        | SynExpr.New(expr = e) -> analyzeExpr e
+        | SynExpr.New(expr = e) -> analyzeExpression e
         | SynExpr.While(whileExpr = e1; doExpr = e2) ->
-                                                        analyzeExpr e1
-                                                        analyzeExpr e2
+                                                        analyzeExpression e1
+                                                        analyzeExpression e2
         | SynExpr.WhileBang(whileExpr = e1; doExpr = e2) ->
-                                                            analyzeExpr e1
-                                                            analyzeExpr e2
+                                                            analyzeExpression e1
+                                                            analyzeExpression e2
         | SynExpr.For(identBody = e1; toBody = e2; doBody = e3) ->
-                                                                    analyzeExpr e1
-                                                                    analyzeExpr e2
-                                                                    analyzeExpr e3
+                                                                    analyzeExpression e1
+                                                                    analyzeExpression e2
+                                                                    analyzeExpression e3
         | SynExpr.ForEach(enumExpr = e1; bodyExpr = e2) ->
-                                                            analyzeExpr e1
-                                                            analyzeExpr e2
-        | SynExpr.ArrayOrListComputed(expr = e) -> analyzeExpr e
-        | SynExpr.ComputationExpr(expr = e) -> analyzeExpr e
-        | SynExpr.Lambda(body = e) -> analyzeExpr e
+                                                            analyzeExpression e1
+                                                            analyzeExpression e2
+        | SynExpr.ArrayOrListComputed(expr = e) -> analyzeExpression e
+        | SynExpr.ComputationExpr(expr = e) -> analyzeExpression e
+        | SynExpr.Lambda(body = e) -> analyzeExpression e
         | SynExpr.MatchLambda(matchClauses = clauses) -> clauses |> List.iter visitMatchClause
         | SynExpr.Match(expr = e; clauses = clauses) ->
-                                                        analyzeExpr e
+                                                        analyzeExpression e
                                                         clauses |> List.iter visitMatchClause
         | SynExpr.MatchBang(expr = e; clauses = clauses) ->
-                                                        analyzeExpr e
+                                                        analyzeExpression e
                                                         clauses |> List.iter visitMatchClause
-        | SynExpr.Do(expr = e) -> analyzeExpr e
-        | SynExpr.DoBang(expr = e) -> analyzeExpr e
+        | SynExpr.Do(expr = e) -> analyzeExpression e
+        | SynExpr.DoBang(expr = e) -> analyzeExpression e
         | SynExpr.LetOrUse(synLetOrUse) ->
                                             synLetOrUse.Bindings |> List.iter visitBinding
-                                            analyzeExpr synLetOrUse.Body
+                                            analyzeExpression synLetOrUse.Body
         | SynExpr.TryWith(tryExpr = e1; withCases = clauses) ->
-                                            analyzeExpr e1
+                                            analyzeExpression e1
                                             clauses |> List.iter visitMatchClause
         | SynExpr.TryFinally(tryExpr = e1; finallyExpr = e2) ->
-                                        analyzeExpr e1
-                                        analyzeExpr e2
-        | SynExpr.Lazy(expr = e) -> analyzeExpr e
+                                        analyzeExpression e1
+                                        analyzeExpression e2
+        | SynExpr.Lazy(expr = e) -> analyzeExpression e
         | SynExpr.Sequential(expr1 = e1; expr2 = e2) ->
-                                                    analyzeExpr e1
-                                                    analyzeExpr e2
+                                                    analyzeExpression e1
+                                                    analyzeExpression e2
         | SynExpr.IfThenElse(ifExpr = e1; thenExpr = e2; elseExpr = e3Opt) ->
                                                     // Check if condition is negated with "not"
                                                     match e1 with
                                                     | SynExpr.App(funcExpr = f; argExpr = arg; range = r) when isNotIdent f ->
                                                         // Condition is "not (something)" - can remove the "not"
                                                         addBuiltInCandidate NotConditionToCondition r
-                                                        analyzeExpr f
-                                                        analyzeExpr arg
+                                                        analyzeExpression f
+                                                        analyzeExpression arg
                                                     | _ ->
                                                         // Condition is not negated - can add "not"
                                                         addBuiltInCandidate ConditionToNotCondition e1.Range
-                                                        analyzeExpr e1
-                                                    analyzeExpr e2
-                                                    e3Opt |> Option.iter analyzeExpr
-        | SynExpr.LongIdentSet(expr = e) -> analyzeExpr e
-        | SynExpr.DotGet(expr = e) -> analyzeExpr e
+                                                        analyzeExpression e1
+                                                    analyzeExpression e2
+                                                    e3Opt |> Option.iter analyzeExpression
+        | SynExpr.LongIdentSet(expr = e) -> analyzeExpression e
+        | SynExpr.DotGet(expr = e) -> analyzeExpression e
         | SynExpr.DotSet(targetExpr = e1; rhsExpr = e2) ->
-                                                    analyzeExpr e1
-                                                    analyzeExpr e2
+                                                    analyzeExpression e1
+                                                    analyzeExpression e2
         | SynExpr.Set(targetExpr = e1; rhsExpr = e2) ->
-                                                    analyzeExpr e1
-                                                    analyzeExpr e2
+                                                    analyzeExpression e1
+                                                    analyzeExpression e2
         | SynExpr.DotIndexedGet(objectExpr = e; indexArgs = idx) ->
-                                                    analyzeExpr e
-                                                    analyzeExpr idx
+                                                    analyzeExpression e
+                                                    analyzeExpression idx
         | SynExpr.DotIndexedSet(objectExpr = e1; indexArgs = idx; valueExpr = e2) ->
-                                                    analyzeExpr e1
-                                                    analyzeExpr idx
-                                                    analyzeExpr e2
+                                                    analyzeExpression e1
+                                                    analyzeExpression idx
+                                                    analyzeExpression e2
         | SynExpr.IndexRange(expr1 = e1; expr2 = e2) ->
-                                                    e1 |> Option.iter analyzeExpr
-                                                    e2 |> Option.iter analyzeExpr
-        | SynExpr.IndexFromEnd(expr = e) -> analyzeExpr e
+                                                    e1 |> Option.iter analyzeExpression
+                                                    e2 |> Option.iter analyzeExpression
+        | SynExpr.IndexFromEnd(expr = e) -> analyzeExpression e
         | SynExpr.DotNamedIndexedPropertySet(targetExpr = e1; argExpr = e2; rhsExpr = e3) ->
-                                                    analyzeExpr e1
-                                                    analyzeExpr e2
-                                                    analyzeExpr e3
-        | SynExpr.TypeTest(expr = e) -> analyzeExpr e
-        | SynExpr.Upcast(expr = e) -> analyzeExpr e
-        | SynExpr.Downcast(expr = e) -> analyzeExpr e
-        | SynExpr.InferredUpcast(expr = e) -> analyzeExpr e
-        | SynExpr.InferredDowncast(expr = e) -> analyzeExpr e
-        | SynExpr.AddressOf(expr = e) -> analyzeExpr e
-        | SynExpr.TraitCall(argExpr = e) -> analyzeExpr e
+                                                    analyzeExpression e1
+                                                    analyzeExpression e2
+                                                    analyzeExpression e3
+        | SynExpr.TypeTest(expr = e) -> analyzeExpression e
+        | SynExpr.Upcast(expr = e) -> analyzeExpression e
+        | SynExpr.Downcast(expr = e) -> analyzeExpression e
+        | SynExpr.InferredUpcast(expr = e) -> analyzeExpression e
+        | SynExpr.InferredDowncast(expr = e) -> analyzeExpression e
+        | SynExpr.AddressOf(expr = e) -> analyzeExpression e
+        | SynExpr.TraitCall(argExpr = e) -> analyzeExpression e
         | SynExpr.JoinIn(lhsExpr = e1; rhsExpr = e2) ->
-                                                    analyzeExpr e1
-                                                    analyzeExpr e2
-        | SynExpr.YieldOrReturn(expr = e) -> analyzeExpr e
+                                                    analyzeExpression e1
+                                                    analyzeExpression e2
+        | SynExpr.YieldOrReturn(expr = e) -> analyzeExpression e
         | SynExpr.App(funcExpr = e1; argExpr = e2) ->
-                                                analyzeExpr e1
-                                                analyzeExpr e2
-        | SynExpr.Fixed(expr = e) -> analyzeExpr e
+                                                analyzeExpression e1
+                                                analyzeExpression e2
+        | SynExpr.Fixed(expr = e) -> analyzeExpression e
         | SynExpr.InterpolatedString(contents = contents) ->
                                                 contents |> List.iter (function
-                                                    | SynInterpolatedStringPart.FillExpr(e, _) -> analyzeExpr e
+                                                    | SynInterpolatedStringPart.FillExpr(e, _) -> analyzeExpression e
                                                     | _ -> ())
-        | SynExpr.DebugPoint(innerExpr = e) -> analyzeExpr e
+        | SynExpr.DebugPoint(innerExpr = e) -> analyzeExpression e
         | SynExpr.Dynamic(funcExpr = e1; argExpr = e2) ->
-                                                analyzeExpr e1
-                                                analyzeExpr e2
+                                                analyzeExpression e1
+                                                analyzeExpression e2
         | SynExpr.Const(constant = c; range = r) -> ()
         | _ -> ()
 
     and visitMatchClause (SynMatchClause(whenExpr = whenOpt; resultExpr = e)) =
-                                                whenOpt |> Option.iter analyzeExpr
-                                                analyzeExpr e
+                                                whenOpt |> Option.iter analyzeExpression
+                                                analyzeExpression e
 
-    and visitBinding (SynBinding(expr = e)) = analyzeExpr e
+    and visitBinding (SynBinding(expr = e)) = analyzeExpression e
 
     and visitMemberDefn (defn: SynMemberDefn) =
         match defn with
         | SynMemberDefn.Member(memberDefn = b) -> visitBinding b
         | SynMemberDefn.LetBindings(bindings = bs; trivia = _) -> bs |> List.iter visitBinding
-        | SynMemberDefn.AutoProperty(synExpr = e) -> analyzeExpr e
+        | SynMemberDefn.AutoProperty(synExpr = e) -> analyzeExpression e
         | SynMemberDefn.Interface(members = Some ms) -> ms |> List.iter visitMemberDefn
         | SynMemberDefn.NestedType(typeDefn = typeDefn) -> visitTypeDefn typeDefn
         | _ -> ()
@@ -375,7 +375,7 @@ let findMutationCandidatesWithSource (discoveredUnionCases: DiscoveredUnionCase 
     and visitDecl (decl: SynModuleDecl) =
         match decl with
         | SynModuleDecl.Let(bindings = bs; trivia = _) -> bs |> List.iter visitBinding
-        | SynModuleDecl.Expr(expr = e) -> analyzeExpr e
+        | SynModuleDecl.Expr(expr = e) -> analyzeExpression e
         | SynModuleDecl.NestedModule(decls = decls) -> decls |> List.iter visitDecl
         | SynModuleDecl.Types(typeDefns = typeDefns) -> typeDefns |> List.iter visitTypeDefn
         | _ -> ()
