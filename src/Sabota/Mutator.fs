@@ -391,9 +391,9 @@ let private conditionalOperatorReplacement (batchFile: MutationBatchFile) (candi
             else qualifiedPrefix
         replacementPrefix + functionName
 
-let private optionExpressionReplacement (batchFile: MutationBatchFile) (candidate: MutationCandidate) (_: string) =
+let private completeExpressionReplacement (categoryName: string) (batchFile: MutationBatchFile) (candidate: MutationCandidate) (_: string) =
     if String.IsNullOrWhiteSpace candidate.Replacement then
-        invalidArg (nameof batchFile) $"Option mutation {candidate.Id} in '{batchFile.File}' has an empty replacement."
+        invalidArg (nameof batchFile) $"{categoryName} mutation {candidate.Id} in '{batchFile.File}' has an empty replacement."
 
     candidate.Replacement
 
@@ -405,8 +405,10 @@ let private instrumentNestedMutationFile (categoryName: string) (candidateReplac
             let instrumentationRange =
                 candidate.InstrumentationRange
                 |> Option.defaultWith (fun () ->
-                    if getCategory candidate.Kind = Option then candidate.Range
-                    else invalidArg (nameof batchFile) $"{categoryName} mutation {candidate.Id} in '{batchFile.File}' has no expression instrumentation range.")
+                    match getCategory candidate.Kind with
+                    | Option
+                    | ReturnListValue -> candidate.Range
+                    | _ -> invalidArg (nameof batchFile) $"{categoryName} mutation {candidate.Id} in '{batchFile.File}' has no expression instrumentation range.")
             let startOffset = sourceOffset batchFile.Source instrumentationRange.StartLine instrumentationRange.StartColumn
             let endOffset = sourceOffset batchFile.Source instrumentationRange.EndLine instrumentationRange.EndColumn
 
@@ -699,7 +701,9 @@ let instrumentMutationFile (batchFile: MutationBatchFile) : string =
     | _ :: _ when batchFile.Candidates |> List.forall (fun indexed -> getCategory indexed.Candidate.Kind = Conditional) ->
         instrumentNestedMutationFile "Conditional" conditionalOperatorReplacement batchFile
     | _ :: _ when batchFile.Candidates |> List.forall (fun indexed -> getCategory indexed.Candidate.Kind = Option) ->
-        instrumentNestedMutationFile "Option" optionExpressionReplacement batchFile
+        instrumentNestedMutationFile "Option" (completeExpressionReplacement "Option") batchFile
+    | _ :: _ when batchFile.Candidates |> List.forall (fun indexed -> getCategory indexed.Candidate.Kind = ReturnListValue) ->
+        instrumentNestedMutationFile "ReturnListValue" (completeExpressionReplacement "ReturnListValue") batchFile
     | _ -> instrumentMutationFileWithoutArithmetic batchFile
 
 /// Summarize candidates discovered from the retained per-file source data.

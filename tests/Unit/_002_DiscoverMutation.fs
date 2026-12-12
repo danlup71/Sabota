@@ -699,6 +699,44 @@ let ``43. discover ListReturnValueToEmpty in nested expression`` () =
     // Assert
     |> TestApp.Assert_MutationKind_Contains BuiltInMutation.ReturnListValueToEmpty
 
+[<Fact>]
+let ``ReturnListValue candidates retain complete list expressions including nested comprehensions`` () =
+    let source =
+        "let items = [1; 2; 3]\n"
+        + "let nested items = [ for item in [ for nestedItem in items do yield nestedItem ] do yield item ]"
+    let candidates =
+        source
+        |> TestApp.parseSource
+        |> findMutationCandidates [ MutationCategory.ReturnListValue ] testFile
+
+    Assert.Equal(3, candidates.Length)
+
+    let expressions = candidates |> List.map (fun candidate -> sourceSlice source candidate.Range)
+    Assert.Equal("[1; 2; 3]", List.head expressions)
+    Assert.All(candidates, fun candidate -> Assert.Equal(BuiltIn BuiltInMutation.ReturnListValueToEmpty, candidate.Kind))
+
+    let outerExpression = expressions[1]
+    let innerExpression = expressions[2]
+    Assert.StartsWith("[", outerExpression.Trim())
+    Assert.EndsWith("]", outerExpression.Trim())
+    Assert.Contains(innerExpression, outerExpression)
+    Assert.StartsWith("[", innerExpression.Trim())
+    Assert.EndsWith("]", innerExpression.Trim())
+
+[<Fact>]
+let ``ReturnListValue discovery does not treat an indexed access as a list value`` () =
+    let source =
+        "let returnCollection = [\"first\"; \"second\"]\n"
+        + "let part = returnCollection[0]\n"
+        + "let passed = id [\"argument\"]"
+    let candidates =
+        source
+        |> TestApp.parseSource
+        |> findMutationCandidates [ MutationCategory.ReturnListValue ] testFile
+
+    let expressions = candidates |> List.map (fun candidate -> sourceSlice source candidate.Range)
+    Assert.Equal<string list>([ "[\"first\"; \"second\"]"; "[\"argument\"]" ], expressions)
+
 // --- Edge cases ---
 
 [<Fact>]

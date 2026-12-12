@@ -846,6 +846,7 @@ let ``27. categories build in isolated batches and select their own runtime indi
         "let conjunction left right = left && right"
         "let disjunction left right = left || right"
         "let nestedOption value = Some (Some value)"
+        "let returnValues value = [value]"
     ])
 
     let testProjectDefinition =
@@ -904,6 +905,9 @@ let ``27. categories build in isolated batches and select their own runtime indi
         ""
         "[<Fact>]"
         "let ``nested option preserves its payload`` () = Assert.Equal(Some (Some 1), Product.nestedOption 1)"
+        ""
+        "[<Fact>]"
+        "let ``list return preserves its values`` () = Assert.Equal<int list>([1], Product.returnValues 1)"
         ""
         "[<Fact>]"
         "let ``greater comparison distinguishes direction`` () = Assert.True(Product.greater 2 1)"
@@ -1114,6 +1118,38 @@ let ``27. categories build in isolated batches and select their own runtime indi
             System.Text.RegularExpressions.Regex.Matches(optionOutput.ToString(), "Building instrumented test project:").Count
         Assert.Equal(1, optionBuildCount)
 
+        let returnListWorkspace =
+            match createWorkspace { config with Categories = [ MutationCategory.ReturnListValue ] } with
+            | Result.Ok workspace -> workspace
+            | Result.Error error -> failwith $"Could not prepare the ReturnListValue workspace: {error}"
+
+        let returnListOutput = new StringWriter()
+        let returnListResult =
+            try
+                Console.SetOut(returnListOutput)
+                runMutationAnalysis returnListWorkspace
+            finally
+                Console.SetOut(originalOutput)
+
+        match returnListResult with
+        | Result.Error error -> Assert.Fail($"ReturnListValue mutation analysis failed: {error}")
+        | Result.Ok runResult ->
+            let mutation = Assert.Single(runResult.runResult)
+            Assert.Equal(Killed, mutation.Outcome.Status)
+            Assert.Equal(BuiltIn BuiltInMutation.ReturnListValueToEmpty, mutation.MutationType)
+            Assert.Equal(1, mutation.MutationId)
+            Assert.Equal(14, mutation.Range.StartLine)
+            Assert.Equal("[...]", mutation.Original)
+            Assert.Equal("[]", mutation.Mutated)
+            Assert.Contains("let returnValues value = [value]", mutation.PreviewOriginal)
+            Assert.Contains("<span class=\"mutation-highlight\">[]</span>", mutation.PreviewMutated)
+            Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewOriginal)
+            Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewMutated)
+
+        let returnListBuildCount =
+            System.Text.RegularExpressions.Regex.Matches(returnListOutput.ToString(), "Building instrumented test project:").Count
+        Assert.Equal(1, returnListBuildCount)
+
         let invalidProductProject =
             productProject.Replace(
                 "</Project>",
@@ -1121,7 +1157,7 @@ let ``27. categories build in isolated batches and select their own runtime indi
         File.WriteAllText(projectFile, invalidProductProject)
 
         let failingWorkspace =
-            match createWorkspace config with
+            match createWorkspace { config with Categories = [ MutationCategory.ReturnListValue ] } with
             | Result.Ok workspace -> workspace
             | Result.Error error -> failwith $"Could not prepare the failing test workspace: {error}"
 
@@ -1134,7 +1170,7 @@ let ``27. categories build in isolated batches and select their own runtime indi
                 Console.SetOut(originalOutput)
 
         match failureResult with
-        | Result.Error error -> Assert.Contains("Boolean", sprintf "%A" error)
+        | Result.Error error -> Assert.Contains("ReturnListValue", sprintf "%A" error)
         | Result.Ok _ -> Assert.Fail("Expected the invalid category build to fail.")
 
         Assert.DoesNotContain(" testing ", failureOutput.ToString())
@@ -1374,5 +1410,34 @@ let ``35. nested Option selectors change only their selected Some construction``
         Assert.Equal("Some (Some 1),1", runFSharpScriptWithMutationIndex scriptPath (Some "999"))
         Assert.Equal("None,0", runFSharpScriptWithMutationIndex scriptPath (Some(string outerCandidate.RuntimeIndex)))
         Assert.Equal("Some None,0", runFSharpScriptWithMutationIndex scriptPath (Some(string innerCandidate.RuntimeIndex)))
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``36. nested ReturnListValue selectors change only their selected list expression`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let scriptPath = Path.Combine(baseDir, "ReturnListValueSelectors.fsx")
+    let source =
+        "let mutable evaluations = 0\n"
+        + "let values = seq { evaluations <- evaluations + 1; yield 1; yield 2 }\n"
+        + "let nested values = [ for _ in seq { yield 0 } do yield [ for item in values do yield item ] ]\n"
+        + "printfn \"%A,%d\" (nested values) evaluations\n"
+
+    try
+        let batchFile = createMutationBatchFile scriptPath source [ MutationCategory.ReturnListValue ]
+        Assert.Equal(2, batchFile.Candidates.Length)
+
+        let indexedCandidates =
+            batchFile.Candidates
+            |> List.sortBy (fun indexed -> indexed.Candidate.Range.EndColumn - indexed.Candidate.Range.StartColumn)
+        let innerCandidate = List.head indexedCandidates
+        let outerCandidate = List.last indexedCandidates
+        let instrumented = instrumentMutationFile batchFile
+        File.WriteAllText(scriptPath, instrumented)
+
+        Assert.Equal("[[1; 2]],1", runFSharpScriptWithMutationIndex scriptPath None)
+        Assert.Equal("[[1; 2]],1", runFSharpScriptWithMutationIndex scriptPath (Some "999"))
+        Assert.Equal("[],0", runFSharpScriptWithMutationIndex scriptPath (Some(string outerCandidate.RuntimeIndex)))
+        Assert.Equal("[[]],0", runFSharpScriptWithMutationIndex scriptPath (Some(string innerCandidate.RuntimeIndex)))
     finally
         TestApp.CleanSimulatedEnvironment baseDir

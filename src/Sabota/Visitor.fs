@@ -624,6 +624,12 @@ and private analyzeExpressionWithInstrumentationRange (context: CandidateDiscove
     discoverCandidates context moduleScope instrumentationRange expr
     match expr with
     | SynExpr.App(funcExpr = funcExpr; argExpr = argExpr) ->
+        let isIndexedListAccess =
+            match argExpr with
+            | SynExpr.ArrayOrListComputed(isArray = false; range = argumentRange) ->
+                funcExpr.Range.EndLine = argumentRange.StartLine
+                && funcExpr.Range.EndColumn = argumentRange.StartColumn
+            | _ -> false
         let operatorInstrumentationRange =
             match instrumentationRange with
             | Some range -> Some range
@@ -636,7 +642,13 @@ and private analyzeExpressionWithInstrumentationRange (context: CandidateDiscove
                     | None -> tryGetConditionalRange expr
 
         analyzeExpressionWithInstrumentationRange context moduleScope operatorInstrumentationRange funcExpr
-        analyzeExpression context moduleScope argExpr
+        if isIndexedListAccess then
+            analyzeIndexedArgument context moduleScope argExpr
+        else
+            analyzeExpression context moduleScope argExpr
+    | SynExpr.DotIndexedGet(objectExpr = objectExpr; indexArgs = indexArgs) ->
+        analyzeExpression context moduleScope objectExpr
+        analyzeIndexedArgument context moduleScope indexArgs
     | SynExpr.Paren(expr = innerExpr)
     | SynExpr.Typed(expr = innerExpr)
     | SynExpr.DebugPoint(innerExpr = innerExpr) when Option.isSome instrumentationRange ->
@@ -650,6 +662,11 @@ and private analyzeExpressionWithInstrumentationRange (context: CandidateDiscove
         analyzeExpression context moduleScope e
         clauses |> List.iter (visitMatchClause context moduleScope)
     | _ -> children expr |> List.iter (analyzeExpression context moduleScope)
+
+and private analyzeIndexedArgument (context: CandidateDiscoveryContext) (moduleScope: string list) (expr: SynExpr) =
+    match expr with
+    | SynExpr.ArrayOrListComputed(expr = innerExpr) -> analyzeExpression context moduleScope innerExpr
+    | _ -> analyzeExpression context moduleScope expr
 
 and private visitMatchClause (context: CandidateDiscoveryContext) (moduleScope: string list) (SynMatchClause(pat = pattern; whenExpr = whenOpt; resultExpr = e)) =
     visitPattern context moduleScope pattern
