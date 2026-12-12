@@ -368,6 +368,62 @@ let runBuildWithTimeout (timeoutSeconds: int) (startInfo: ProcessStartInfo) : Te
     runProcessWithTimeout timeoutSeconds startInfo
     |> classifyBuildProcessOutcome
 
+let runProcessWithMutationIndex (timeoutSeconds: int) (runtimeIndex: int) (startInfo: ProcessStartInfo) : ProcessExecutionOutcome =
+    if runtimeIndex <= 0 then
+        invalidArg (nameof runtimeIndex) "Mutation runtime index must be a positive number"
+
+    startInfo.Environment["SABOTA_MUTATION"] <- string runtimeIndex
+    runProcessWithTimeout timeoutSeconds startInfo
+
+/// Build the fully instrumented test project once before running candidate tests.
+let buildMutationBatch (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (collector: TimingCollector) : Result<unit, TestRunnerOutcome> =
+    if not (File.Exists filePath) then
+        invalidArg (nameof filePath) $"File not found: {filePath}"
+
+    printfn $"Building instrumented test project: {filePath} {timestamp ()}"
+    let startInfo = ProcessStartInfo()
+    startInfo.FileName <- "dotnet"
+    startInfo.Arguments <- $"build \"{filePath}\" --no-restore"
+    startInfo.WorkingDirectory <- workingDirectory
+
+    let buildSw = Stopwatch.StartNew()
+    let processOutcome = runProcessWithTimeout timeoutSeconds startInfo
+    buildSw.Stop()
+    record collector "build" buildSw.Elapsed
+
+    match processOutcome with
+    | ProcessExited(0, _, _) ->
+        printColor ConsoleColor.DarkGreen $"  -> Instrumented build succeeded {timestamp ()}"
+        Result.Ok ()
+    | ProcessTimedOut ->
+        printColor ConsoleColor.Yellow $"  -> Instrumented build timed out {timestamp ()}"
+        Result.Error BuildTimedOut
+    | ProcessExited(_, output, error) ->
+        printColor ConsoleColor.Red $"  -> Instrumented build failed {timestamp ()}"
+        if not (String.IsNullOrWhiteSpace output) then printfn "%s" output
+        if not (String.IsNullOrWhiteSpace error) then printfn "%s" error
+        Result.Error BuildFailed
+
+/// Run one selected candidate against the already-built instrumented project.
+let testMutationWithoutBuild (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (runtimeIndex: int) (collector: TimingCollector) : TestRunnerOutcome =
+    if not (File.Exists filePath) then
+        invalidArg (nameof filePath) $"File not found: {filePath}"
+
+    let startInfo = ProcessStartInfo()
+    startInfo.FileName <- "dotnet"
+    startInfo.Arguments <- $"test \"{filePath}\" --no-build --no-restore"
+    startInfo.WorkingDirectory <- workingDirectory
+
+    let testSw = Stopwatch.StartNew()
+    let processOutcome = runProcessWithMutationIndex timeoutSeconds runtimeIndex startInfo
+    testSw.Stop()
+    record collector "test" testSw.Elapsed
+
+    match processOutcome with
+    | ProcessTimedOut -> TestsTimedOut
+    | ProcessExited(0, _, _) -> TestsPassed
+    | ProcessExited _ -> TestsFailed
+
 /// Build the test project only once after copying the working tree.
 /// This allows using --no-restore during mutation iterations for better performance
 let build (filePath: string) : unit =

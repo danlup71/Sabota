@@ -1,10 +1,14 @@
 module Tests._003_IndependentMutation
 
+open System
 open System.IO
+open FSharp.Compiler.CodeAnalysis
+open FSharp.Compiler.Text
 open Sabota.MutationTypes
 open Sabota.Workspace
 open Xunit
 open Sabota.MutationCandidates
+open Sabota.Mutator
 open Sabota.MuationDefinitions
 open Sabota.Visitor
 open Sabota.Files
@@ -494,5 +498,114 @@ let ``20. when ReturnListValueToEmpty mutation is applied on multiline source, l
             applyMutation enriched
             filePath |> TestApp.Assert_FileContent_NotContains "returnCollectio[]" |> ignore
             File.WriteAllText(filePath, source)
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+let private createBooleanCandidate (file: string) (source: string) (id: int) (mutation: BuiltInMutation) (original: string) (replacement: string) : MutationCandidate =
+    let startOffset = source.IndexOf(original, StringComparison.Ordinal)
+    if startOffset < 0 then
+        invalidArg (nameof source) $"Could not find '{original}' in the source."
+
+    let prefix = source.Substring(0, startOffset)
+    let startLine = prefix |> Seq.filter ((=) '\n') |> Seq.length |> (+) 1
+    let startColumn = startOffset - prefix.LastIndexOf('\n') - 1
+    let range = Range.mkRange file (Position.mkPos startLine startColumn) (Position.mkPos startLine (startColumn + original.Length))
+
+    { Id = id
+      Kind = BuiltIn mutation
+      File = file
+      Range = range
+      Original = original
+      Replacement = replacement
+      SurvivorInterpretation = "The tests did not detect the boolean mutation." }
+
+[<Fact>]
+let ``21. when candidates span files, runtime selectors are unique and reports keep original metadata`` () =
+    // Arrange
+    let firstFile = "first.fs"
+    let firstSource = "let first = true\nlet second = false"
+    let firstCandidates =
+        [ createBooleanCandidate firstFile firstSource 1 BuiltInMutation.TrueToFalse "true" "false"
+          createBooleanCandidate firstFile firstSource 2 BuiltInMutation.FalseToTrue "false" "true" ]
+    let secondFile = "second.fs"
+    let secondSource = "let third = true"
+    let secondCandidate = createBooleanCandidate secondFile secondSource 1 BuiltInMutation.TrueToFalse "true" "false"
+    let discoveries: MutationFileDiscovery list =
+        [ { File = firstFile; Source = firstSource; Candidates = firstCandidates }
+          { File = secondFile; Source = secondSource; Candidates = [ secondCandidate ] } ]
+
+    // Act
+    let batchFiles = assignRuntimeIndices discoveries
+    let instrumentedFirst = instrumentMutationFile batchFiles[0]
+    let instrumentedSecond = instrumentMutationFile batchFiles[1]
+
+    // Assert
+    let runtimeIndices = batchFiles |> List.collect _.Candidates |> List.map _.RuntimeIndex
+    Assert.Equal<int list>([ 1; 2; 3 ], runtimeIndices)
+    Assert.Contains("GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"1\" then false else true", instrumentedFirst)
+    Assert.Contains("GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"2\" then true else false", instrumentedFirst)
+    Assert.Contains("GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"3\" then false else true", instrumentedSecond)
+
+    let originalCandidate = batchFiles[0].Candidates[0].Candidate
+    let result =
+        createMutationResult originalCandidate firstSource
+            { Status = MutationStatus.Survived
+              Interpretation = originalCandidate.SurvivorInterpretation }
+    Assert.Equal(originalCandidate.Id, result.MutationId)
+    Assert.Equal(originalCandidate.Original, result.Original)
+    Assert.Equal(originalCandidate.Replacement, result.Mutated)
+    Assert.Contains("let first = true", result.PreviewOriginal)
+
+[<Fact>]
+let ``22. when candidate source ranges overlap, runtime instrumentation fails clearly`` () =
+    // Arrange
+    let file = "overlap.fs"
+    let source = "let flag = true"
+    let first = createBooleanCandidate file source 1 BuiltInMutation.TrueToFalse "true" "false"
+    let second = createBooleanCandidate file source 2 BuiltInMutation.FalseToTrue "true" "false"
+    let discoveries: MutationFileDiscovery list =
+        [ { File = file; Source = source; Candidates = [ first; second ] } ]
+    let batchFile =
+        assignRuntimeIndices discoveries
+        |> List.head
+
+    // Act
+    let error = Assert.Throws<ArgumentException>(fun () -> instrumentMutationFile batchFile |> ignore)
+
+    // Assert
+    Assert.Contains("overlap", error.Message)
+
+[<Fact>]
+let ``23. when Boolean candidates are discovered from source, their compiler ranges are instrumented`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let file = Path.Combine(baseDir, Stub.TestFsName)
+    let source = "module TestModule\r\nlet first = true\r\nlet second = false"
+    File.WriteAllText(file, source)
+
+    try
+        let candidates =
+            TestApp.parseSource source
+            |> findMutationCandidates file
+            |> List.filter (fun candidate ->
+                candidate.Kind = BuiltIn BuiltInMutation.TrueToFalse
+                || candidate.Kind = BuiltIn BuiltInMutation.FalseToTrue)
+            |> List.map (enrich Map.empty)
+        let batchFile =
+            assignRuntimeIndices [ { File = file; Source = source; Candidates = candidates } ]
+            |> List.head
+
+        // Act
+        let instrumented = instrumentMutationFile batchFile
+
+        // Assert
+        Assert.Contains("then false else true", instrumented)
+        Assert.Contains("then true else false", instrumented)
+
+        let parsingOptions = { FSharpParsingOptions.Default with SourceFiles = [| file |] }
+        let parseResult =
+            FSharpChecker.Create().ParseFile(file, SourceText.ofString instrumented, parsingOptions)
+            |> Async.RunSynchronously
+        Assert.Empty(parseResult.Diagnostics)
     finally
         TestApp.CleanSimulatedEnvironment baseDir

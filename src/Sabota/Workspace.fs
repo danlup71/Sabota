@@ -216,7 +216,7 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
 
     // Time file discovery
     let discoverSw = Stopwatch.StartNew()
-    let files = discoverFiles workspace.Target
+    let files = discoverFiles workspace.Target |> List.sort
     stopAndRecord collector "file discovery" discoverSw |> ignore
     let allowedBuiltInCategories = workspace.Config.Categories
     let allowedCustomMutations = workspace.Config.CustomMutations
@@ -224,9 +224,11 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
     let unionCaseFiles = List.append files solutionSourceFiles |> List.distinct
     let discoveredUnionCases = discoverUnionCases unionCaseFiles
 
-    // Pre-scan: discover all mutations before processing
+    // Discover candidates once and retain their original source for instrumentation and reporting.
     let mutationScanSw = Stopwatch.StartNew()
-    let summary = discoverAllMutationsWithUnionCases allowedCustomMutations discoveredUnionCases files allowedBuiltInCategories
+    let discoveries = discoverMutationFilesWithUnionCases allowedCustomMutations discoveredUnionCases files allowedBuiltInCategories
+    let summary = summarizeMutationFiles files discoveries
+    let batchFiles = assignRuntimeIndices discoveries
     stopAndRecord collector "mutation discovery" mutationScanSw |> ignore
 
     printColor ConsoleColor.Gray "**************************************************"
@@ -236,9 +238,6 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
         printColor ConsoleColor.Gray $"    {string c.Category,-20} {c.Count}"
     )
     printColor ConsoleColor.Gray "**************************************************"
-
-    // HARDCODED: set to true to enable split build/test timing
-    let splitMode = true
 
     // Progress tracking across all mutations
     let mutable testsCompleted = 0
@@ -285,18 +284,47 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
         Console.ResetColor()
         printfn $" | Last: {formatTime lastSeconds} | Avg: {formatTime avgSeconds} | ETA: {formatTime etaSeconds}"
 
-    let result =
-        files
-        |> List.collect (fun file ->
-            processFile file workspace.Folder workspace.TestProject allowedBuiltInCategories allowedCustomMutations discoveredUnionCases
-                      workspace.SolutionDir workspace.Config.TimeoutSeconds collector splitMode
-                     workspace.TestProjectArtifactsCache workspace.SolutionArtifactsCache
-                     printProgressPrefix printProgressSuffix
-        )
+    // Write every guarded candidate into the copied solution before compiling it.
+    let instrumentSw = Stopwatch.StartNew()
+    let workSolutionDir = Path.Combine(workspace.Folder, Path.GetFileName workspace.SolutionDir)
+    batchFiles
+    |> List.iter (fun batchFile ->
+        if not (List.isEmpty batchFile.Candidates) then
+            let workFile = mapFileToWorkFolder batchFile.File workspace.SolutionDir workSolutionDir
+            let workFileDirectory = Path.GetDirectoryName workFile
+            if not (String.IsNullOrEmpty workFileDirectory) then
+                Directory.CreateDirectory(workFileDirectory) |> ignore
+            File.WriteAllText(workFile, instrumentMutationFile batchFile)
+    )
+    stopAndRecord collector "instrument mutation batch" instrumentSw |> ignore
 
-    // Progress callback types:
-    // printProgressPrefix signature: int * string -> unit
-    // printProgressSuffix signature: TestRunnerOutcome * Stopwatch -> unit
+    let mutationResults =
+        if summary.TotalMutations = 0 then
+            Result.Ok []
+        else
+            match buildMutationBatch workspace.TestProject workspace.Folder workspace.Config.TimeoutSeconds collector with
+            | Result.Error buildOutcome ->
+                Result.Error (GenericError $"Instrumented mutation batch build failed ({buildOutcome}); no candidate tests were run.")
+            | Result.Ok () ->
+                let results =
+                    batchFiles
+                    |> List.collect (fun batchFile ->
+                        batchFile.Candidates
+                        |> List.map (fun indexedCandidate ->
+                            let candidate = indexedCandidate.Candidate
+                            printProgressPrefix (candidate.Range.StartLine, string candidate.Kind)
+
+                            let testSw = Stopwatch.StartNew()
+                            let testOutcome =
+                                testMutationWithoutBuild workspace.TestProject workspace.Folder workspace.Config.TimeoutSeconds indexedCandidate.RuntimeIndex collector
+                            testSw.Stop()
+
+                            printProgressSuffix (testOutcome, testSw)
+                            let outcome = mutationOutcomeFromTestRunnerOutcome candidate.SurvivorInterpretation testOutcome
+                            createMutationResult candidate batchFile.Source outcome
+                        ))
+
+                Result.Ok results
 
     let executionTime = stopAndRecord collector "overall" overallSw
 
@@ -305,8 +333,8 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
     // Print timing summary to console
     printSummary collector executionTime
 
-    Result.Ok {
-        runResult = result
-        executionTime = executionTime
-    }
+    mutationResults
+    |> Result.map (fun results ->
+        { runResult = results
+          executionTime = executionTime })
     

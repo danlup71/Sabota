@@ -11,6 +11,20 @@ open Sabota.MutationTypes
 open Sabota.Performance
 open Sabota.Visitor
 
+type MutationFileDiscovery =
+    { File: string
+      Source: string
+      Candidates: MutationCandidate list }
+
+type IndexedMutationCandidate =
+    { RuntimeIndex: int
+      Candidate: MutationCandidate }
+
+type MutationBatchFile =
+    { File: string
+      Source: string
+      Candidates: IndexedMutationCandidate list }
+
 
 /// Generate a link to the file at the given line number
 let generateLink (file: string) (range: FSharp.Compiler.Text.Range) : string =
@@ -214,8 +228,8 @@ let mutationOutcomeFromTestRunnerOutcome (survivorInterpretation: string) (testO
             Interpretation = "Build execution timed out."
         }
     
-/// Parse a single file and return all mutation candidates enriched with definitions.
-let discoverMutationsForFileWithUnionCases (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (file : string) (allowedBuiltInCategories : MutationCategory list) : MutationCandidate list =
+/// Parse a single file and retain its original source with the enriched candidates.
+let discoverMutationFileWithUnionCases (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (file : string) (allowedBuiltInCategories: MutationCategory list) : MutationFileDiscovery =
     let source = File.ReadAllText(file)
 
     let parsingOptions =
@@ -231,28 +245,135 @@ let discoverMutationsForFileWithUnionCases (allowedCustomMutations: Map<string, 
             parsingOptions)
         |> Async.RunSynchronously
 
-    findMutationCandidatesWithSource discoveredUnionCases allowedCustomMutations allowedBuiltInCategories file source parseResult.ParseTree
-    |> List.map (enrich allowedCustomMutations)
+    let candidates =
+        findMutationCandidatesWithSource discoveredUnionCases allowedCustomMutations allowedBuiltInCategories file source parseResult.ParseTree
+        |> List.map (enrich allowedCustomMutations)
+
+    { File = file
+      Source = source
+      Candidates = candidates }
+
+/// Parse a single file and return all mutation candidates enriched with definitions.
+let discoverMutationsForFileWithUnionCases (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (file : string) (allowedBuiltInCategories: MutationCategory list) : MutationCandidate list =
+    (discoverMutationFileWithUnionCases allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories).Candidates
 
 let discoverMutationsForFile (allowedCustomMutations: Map<string, MutationDefinition>) (file : string) (allowedBuiltInCategories : MutationCategory list) : MutationCandidate list =
     let discoveredUnionCases = UnionDiscovery.discoverUnionCases [ file ]
     discoverMutationsForFileWithUnionCases allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories
 
-/// Scan all target files and return a summary of discovered mutations per file.
-let discoverAllMutationsWithUnionCases (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (files : string list) (allowedBuiltInCategories : MutationCategory list) : MutationDiscoverySummary =
-    let fileSummaries, allCandidates =
-        files
-        |> List.map (fun file ->
-            let candidates = discoverMutationsForFileWithUnionCases allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories
-            { File = file; MutationCount = List.length candidates }, candidates
-        )
-        |> List.unzip
+/// Discover candidates from all target files while retaining source for later reporting.
+let discoverMutationFilesWithUnionCases (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (files: string list) (allowedBuiltInCategories: MutationCategory list) : MutationFileDiscovery list =
+    files
+    |> List.map (fun file ->
+        discoverMutationFileWithUnionCases allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories)
 
-    let totalMutations = fileSummaries |> List.sumBy (fun s -> s.MutationCount)
+/// Assign one-based runtime indices in file discovery order and candidate source order.
+let assignRuntimeIndices (discoveries: MutationFileDiscovery list) : MutationBatchFile list =
+    let mutable nextRuntimeIndex = 1
 
-    let allCandidatesList = List.concat allCandidates
+    discoveries
+    |> List.map (fun discovery ->
+        let candidates =
+            discovery.Candidates
+            |> List.map (fun candidate ->
+                let indexedCandidate =
+                    { RuntimeIndex = nextRuntimeIndex
+                      Candidate = candidate }
+                nextRuntimeIndex <- nextRuntimeIndex + 1
+                indexedCandidate)
+
+        { File = discovery.File
+          Source = discovery.Source
+          Candidates = candidates })
+
+let private sourceOffset (source: string) (line: int) (column: int) : int =
+    let lines = source.Split('\n')
+    if line < 1 || line > lines.Length then
+        invalidArg (nameof line) $"Mutation range line {line} is outside the source file."
+
+    let lineIndex = line - 1
+    let lineText = lines[lineIndex]
+    let contentLength = if lineText.EndsWith('\r') then lineText.Length - 1 else lineText.Length
+    if column < 0 || column > contentLength then
+        invalidArg (nameof column) $"Mutation range column {column} is outside source line {line}."
+
+    let precedingLineLength =
+        lines
+        |> Array.take lineIndex
+        |> Array.sumBy (fun text -> text.Length + 1)
+
+    precedingLineLength + column
+
+type private MutationSourceEdit =
+    { StartOffset: int
+      EndOffset: int
+      CandidateId: int
+      ReplacementText: string }
+
+/// Wrap every candidate expression in a runtime selector without changing its report metadata.
+let instrumentMutationFile (batchFile: MutationBatchFile) : string =
+    let edits =
+        batchFile.Candidates
+        |> List.map (fun indexedCandidate ->
+            let candidate = indexedCandidate.Candidate
+            let range = candidate.Range
+            let startOffset = sourceOffset batchFile.Source range.StartLine range.StartColumn
+            let endOffset = sourceOffset batchFile.Source range.EndLine range.EndColumn
+
+            if endOffset <= startOffset then
+                invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' has an empty or reversed source range."
+
+            let originalRange = batchFile.Source.Substring(startOffset, endOffset - startOffset)
+            let originalExpression = originalRange.Trim()
+            if String.IsNullOrWhiteSpace originalExpression then
+                invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' does not select a source expression."
+            if String.IsNullOrWhiteSpace candidate.Replacement then
+                invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' has an empty replacement."
+
+            let leadingWhitespaceLength = originalRange.Length - originalRange.TrimStart().Length
+            let trailingWhitespaceLength = originalRange.Length - originalRange.TrimEnd().Length
+            let leadingWhitespace = originalRange.Substring(0, leadingWhitespaceLength)
+            let trailingWhitespace =
+                if trailingWhitespaceLength = 0 then ""
+                else originalRange.Substring(originalRange.Length - trailingWhitespaceLength)
+
+            let selector = string indexedCandidate.RuntimeIndex
+            let guardedExpression =
+                $"(if System.Environment.GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"{selector}\" then {candidate.Replacement} else {originalExpression})"
+
+            { StartOffset = startOffset
+              EndOffset = endOffset
+              CandidateId = candidate.Id
+              ReplacementText = leadingWhitespace + guardedExpression + trailingWhitespace })
+        |> List.sortBy (fun edit -> edit.StartOffset)
+
+    let overlappingEdits =
+        edits
+        |> List.pairwise
+        |> List.tryFind (fun (first, second) -> first.EndOffset > second.StartOffset)
+
+    match overlappingEdits with
+    | Some (first, second) ->
+        invalidArg (nameof batchFile) $"Mutation ranges {first.CandidateId} and {second.CandidateId} overlap in '{batchFile.File}'; runtime instrumentation cannot combine them."
+    | None ->
+        edits
+        |> List.sortByDescending (fun edit -> edit.StartOffset)
+        |> List.fold (fun source edit ->
+            source.Substring(0, edit.StartOffset)
+            + edit.ReplacementText
+            + source.Substring(edit.EndOffset)) batchFile.Source
+
+/// Summarize candidates discovered from the retained per-file source data.
+let summarizeMutationFiles (files: string list) (discoveries: MutationFileDiscovery list) : MutationDiscoverySummary =
+    let fileSummaries =
+        discoveries
+        |> List.map (fun discovery ->
+            { File = discovery.File
+              MutationCount = List.length discovery.Candidates })
+
+    let allCandidates = discoveries |> List.collect _.Candidates
     let categories =
-        allCandidatesList
+        allCandidates
         |> List.map (fun c -> getCategory c.Kind)
         |> List.countBy id
         |> List.map (fun (cat, count) -> { Category = cat; Count = count })
@@ -260,10 +381,15 @@ let discoverAllMutationsWithUnionCases (allowedCustomMutations: Map<string, Muta
 
     {
         TotalFiles = List.length files
-        TotalMutations = totalMutations
+        TotalMutations = List.length allCandidates
         Files = fileSummaries
         Categories = categories
     }
+
+/// Scan all target files and return a summary of discovered mutations per file.
+let discoverAllMutationsWithUnionCases (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (files : string list) (allowedBuiltInCategories : MutationCategory list) : MutationDiscoverySummary =
+    discoverMutationFilesWithUnionCases allowedCustomMutations discoveredUnionCases files allowedBuiltInCategories
+    |> summarizeMutationFiles files
 
 let discoverAllMutations (allowedCustomMutations: Map<string, MutationDefinition>) (files : string list) (allowedBuiltInCategories : MutationCategory list) : MutationDiscoverySummary =
     let discoveredUnionCases = UnionDiscovery.discoverUnionCases files

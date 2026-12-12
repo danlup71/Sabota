@@ -8,16 +8,16 @@
         "Equality": false,
         "RelationalBoundary": false,
         "RelationalReversal": false,
-        "Boolean": false,
+        "Boolean": true,
         "Arithmetic": false,
         "Conditional": false,
-        "Option": true,
-        "ReturnListValue": true,
+        "Option": false,
+        "ReturnListValue": false,
         "ControlFlow": false
     },
     "customMutations": [
         {
-            "enabled": true,
+            "enabled": false,
 
             "original": "Yes",
             "replacement": "No",

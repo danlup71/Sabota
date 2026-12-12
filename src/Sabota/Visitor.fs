@@ -8,7 +8,7 @@ open Sabota.MutationTypes
 
 // TODO danlup after prototyping refactor out with a proper algorithm. On top of that is getting worst after unionDiscovery
 // for DU custom mutation support is missing the real AST checked-symbol filtering so at the end of this we need a proper refactor no question
-
+// 
 type private SourceRangeKey =
     { StartLine: int
       StartColumn: int
