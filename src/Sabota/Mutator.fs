@@ -228,6 +228,28 @@ let mutationOutcomeFromTestRunnerOutcome (survivorInterpretation: string) (testO
             Interpretation = "Build execution timed out."
         }
     
+let private typeCheckFile (checker: FSharpChecker) (file: string) (source: string) =
+    let scriptFile = Path.ChangeExtension(file, ".fsx")
+    let sourceText = FSharp.Compiler.Text.SourceText.ofString source
+
+    try
+        let projectOptions, _ =
+            checker.GetProjectOptionsFromScript(scriptFile, sourceText, assumeDotNetFramework = false)
+            |> Async.RunSynchronously
+
+        let _, checkAnswer =
+            checker.ParseAndCheckFileInProject(scriptFile, 0, sourceText, projectOptions)
+            |> Async.RunSynchronously
+
+        match checkAnswer with
+        | FSharpCheckFileAnswer.Succeeded checkResults -> Some checkResults
+        | FSharpCheckFileAnswer.Aborted ->
+            eprintfn "Unable to type-check %s; arithmetic mutation candidates are excluded." file
+            None
+    with error ->
+        eprintfn "Unable to type-check %s: %s; arithmetic mutation candidates are excluded." file error.Message
+        None
+
 /// Parse a single file and retain its original source with the enriched candidates.
 let discoverMutationFileWithUnionCases (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (file : string) (allowedBuiltInCategories: MutationCategory list) : MutationFileDiscovery =
     let source = File.ReadAllText(file)
@@ -245,8 +267,10 @@ let discoverMutationFileWithUnionCases (allowedCustomMutations: Map<string, Muta
             parsingOptions)
         |> Async.RunSynchronously
 
+    let checkResults = typeCheckFile checker file source
+
     let candidates =
-        findMutationCandidatesWithSource discoveredUnionCases allowedCustomMutations allowedBuiltInCategories file source parseResult.ParseTree
+        findMutationCandidatesWithSemanticCheck discoveredUnionCases allowedCustomMutations allowedBuiltInCategories file source parseResult.ParseTree checkResults
         |> List.map (enrich allowedCustomMutations)
 
     { File = file
@@ -316,8 +340,191 @@ type private LocatedMutationCandidate =
       StartOffset: int
       EndOffset: int }
 
+type private LocatedMutationGroup =
+    { StartOffset: int
+      EndOffset: int
+      Candidates: LocatedMutationCandidate list }
+
+let private arithmeticFunctionReplacement = function
+    | BuiltIn PlusToMinus -> "op_Subtraction"
+    | BuiltIn MinusToPlus -> "op_Addition"
+    | BuiltIn TimesToDivide -> "op_Division"
+    | BuiltIn DivideToTimes -> "op_Multiply"
+    | kind -> invalidArg (nameof kind) $"Mutation kind '{kind}' is not an Arithmetic operator mutation."
+
+let private instrumentArithmeticMutationFile (batchFile: MutationBatchFile) : string =
+    let locatedCandidates =
+        batchFile.Candidates
+        |> List.map (fun indexedCandidate ->
+            let candidate = indexedCandidate.Candidate
+            let instrumentationRange =
+                candidate.InstrumentationRange
+                |> Option.defaultWith (fun () ->
+                    invalidArg (nameof batchFile) $"Arithmetic mutation {candidate.Id} in '{batchFile.File}' has no expression instrumentation range.")
+            let startOffset = sourceOffset batchFile.Source instrumentationRange.StartLine instrumentationRange.StartColumn
+            let endOffset = sourceOffset batchFile.Source instrumentationRange.EndLine instrumentationRange.EndColumn
+
+            if endOffset <= startOffset then
+                invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' has an empty or reversed instrumentation range."
+
+            { IndexedCandidate = indexedCandidate
+              InstrumentationRange = instrumentationRange
+              StartOffset = startOffset
+              EndOffset = endOffset })
+
+    let groups =
+        locatedCandidates
+        |> List.map (fun located ->
+            { StartOffset = located.StartOffset
+              EndOffset = located.EndOffset
+              Candidates = [ located ] })
+        |> List.sortBy (fun group -> group.StartOffset, group.EndOffset)
+
+    let strictlyContains (container: LocatedMutationGroup) (contained: LocatedMutationGroup) =
+        container.StartOffset <= contained.StartOffset
+        && contained.EndOffset <= container.EndOffset
+        && (container.StartOffset < contained.StartOffset || contained.EndOffset < container.EndOffset)
+
+    let unsupportedOverlap =
+        groups
+        |> List.pairwise
+        |> List.tryFind (fun (first, second) ->
+            first.EndOffset > second.StartOffset
+            && not (strictlyContains first second || strictlyContains second first))
+
+    match unsupportedOverlap with
+    | Some (first, second) ->
+        let candidateId group = group.Candidates.Head.IndexedCandidate.Candidate.Id
+        invalidArg (nameof batchFile) $"Arithmetic mutation ranges {candidateId first} and {candidateId second} overlap without nesting in '{batchFile.File}'."
+    | None -> ()
+
+    let childGroups (parent: LocatedMutationGroup) =
+        let containedGroups = groups |> List.filter (strictlyContains parent)
+        containedGroups
+        |> List.filter (fun child ->
+            not (containedGroups |> List.exists (fun intermediate -> strictlyContains intermediate child)))
+
+    let applyEdits (source: string) (edits: MutationSourceEdit list) : string =
+        edits
+        |> List.sortByDescending (fun edit -> edit.StartOffset)
+        |> List.fold (fun (current: string) (edit: MutationSourceEdit) ->
+            current.Substring(0, edit.StartOffset)
+            + edit.ReplacementText
+            + current.Substring(edit.EndOffset)) source
+
+    let operatorReplacement (located: LocatedMutationCandidate) (originalOperator: string) =
+        let candidate = located.IndexedCandidate.Candidate
+        if originalOperator.Trim() = candidate.Original then
+            candidate.Replacement
+        else
+            let functionName = arithmeticFunctionReplacement candidate.Kind
+            let separator = originalOperator.LastIndexOf('.')
+            let qualifiedPrefix =
+                if separator < 0 then ""
+                else originalOperator.Substring(0, separator + 1)
+            let originalFunctionName = originalOperator.Substring(separator + 1)
+            if not (originalFunctionName.StartsWith("op_", StringComparison.Ordinal)) then
+                invalidArg (nameof batchFile) $"Arithmetic mutation {candidate.Id} in '{batchFile.File}' does not select an operator token or operator function."
+            let replacementPrefix =
+                if qualifiedPrefix = "LanguagePrimitives." then "Operators."
+                else qualifiedPrefix
+            replacementPrefix + functionName
+
+    let rec renderGroup (group: LocatedMutationGroup) : MutationSourceEdit =
+        let first = group.Candidates.Head
+        let originalSource = batchFile.Source.Substring(group.StartOffset, group.EndOffset - group.StartOffset)
+        let children =
+            childGroups group
+            |> List.map (fun child ->
+                { StartOffset = child.StartOffset - group.StartOffset
+                  EndOffset = child.EndOffset - group.StartOffset
+                  CandidateIds = child.Candidates |> List.map (fun located -> located.IndexedCandidate.Candidate.Id)
+                  ReplacementText = (renderGroup child).ReplacementText })
+
+        let originalExpression = applyEdits originalSource children |> fun expression -> expression.Trim()
+        if String.IsNullOrWhiteSpace originalExpression then
+            invalidArg (nameof batchFile) $"Arithmetic mutation {first.IndexedCandidate.Candidate.Id} in '{batchFile.File}' does not select a source expression."
+
+        let mutatedExpressions =
+            group.Candidates
+            |> List.map (fun located ->
+                let indexedCandidate = located.IndexedCandidate
+                let candidate = indexedCandidate.Candidate
+                let operatorStart = sourceOffset batchFile.Source candidate.Range.StartLine candidate.Range.StartColumn
+                let operatorEnd = sourceOffset batchFile.Source candidate.Range.EndLine candidate.Range.EndColumn
+                if operatorStart < group.StartOffset || operatorEnd > group.EndOffset || operatorEnd <= operatorStart then
+                    invalidArg (nameof batchFile) $"Arithmetic mutation {candidate.Id} in '{batchFile.File}' has an operator range outside its expression instrumentation range."
+
+                let originalOperator = batchFile.Source.Substring(operatorStart, operatorEnd - operatorStart)
+                let mutatedOperator = operatorReplacement located originalOperator
+                let operatorEdit =
+                    { StartOffset = operatorStart - group.StartOffset
+                      EndOffset = operatorEnd - group.StartOffset
+                      CandidateIds = [ candidate.Id ]
+                      ReplacementText = mutatedOperator }
+                let mutatedExpression = applyEdits originalSource (operatorEdit :: children) |> fun expression -> expression.Trim()
+                if String.IsNullOrWhiteSpace mutatedExpression then
+                    invalidArg (nameof batchFile) $"Arithmetic mutation {candidate.Id} in '{batchFile.File}' does not produce a source expression."
+                indexedCandidate.RuntimeIndex, mutatedExpression)
+
+        let leadingWhitespaceLength = originalSource.Length - originalSource.TrimStart().Length
+        let trailingWhitespaceLength = originalSource.Length - originalSource.TrimEnd().Length
+        let leadingWhitespace = originalSource.Substring(0, leadingWhitespaceLength)
+        let trailingWhitespace =
+            if trailingWhitespaceLength = 0 then ""
+            else originalSource.Substring(originalSource.Length - trailingWhitespaceLength)
+
+        let guardedExpression =
+            if originalExpression.Contains('\n') then
+                let newline = if batchFile.Source.Contains("\r\n", StringComparison.Ordinal) then "\r\n" else "\n"
+                let conditionalIndent = String(' ', first.InstrumentationRange.StartColumn + 1)
+                let branchIndent = String(' ', first.InstrumentationRange.StartColumn + 4)
+                let indentBranch (expression: string) =
+                    let lines = expression.Replace("\r\n", "\n").Split('\n')
+                    lines
+                    |> Array.mapi (fun index line ->
+                        let branchLine = if index = 0 then "(" + line else line
+                        let branchLine = if index = lines.Length - 1 then branchLine + ")" else branchLine
+                        branchIndent + branchLine)
+                    |> String.concat newline
+
+                let rec buildConditional = function
+                    | [] -> indentBranch originalExpression
+                    | (runtimeIndex, mutatedExpression) :: remaining ->
+                        let fallback =
+                            match remaining with
+                            | [] -> $"else{newline}{indentBranch originalExpression}"
+                            | _ -> "else " + buildConditional remaining
+                        $"if System.Environment.GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"{runtimeIndex}\" then{newline}{indentBranch mutatedExpression}{newline}{conditionalIndent}{fallback}"
+
+                "(" + buildConditional mutatedExpressions + ")"
+            else
+                let rec buildConditional = function
+                    | [] -> $"({originalExpression})"
+                    | (runtimeIndex, mutatedExpression) :: remaining ->
+                        $"if System.Environment.GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"{runtimeIndex}\" then ({mutatedExpression}) else {buildConditional remaining}"
+
+                "(" + buildConditional mutatedExpressions + ")"
+
+        { StartOffset = group.StartOffset
+          EndOffset = group.EndOffset
+          CandidateIds = group.Candidates |> List.map (fun located -> located.IndexedCandidate.Candidate.Id)
+          ReplacementText = leadingWhitespace + guardedExpression + trailingWhitespace }
+
+    let rootGroups =
+        groups
+        |> List.filter (fun group -> not (groups |> List.exists (fun possibleParent -> strictlyContains possibleParent group)))
+
+    rootGroups
+    |> List.map renderGroup
+    |> List.sortByDescending (fun edit -> edit.StartOffset)
+    |> List.fold (fun source edit ->
+        source.Substring(0, edit.StartOffset)
+        + edit.ReplacementText
+        + source.Substring(edit.EndOffset)) batchFile.Source
+
 /// Wrap every candidate expression in a runtime selector without changing its report metadata.
-let instrumentMutationFile (batchFile: MutationBatchFile) : string =
+let private instrumentMutationFileWithoutArithmetic (batchFile: MutationBatchFile) : string =
     let locatedCandidates =
         batchFile.Candidates
         |> List.map (fun indexedCandidate ->
@@ -452,6 +659,12 @@ let instrumentMutationFile (batchFile: MutationBatchFile) : string =
             + edit.ReplacementText
             + source.Substring(edit.EndOffset)) batchFile.Source
 
+let instrumentMutationFile (batchFile: MutationBatchFile) : string =
+    match batchFile.Candidates with
+    | _ :: _ when batchFile.Candidates |> List.forall (fun indexed -> getCategory indexed.Candidate.Kind = Arithmetic) ->
+        instrumentArithmeticMutationFile batchFile
+    | _ -> instrumentMutationFileWithoutArithmetic batchFile
+
 /// Summarize candidates discovered from the retained per-file source data.
 let summarizeMutationFiles (files: string list) (discoveries: MutationFileDiscovery list) : MutationDiscoverySummary =
     let fileSummaries =
@@ -517,10 +730,12 @@ let processFile (file : string) (workFolder : string) (workTestPrj : string) (al
         |> Async.RunSynchronously
     stopAndRecord collector "parse file" parseSw |> ignore
 
+    let checkResults = typeCheckFile checker file source
+
     // Time candidate discovery
     let candidatesSw = Stopwatch.StartNew()
     let candidates =
-        findMutationCandidatesWithSource discoveredUnionCases allowedCustomMutations allowedBuiltInCategories file source parseResult.ParseTree
+        findMutationCandidatesWithSemanticCheck discoveredUnionCases allowedCustomMutations allowedBuiltInCategories file source parseResult.ParseTree checkResults
         |> List.map (enrich allowedCustomMutations)
     stopAndRecord collector "find candidates" candidatesSw |> ignore
 

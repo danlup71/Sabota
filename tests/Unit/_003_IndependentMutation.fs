@@ -778,6 +778,7 @@ let ``27. categories build in isolated batches and select their own runtime indi
         "let greaterOrEqual left right = left >= right"
         "let less left right = left < right"
         "let lessOrEqual left right = left <= right"
+        "let calculate left middle right = left + middle * right"
     ])
 
     let testProjectDefinition =
@@ -824,6 +825,9 @@ let ``27. categories build in isolated batches and select their own runtime indi
         ""
         "[<Fact>]"
         "let ``less or equal includes equality`` () = Assert.True(Product.lessOrEqual 1 1)"
+        ""
+        "[<Fact>]"
+        "let ``arithmetic calculation preserves precedence`` () = Assert.Equal(14, Product.calculate 2 3 4)"
         ""
         "[<Fact>]"
         "let ``greater comparison distinguishes direction`` () = Assert.True(Product.greater 2 1)"
@@ -942,6 +946,36 @@ let ``27. categories build in isolated batches and select their own runtime indi
         let relationalReversalBuildCount =
             System.Text.RegularExpressions.Regex.Matches(relationalReversalOutput.ToString(), "Building instrumented test project:").Count
         Assert.Equal(1, relationalReversalBuildCount)
+
+        let arithmeticWorkspace =
+            match createWorkspace { config with Categories = [ MutationCategory.Arithmetic ] } with
+            | Result.Ok workspace -> workspace
+            | Result.Error error -> failwith $"Could not prepare the Arithmetic workspace: {error}"
+
+        let arithmeticOutput = new StringWriter()
+        let arithmeticResult =
+            try
+                Console.SetOut(arithmeticOutput)
+                runMutationAnalysis arithmeticWorkspace
+            finally
+                Console.SetOut(originalOutput)
+
+        match arithmeticResult with
+        | Result.Error error -> Assert.Fail($"Arithmetic mutation analysis failed: {error}")
+        | Result.Ok runResult ->
+            Assert.Equal(2, runResult.runResult.Length)
+            Assert.All(runResult.runResult, fun mutation -> Assert.Equal(Killed, mutation.Outcome.Status))
+
+            let originalAndReplacement =
+                runResult.runResult
+                |> List.map (fun mutation -> mutation.Original, mutation.Mutated)
+                |> Set.ofList
+
+            Assert.Equal<Set<string * string>>(set [ "+", "-"; "*", "/" ], originalAndReplacement)
+
+        let arithmeticBuildCount =
+            System.Text.RegularExpressions.Regex.Matches(arithmeticOutput.ToString(), "Building instrumented test project:").Count
+        Assert.Equal(1, arithmeticBuildCount)
 
         let invalidProductProject =
             productProject.Replace(
@@ -1070,3 +1104,82 @@ let ``29. RelationalReversal selectors choose one same-site alternative and pres
         Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewMutated)
     finally
         TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``30. nested Arithmetic selectors change only their selected operator`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let scriptPath = Path.Combine(baseDir, "ArithmeticSelectors.fsx")
+    let source =
+        "let calculate left middle right =\n"
+        + "    left + (\n"
+        + "        middle * right\n"
+        + "    )\n"
+        + "let subtract left right = left - right\n"
+        + "let divide left right = left / right\n"
+
+    try
+        let batchFile = createMutationBatchFile scriptPath source [ MutationCategory.Arithmetic ]
+        Assert.Equal(4, batchFile.Candidates.Length)
+
+        let instrumented = instrumentMutationFile batchFile
+        let script = instrumented + "\nprintfn \"%d,%d,%d\" (calculate 2 3 4) (subtract 2 1) (divide 8 2)\n"
+        File.WriteAllText(scriptPath, script)
+
+        let runtimeIndex line mutationKind =
+            batchFile.Candidates
+            |> List.find (fun indexed ->
+                indexed.Candidate.Kind = BuiltIn mutationKind
+                && indexed.Candidate.Range.StartLine = line)
+            |> fun indexed -> string indexed.RuntimeIndex
+
+        Assert.Equal("14,1,4", runFSharpScriptWithMutationIndex scriptPath None)
+        Assert.Equal("14,1,4", runFSharpScriptWithMutationIndex scriptPath (Some "999"))
+        Assert.Equal("-10,1,4", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex 2 BuiltInMutation.PlusToMinus)))
+        Assert.Equal("2,1,4", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex 3 BuiltInMutation.TimesToDivide)))
+        Assert.Equal("14,3,4", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex 5 BuiltInMutation.MinusToPlus)))
+        Assert.Equal("14,1,16", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex 6 BuiltInMutation.DivideToTimes)))
+
+        let originalCandidate =
+            batchFile.Candidates
+            |> List.find (fun indexed ->
+                indexed.Candidate.Kind = BuiltIn BuiltInMutation.PlusToMinus
+                && indexed.Candidate.Range.StartLine = 2)
+            |> _.Candidate
+        let result =
+            createMutationResult originalCandidate source
+                { Status = Killed
+                  Interpretation = originalCandidate.SurvivorInterpretation }
+
+        Assert.Equal("+", result.Original)
+        Assert.Equal("-", result.Mutated)
+        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewOriginal)
+        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewMutated)
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``31. crossing Arithmetic instrumentation spans fail clearly`` () =
+    let file = "crossing-arithmetic.fs"
+    let source = "let calculate x y z = x + y * z"
+    let candidates =
+        TestApp.parseSource source
+        |> findMutationCandidates file
+        |> List.map (enrich Map.empty)
+
+    let withInstrumentationRange (candidate: MutationCandidate) startColumn endColumn : MutationCandidate =
+        { candidate with
+            InstrumentationRange = Some(Range.mkRange file (Position.mkPos 1 startColumn) (Position.mkPos 1 endColumn)) }
+
+    let plusCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.PlusToMinus)
+    let timesCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.TimesToDivide)
+    let discoveries: MutationFileDiscovery list =
+        [ { File = file
+            Source = source
+            Candidates =
+                [ withInstrumentationRange plusCandidate 23 29
+                  withInstrumentationRange timesCandidate 27 31 ] } ]
+    let batchFile = assignRuntimeIndices discoveries |> List.head
+
+    let error = Assert.Throws<ArgumentException>(fun () -> instrumentMutationFile batchFile |> ignore)
+
+    Assert.Contains("overlap", error.Message)

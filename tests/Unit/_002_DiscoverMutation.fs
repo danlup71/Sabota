@@ -929,3 +929,37 @@ let ``56. RelationalReversal alternatives keep shared operator and comparison sp
             Assert.Contains("left", comparisonSource)
             Assert.Contains("right", comparisonSource)
         | None -> Assert.Fail($"Expected {kind} to retain its full comparison instrumentation span.")
+
+[<Fact>]
+let ``57. Arithmetic candidates keep operator and full expression spans including nested and qualified calls`` () =
+    let source =
+        "let nested left middle right = left + middle * right\n"
+        + "let qualified left right = LanguagePrimitives.op_Addition(left, right)\n"
+
+    let candidates =
+        source
+        |> TestApp.parseSource
+        |> findMutationCandidates [ MutationCategory.Arithmetic ] testFile
+
+    Assert.Equal(3, candidates.Length)
+
+    let plusCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.PlusToMinus)
+    let timesCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.TimesToDivide)
+    let qualifiedCandidate = candidates |> List.find (fun candidate ->
+        candidate.Kind = BuiltIn BuiltInMutation.PlusToMinus
+        && candidate.Range.StartLine = 2)
+
+    Assert.Equal("+", sourceSlice source plusCandidate.Range)
+    Assert.Equal("*", sourceSlice source timesCandidate.Range)
+    Assert.Equal("LanguagePrimitives.op_Addition", sourceSlice source qualifiedCandidate.Range)
+
+    let instrumentationSource candidate =
+        match candidate.InstrumentationRange with
+        | Some expressionRange -> sourceSlice source expressionRange
+        | None ->
+            Assert.Fail($"Expected {candidate.Kind} candidate {candidate.Id} at {candidate.Range} to retain a full expression instrumentation span.")
+            ""
+
+    Assert.Contains("left + middle * right", instrumentationSource plusCandidate)
+    Assert.Contains("middle * right", instrumentationSource timesCandidate)
+    Assert.Contains("LanguagePrimitives.op_Addition(left, right)", instrumentationSource qualifiedCandidate)

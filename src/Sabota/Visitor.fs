@@ -1,6 +1,8 @@
 ﻿module Sabota.Visitor
 
 open FSharp.Compiler.Syntax
+open FSharp.Compiler.CodeAnalysis
+open FSharp.Compiler.Symbols
 open FSharp.Compiler.Text
 
 open Sabota.MutationCandidates
@@ -23,6 +25,8 @@ type private CandidateDiscoveryContext =
     { DiscoveredUnionCases: DiscoveredUnionCase list
       AllowedCustomMutations: Map<string, MutationDefinition>
       AllowedBuiltInCategories: MutationCategory list
+      SemanticCheckResults: FSharpCheckFileResults option
+      SourceLines: string array
       File: string
       UnionCaseDeclarationRanges: range list
       mutable NextId: MutationId
@@ -256,6 +260,87 @@ let private addBuiltInCandidateWithInstrumentationRange (context: CandidateDisco
 let private addBuiltInCandidate (context: CandidateDiscoveryContext) kind range =
     addBuiltInCandidateWithInstrumentationRange context kind range None
 
+let private numericTypeNames =
+    set [
+        "byte"; "sbyte"; "int16"; "uint16"; "int"; "int32"; "uint32"; "int64"; "uint64"
+        "float32"; "float"; "decimal"; "nativeint"; "unativeint"; "bigint"
+        "System.Byte"; "System.SByte"; "System.Int16"; "System.UInt16"; "System.Int32"
+        "System.UInt32"; "System.Int64"; "System.UInt64"; "System.Single"; "System.Double"
+        "System.Decimal"; "System.IntPtr"; "System.UIntPtr"; "System.Numerics.BigInteger"
+    ]
+
+let private isNumericType (fsharpType: FSharpType) =
+    let hasNumericDefinition (candidateType: FSharpType) =
+        candidateType.HasTypeDefinition
+        && (numericTypeNames.Contains(candidateType.TypeDefinition.DisplayName)
+            || (try numericTypeNames.Contains(candidateType.TypeDefinition.FullName) with :? System.InvalidOperationException -> false))
+
+    hasNumericDefinition fsharpType
+    || (fsharpType.IsAbbreviation && hasNumericDefinition fsharpType.AbbreviatedType)
+
+let private isArithmeticType (fsharpType: FSharpType) =
+    fsharpType.IsGenericParameter || isNumericType fsharpType
+
+let private arithmeticOperatorNames =
+    set [
+        "op_Addition"; "op_Subtraction"; "op_Multiply"; "op_Division"; "op_Divide"
+        "(+)"; "(-)"; "(*)"; "(/)"; "+"; "-"; "*"; "/"
+    ]
+
+let private operatorNameAlternatives names =
+    let name = List.last names
+    let alternative =
+        match name with
+        | "op_Addition" -> "+"
+        | "op_Subtraction" -> "-"
+        | "op_Multiply" -> "*"
+        | "op_Division" | "op_Divide" -> "/"
+        | "+" -> "op_Addition"
+        | "-" -> "op_Subtraction"
+        | "*" -> "op_Multiply"
+        | "/" -> "op_Division"
+        | _ -> name
+
+    [ names; [ alternative ] ] |> List.distinct
+
+let private tryGetArithmeticSymbolUse (context: CandidateDiscoveryContext) (names: string list) (operatorRange: range) =
+    match context.SemanticCheckResults with
+    | None -> None
+    | Some checkResults when operatorRange.StartLine <= context.SourceLines.Length ->
+        let lineText = context.SourceLines[operatorRange.StartLine - 1]
+        let namesToTry = operatorNameAlternatives names
+        let columns = [ operatorRange.EndColumn; operatorRange.StartColumn + 1; operatorRange.StartColumn ] |> List.distinct
+
+        columns
+        |> List.tryPick (fun column ->
+            namesToTry
+            |> List.tryPick (fun names -> checkResults.GetSymbolUseAtLocation(operatorRange.StartLine, column, lineText, names)))
+    | Some _ -> None
+
+let private arithmeticUseIsEligible (context: CandidateDiscoveryContext) (names: string list) (operatorRange: range) =
+    match context.SemanticCheckResults with
+    | None -> true
+    | Some _ ->
+        match tryGetArithmeticSymbolUse context names operatorRange with
+        | Some symbolUse ->
+            let isEligible =
+                arithmeticOperatorNames.Contains(symbolUse.Symbol.DisplayName)
+                && not (List.isEmpty symbolUse.GenericArguments)
+                && symbolUse.GenericArguments |> List.forall (snd >> isArithmeticType)
+
+            isEligible
+        | None ->
+            eprintfn
+                "Unable to resolve arithmetic operator in %s at %d:%d; excluding this candidate. Ensure the source's dependencies are available during type checking."
+                context.File
+                operatorRange.StartLine
+                operatorRange.StartColumn
+            false
+
+let private addArithmeticCandidate (context: CandidateDiscoveryContext) (names: string list) kind range instrumentationRange =
+    if arithmeticUseIsEligible context names range then
+        addBuiltInCandidateWithInstrumentationRange context kind range instrumentationRange
+
 let private tryAddCustomCandidate (context: CandidateDiscoveryContext) (moduleScope: string list) name (definition: MutationDefinition) (expr: SynExpr) =
     if isSameTypeUnionAndPayloadCase context.DiscoveredUnionCases definition then
         let hasMatchingDuPayloadTypes =
@@ -288,10 +373,10 @@ let private checkIdent (context: CandidateDiscoveryContext) (names: string list)
         addBuiltInCandidateWithInstrumentationRange context LessToGreaterOrEqual r instrumentationRange
     | [ "op_LessThanOrEqual" ] | _ :: [ "op_LessThanOrEqual" ] | [ "<=" ] ->
         addBuiltInCandidateWithInstrumentationRange context LessOrEqualToLess r instrumentationRange
-    | [ "op_Addition" ] | _ :: [ "op_Addition" ] | [ "+" ] -> addBuiltInCandidate context PlusToMinus r
-    | [ "op_Subtraction" ] | _ :: [ "op_Subtraction" ] | [ "-" ] -> addBuiltInCandidate context MinusToPlus r
-    | [ "op_Multiply" ] | _ :: [ "op_Multiply" ] | [ "*" ] -> addBuiltInCandidate context TimesToDivide r
-    | [ "op_Divide" ] | _ :: [ "op_Divide" ] | [ "op_Division" ] | _ :: [ "op_Division" ] | [ "/" ] -> addBuiltInCandidate context DivideToTimes r
+    | [ "op_Addition" ] | _ :: [ "op_Addition" ] | [ "+" ] -> addArithmeticCandidate context names PlusToMinus r instrumentationRange
+    | [ "op_Subtraction" ] | _ :: [ "op_Subtraction" ] | [ "-" ] -> addArithmeticCandidate context names MinusToPlus r instrumentationRange
+    | [ "op_Multiply" ] | _ :: [ "op_Multiply" ] | [ "*" ] -> addArithmeticCandidate context names TimesToDivide r instrumentationRange
+    | [ "op_Divide" ] | _ :: [ "op_Divide" ] | [ "op_Division" ] | _ :: [ "op_Division" ] | [ "/" ] -> addArithmeticCandidate context names DivideToTimes r instrumentationRange
     | [ "op_BooleanAnd" ] | _ :: [ "op_BooleanAnd" ] | [ "&&" ] -> addBuiltInCandidate context AndToOr r
     | [ "op_BooleanOr" ] | _ :: [ "op_BooleanOr" ] | [ "||" ] -> addBuiltInCandidate context OrToAnd r
     | [ "true" ] -> addBuiltInCandidate context TrueToFalse r
@@ -382,6 +467,15 @@ let private isComparisonOperator (operatorExpression: SynExpr) =
         | _ -> false
     | None -> false
 
+let private isArithmeticOperator names =
+    match names with
+    | [ "op_Addition" ] | _ :: [ "op_Addition" ] | [ "+" ]
+    | [ "op_Subtraction" ] | _ :: [ "op_Subtraction" ] | [ "-" ]
+    | [ "op_Multiply" ] | _ :: [ "op_Multiply" ] | [ "*" ]
+    | [ "op_Divide" ] | _ :: [ "op_Divide" ]
+    | [ "op_Division" ] | _ :: [ "op_Division" ] | [ "/" ] -> true
+    | _ -> false
+
 let private tryGetComparisonRange (expr: SynExpr) =
     let operatorExpression, comparisonRange =
         match expr with
@@ -393,6 +487,20 @@ let private tryGetComparisonRange (expr: SynExpr) =
 
     match operatorExpression, comparisonRange with
     | Some operatorExpression, Some comparisonRange when isComparisonOperator operatorExpression -> Some comparisonRange
+    | _ -> None
+
+let rec private tryGetAppliedIdentifier (expr: SynExpr) =
+    match expr with
+    | SynExpr.App(funcExpr = funcExpr) -> tryGetAppliedIdentifier funcExpr
+    | SynExpr.Paren(expr = innerExpr) -> tryGetAppliedIdentifier innerExpr
+    | _ -> tryGetIdentifier expr
+
+let private tryGetArithmeticRange (expr: SynExpr) =
+    match expr with
+    | SynExpr.App(funcExpr = funcExpr; range = expressionRange) ->
+        match tryGetAppliedIdentifier funcExpr with
+        | Some (names, _) when isArithmeticOperator names -> Some expressionRange
+        | _ -> None
     | _ -> None
 
 let private discoverCandidates (context: CandidateDiscoveryContext) (moduleScope: string list) (instrumentationRange: range option) (expr: SynExpr) =
@@ -505,7 +613,10 @@ and private analyzeExpressionWithInstrumentationRange (context: CandidateDiscove
         let operatorInstrumentationRange =
             match instrumentationRange with
             | Some range -> Some range
-            | None -> tryGetComparisonRange expr
+            | None ->
+                match tryGetComparisonRange expr with
+                | Some range -> Some range
+                | None -> tryGetArithmeticRange expr
 
         analyzeExpressionWithInstrumentationRange context moduleScope operatorInstrumentationRange funcExpr
         analyzeExpression context moduleScope argExpr
@@ -571,11 +682,13 @@ let private visitParsedInput (context: CandidateDiscoveryContext) (parsedInput: 
     | ParsedInput.ImplFile(ParsedImplFileInput(contents = modules)) -> modules |> List.iter (visitModule context)
     | ParsedInput.SigFile _ -> ()
 
-let findMutationCandidatesWithSource (discoveredUnionCases: DiscoveredUnionCase list) (allowedCustomMutations: Map<string, MutationDefinition>) (allowedBuiltInCategories: MutationCategory list) (file: string) (source: string) (parsedInput: ParsedInput) : MutationCandidate list =
+let findMutationCandidatesWithSemanticCheck (discoveredUnionCases: DiscoveredUnionCase list) (allowedCustomMutations: Map<string, MutationDefinition>) (allowedBuiltInCategories: MutationCategory list) (file: string) (source: string) (parsedInput: ParsedInput) (checkResults: FSharpCheckFileResults option) : MutationCandidate list =
     let context =
         { DiscoveredUnionCases = discoveredUnionCases
           AllowedCustomMutations = allowedCustomMutations
           AllowedBuiltInCategories = allowedBuiltInCategories
+          SemanticCheckResults = checkResults
+          SourceLines = source.Split('\n')
           File = file
           UnionCaseDeclarationRanges = UnionDiscovery.unionCaseDeclarationRangesInParsedInput parsedInput
           NextId = 1
@@ -584,6 +697,9 @@ let findMutationCandidatesWithSource (discoveredUnionCases: DiscoveredUnionCase 
 
     visitParsedInput context parsedInput
     List.rev context.Candidates
+
+let findMutationCandidatesWithSource (discoveredUnionCases: DiscoveredUnionCase list) (allowedCustomMutations: Map<string, MutationDefinition>) (allowedBuiltInCategories: MutationCategory list) (file: string) (source: string) (parsedInput: ParsedInput) : MutationCandidate list =
+    findMutationCandidatesWithSemanticCheck discoveredUnionCases allowedCustomMutations allowedBuiltInCategories file source parsedInput None
 
 let findMutationCandidates (allowedCustomMutations: Map<string, MutationDefinition>) (allowedBuiltInCategories: MutationCategory list) (file: string) (parsedInput: ParsedInput) : MutationCandidate list =
     let source =

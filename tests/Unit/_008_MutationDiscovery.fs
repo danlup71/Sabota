@@ -76,6 +76,45 @@ let ``03. when file contains multiple mutation types, all are discovered`` () =
         TestApp.CleanSimulatedEnvironment baseDir
 
 [<Fact>]
+let ``when file contains string concatenation, discovery excludes arithmetic mutation`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let source = "let imageUrl (url: string) = url + \".webp\""
+    let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, source)
+
+    try
+        let candidates = discoverMutationsForFile filePath [ MutationCategory.Arithmetic ]
+
+        Assert.DoesNotContain(candidates, fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.PlusToMinus)
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``when file contains numeric addition, discovery keeps arithmetic mutation`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let source = "let add (left: int) (right: int) = left + right"
+    let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, source)
+
+    try
+        let candidates = discoverMutationsForFile filePath [ MutationCategory.Arithmetic ]
+
+        Assert.Contains(candidates, fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.PlusToMinus)
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``when file contains generic addition, discovery keeps arithmetic mutation`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let source = "let add left right = left + right"
+    let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, source)
+
+    try
+        let candidates = discoverMutationsForFile filePath [ MutationCategory.Arithmetic ]
+
+        Assert.Contains(candidates, fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.PlusToMinus)
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
 let ``04. when discovery is limited to one category, only that category is returned`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
