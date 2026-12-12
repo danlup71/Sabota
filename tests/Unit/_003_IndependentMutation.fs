@@ -712,6 +712,70 @@ let ``25. overlapping equality instrumentation spans fail clearly`` () =
     Assert.Contains("overlap", error.Message)
 
 [<Fact>]
+let ``32. nested Conditional selectors change only their selected operator and preserve short-circuiting`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let scriptPath = Path.Combine(baseDir, "ConditionalSelectors.fsx")
+    let source =
+        "let nested left middle right = left && (middle || right)\n"
+        + "let mutable evaluations = 0\n"
+        + "let mark value = evaluations <- evaluations + 1; value\n"
+        + "let shortCircuit left = left && (false || mark true)\n"
+        + "let evaluationCount () = evaluations\n"
+
+    try
+        let batchFile = createMutationBatchFile scriptPath source [ MutationCategory.Conditional ]
+        Assert.Equal(4, batchFile.Candidates.Length)
+
+        let instrumented = instrumentMutationFile batchFile
+        let script =
+            instrumented
+            + "\nprintfn \"%b,%b,%b,%b,%d\" (nested true true false) (nested false false true) (nested true false true) (shortCircuit false) (evaluationCount ())\n"
+        File.WriteAllText(scriptPath, script)
+
+        let runtimeIndex line mutationKind =
+            batchFile.Candidates
+            |> List.find (fun indexed ->
+                indexed.Candidate.Kind = BuiltIn mutationKind
+                && indexed.Candidate.Range.StartLine = line)
+            |> fun indexed -> string indexed.RuntimeIndex
+
+        Assert.Equal("true,false,true,false,0", runFSharpScriptWithMutationIndex scriptPath None)
+        Assert.Equal("true,false,true,false,0", runFSharpScriptWithMutationIndex scriptPath (Some "999"))
+        Assert.Equal("true,true,true,false,0", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex 1 BuiltInMutation.AndToOr)))
+        Assert.Equal("false,false,false,false,0", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex 1 BuiltInMutation.OrToAnd)))
+        Assert.Equal("true,false,true,true,1", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex 4 BuiltInMutation.AndToOr)))
+        Assert.Equal("true,false,true,false,0", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex 4 BuiltInMutation.OrToAnd)))
+
+        let candidate =
+            batchFile.Candidates
+            |> List.find (fun indexed -> indexed.Candidate.Kind = BuiltIn BuiltInMutation.AndToOr)
+            |> _.Candidate
+        let result =
+            createMutationResult candidate source
+                { Status = Killed
+                  Interpretation = candidate.SurvivorInterpretation }
+
+        Assert.Equal("&&", result.Original)
+        Assert.Equal("||", result.Mutated)
+        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewOriginal)
+        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewMutated)
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``33. qualified Conditional operator functions receive matching function replacements`` () =
+    let file = "qualified-conditional.fs"
+    let source = "let qualified left right = LanguagePrimitives.op_BooleanAnd(left, right)"
+    let batchFile = createMutationBatchFile file source [ MutationCategory.Conditional ]
+
+    Assert.Single(batchFile.Candidates) |> ignore
+
+    let instrumented = instrumentMutationFile batchFile
+
+    Assert.Contains("LanguagePrimitives.op_BooleanAnd", instrumented)
+    Assert.Contains("Operators.op_BooleanOr", instrumented)
+
+[<Fact>]
 let ``26. discovered candidates are partitioned by category without changing their source metadata`` () =
     let file = "category-partition.fs"
     let source = "let enabled = true\nlet disabled = false\nlet equal = 1 = 1"
@@ -779,6 +843,8 @@ let ``27. categories build in isolated batches and select their own runtime indi
         "let less left right = left < right"
         "let lessOrEqual left right = left <= right"
         "let calculate left middle right = left + middle * right"
+        "let conjunction left right = left && right"
+        "let disjunction left right = left || right"
     ])
 
     let testProjectDefinition =
@@ -828,6 +894,12 @@ let ``27. categories build in isolated batches and select their own runtime indi
         ""
         "[<Fact>]"
         "let ``arithmetic calculation preserves precedence`` () = Assert.Equal(14, Product.calculate 2 3 4)"
+        ""
+        "[<Fact>]"
+        "let ``logical conjunction preserves false result`` () = Assert.False(Product.conjunction true false)"
+        ""
+        "[<Fact>]"
+        "let ``logical disjunction preserves true result`` () = Assert.True(Product.disjunction false true)"
         ""
         "[<Fact>]"
         "let ``greater comparison distinguishes direction`` () = Assert.True(Product.greater 2 1)"
@@ -976,6 +1048,39 @@ let ``27. categories build in isolated batches and select their own runtime indi
         let arithmeticBuildCount =
             System.Text.RegularExpressions.Regex.Matches(arithmeticOutput.ToString(), "Building instrumented test project:").Count
         Assert.Equal(1, arithmeticBuildCount)
+
+        let conditionalWorkspace =
+            match createWorkspace { config with Categories = [ MutationCategory.Conditional ] } with
+            | Result.Ok workspace -> workspace
+            | Result.Error error -> failwith $"Could not prepare the Conditional workspace: {error}"
+
+        let conditionalOutput = new StringWriter()
+        let conditionalResult =
+            try
+                Console.SetOut(conditionalOutput)
+                runMutationAnalysis conditionalWorkspace
+            finally
+                Console.SetOut(originalOutput)
+
+        match conditionalResult with
+        | Result.Error error -> Assert.Fail($"Conditional mutation analysis failed: {error}")
+        | Result.Ok runResult ->
+            Assert.Equal(2, runResult.runResult.Length)
+            Assert.All(runResult.runResult, fun mutation -> Assert.Equal(Killed, mutation.Outcome.Status))
+
+            let originalAndReplacement =
+                runResult.runResult
+                |> List.map (fun mutation -> mutation.Original, mutation.Mutated)
+                |> Set.ofList
+
+            Assert.Equal<Set<string * string>>(set [ "&&", "||"; "||", "&&" ], originalAndReplacement)
+            Assert.All(runResult.runResult, fun mutation ->
+                Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewOriginal)
+                Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewMutated))
+
+        let conditionalBuildCount =
+            System.Text.RegularExpressions.Regex.Matches(conditionalOutput.ToString(), "Building instrumented test project:").Count
+        Assert.Equal(1, conditionalBuildCount)
 
         let invalidProductProject =
             productProject.Replace(
@@ -1182,4 +1287,34 @@ let ``31. crossing Arithmetic instrumentation spans fail clearly`` () =
 
     let error = Assert.Throws<ArgumentException>(fun () -> instrumentMutationFile batchFile |> ignore)
 
+    Assert.Contains("overlap", error.Message)
+
+[<Fact>]
+let ``34. crossing Conditional instrumentation spans fail clearly`` () =
+    let file = "crossing-conditional.fs"
+    let source = "let combine left middle right = left && middle || right"
+    let candidates =
+        TestApp.parseSource source
+        |> findMutationCandidates file
+        |> List.map (enrich Map.empty)
+
+    let andCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.AndToOr)
+    let orCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.OrToAnd)
+    let andStart = source.IndexOf("&&", StringComparison.Ordinal)
+    let orStart = source.IndexOf("||", StringComparison.Ordinal)
+    let withInstrumentationRange (candidate: MutationCandidate) startOffset endOffset : MutationCandidate =
+        { candidate with
+            InstrumentationRange = Some(Range.mkRange file (Position.mkPos 1 startOffset) (Position.mkPos 1 endOffset)) }
+
+    let discoveries: MutationFileDiscovery list =
+        [ { File = file
+            Source = source
+            Candidates =
+                [ withInstrumentationRange andCandidate andStart (orStart + 1)
+                  withInstrumentationRange orCandidate (andStart + 1) source.Length ] } ]
+    let batchFile = assignRuntimeIndices discoveries |> List.head
+
+    let error = Assert.Throws<ArgumentException>(fun () -> instrumentMutationFile batchFile |> ignore)
+
+    Assert.Contains("Conditional", error.Message)
     Assert.Contains("overlap", error.Message)

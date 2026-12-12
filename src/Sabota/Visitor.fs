@@ -377,8 +377,8 @@ let private checkIdent (context: CandidateDiscoveryContext) (names: string list)
     | [ "op_Subtraction" ] | _ :: [ "op_Subtraction" ] | [ "-" ] -> addArithmeticCandidate context names MinusToPlus r instrumentationRange
     | [ "op_Multiply" ] | _ :: [ "op_Multiply" ] | [ "*" ] -> addArithmeticCandidate context names TimesToDivide r instrumentationRange
     | [ "op_Divide" ] | _ :: [ "op_Divide" ] | [ "op_Division" ] | _ :: [ "op_Division" ] | [ "/" ] -> addArithmeticCandidate context names DivideToTimes r instrumentationRange
-    | [ "op_BooleanAnd" ] | _ :: [ "op_BooleanAnd" ] | [ "&&" ] -> addBuiltInCandidate context AndToOr r
-    | [ "op_BooleanOr" ] | _ :: [ "op_BooleanOr" ] | [ "||" ] -> addBuiltInCandidate context OrToAnd r
+    | [ "op_BooleanAnd" ] | _ :: [ "op_BooleanAnd" ] | [ "&&" ] -> addBuiltInCandidateWithInstrumentationRange context AndToOr r instrumentationRange
+    | [ "op_BooleanOr" ] | _ :: [ "op_BooleanOr" ] | [ "||" ] -> addBuiltInCandidateWithInstrumentationRange context OrToAnd r instrumentationRange
     | [ "true" ] -> addBuiltInCandidate context TrueToFalse r
     | [ "false" ] -> addBuiltInCandidate context FalseToTrue r
     | _ -> ()
@@ -476,6 +476,12 @@ let private isArithmeticOperator names =
     | [ "op_Division" ] | _ :: [ "op_Division" ] | [ "/" ] -> true
     | _ -> false
 
+let private isConditionalOperator names =
+    match names with
+    | [ "op_BooleanAnd" ] | _ :: [ "op_BooleanAnd" ] | [ "&&" ]
+    | [ "op_BooleanOr" ] | _ :: [ "op_BooleanOr" ] | [ "||" ] -> true
+    | _ -> false
+
 let private tryGetComparisonRange (expr: SynExpr) =
     let operatorExpression, comparisonRange =
         match expr with
@@ -500,6 +506,14 @@ let private tryGetArithmeticRange (expr: SynExpr) =
     | SynExpr.App(funcExpr = funcExpr; range = expressionRange) ->
         match tryGetAppliedIdentifier funcExpr with
         | Some (names, _) when isArithmeticOperator names -> Some expressionRange
+        | _ -> None
+    | _ -> None
+
+let private tryGetConditionalRange (expr: SynExpr) =
+    match expr with
+    | SynExpr.App(funcExpr = funcExpr; range = expressionRange) ->
+        match tryGetAppliedIdentifier funcExpr with
+        | Some (names, _) when isConditionalOperator names -> Some expressionRange
         | _ -> None
     | _ -> None
 
@@ -616,7 +630,10 @@ and private analyzeExpressionWithInstrumentationRange (context: CandidateDiscove
             | None ->
                 match tryGetComparisonRange expr with
                 | Some range -> Some range
-                | None -> tryGetArithmeticRange expr
+                | None ->
+                    match tryGetArithmeticRange expr with
+                    | Some range -> Some range
+                    | None -> tryGetConditionalRange expr
 
         analyzeExpressionWithInstrumentationRange context moduleScope operatorInstrumentationRange funcExpr
         analyzeExpression context moduleScope argExpr

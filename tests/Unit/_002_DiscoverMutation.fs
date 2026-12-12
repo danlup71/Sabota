@@ -963,3 +963,37 @@ let ``57. Arithmetic candidates keep operator and full expression spans includin
     Assert.Contains("left + middle * right", instrumentationSource plusCandidate)
     Assert.Contains("middle * right", instrumentationSource timesCandidate)
     Assert.Contains("LanguagePrimitives.op_Addition(left, right)", instrumentationSource qualifiedCandidate)
+
+[<Fact>]
+let ``58. Conditional candidates retain operator and full expression spans including nested and qualified calls`` () =
+    let source =
+        "let nested left middle right = left && (middle || right)\n"
+        + "let qualified left right = LanguagePrimitives.op_BooleanAnd(left, right)\n"
+
+    let candidates =
+        source
+        |> TestApp.parseSource
+        |> findMutationCandidates [ MutationCategory.Conditional ] testFile
+
+    Assert.Equal(3, candidates.Length)
+
+    let andCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.AndToOr)
+    let orCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.OrToAnd)
+    let qualifiedCandidate = candidates |> List.find (fun candidate ->
+        candidate.Kind = BuiltIn BuiltInMutation.AndToOr
+        && candidate.Range.StartLine = 2)
+
+    Assert.Equal("&&", sourceSlice source andCandidate.Range)
+    Assert.Equal("||", sourceSlice source orCandidate.Range)
+    Assert.Equal("LanguagePrimitives.op_BooleanAnd", sourceSlice source qualifiedCandidate.Range)
+
+    let instrumentationSource candidate =
+        match candidate.InstrumentationRange with
+        | Some expressionRange -> sourceSlice source expressionRange
+        | None ->
+            Assert.Fail($"Expected {candidate.Kind} candidate {candidate.Id} at {candidate.Range} to retain a full expression instrumentation span.")
+            ""
+
+    Assert.Contains("left && (middle || right)", instrumentationSource andCandidate)
+    Assert.Contains("middle || right", instrumentationSource orCandidate)
+    Assert.Contains("LanguagePrimitives.op_BooleanAnd(left, right)", instrumentationSource qualifiedCandidate)

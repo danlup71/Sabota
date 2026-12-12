@@ -352,7 +352,46 @@ let private arithmeticFunctionReplacement = function
     | BuiltIn DivideToTimes -> "op_Multiply"
     | kind -> invalidArg (nameof kind) $"Mutation kind '{kind}' is not an Arithmetic operator mutation."
 
-let private instrumentArithmeticMutationFile (batchFile: MutationBatchFile) : string =
+let private conditionalFunctionReplacement = function
+    | BuiltIn AndToOr -> "op_BooleanOr"
+    | BuiltIn OrToAnd -> "op_BooleanAnd"
+    | kind -> invalidArg (nameof kind) $"Mutation kind '{kind}' is not a Conditional operator mutation."
+
+let private arithmeticOperatorReplacement (batchFile: MutationBatchFile) (candidate: MutationCandidate) (originalOperator: string) =
+    if originalOperator.Trim() = candidate.Original then
+        candidate.Replacement
+    else
+        let functionName = arithmeticFunctionReplacement candidate.Kind
+        let separator = originalOperator.LastIndexOf('.')
+        let qualifiedPrefix =
+            if separator < 0 then ""
+            else originalOperator.Substring(0, separator + 1)
+        let originalFunctionName = originalOperator.Substring(separator + 1)
+        if not (originalFunctionName.StartsWith("op_", StringComparison.Ordinal)) then
+            invalidArg (nameof batchFile) $"Arithmetic mutation {candidate.Id} in '{batchFile.File}' does not select an operator token or operator function."
+        let replacementPrefix =
+            if qualifiedPrefix = "LanguagePrimitives." then "Operators."
+            else qualifiedPrefix
+        replacementPrefix + functionName
+
+let private conditionalOperatorReplacement (batchFile: MutationBatchFile) (candidate: MutationCandidate) (originalOperator: string) =
+    if originalOperator.Trim() = candidate.Original then
+        candidate.Replacement
+    else
+        let functionName = conditionalFunctionReplacement candidate.Kind
+        let separator = originalOperator.LastIndexOf('.')
+        let qualifiedPrefix =
+            if separator < 0 then ""
+            else originalOperator.Substring(0, separator + 1)
+        let originalFunctionName = originalOperator.Substring(separator + 1)
+        if not (originalFunctionName.StartsWith("op_", StringComparison.Ordinal)) then
+            invalidArg (nameof batchFile) $"Conditional mutation {candidate.Id} in '{batchFile.File}' does not select an operator token or operator function."
+        let replacementPrefix =
+            if qualifiedPrefix = "LanguagePrimitives." then "Operators."
+            else qualifiedPrefix
+        replacementPrefix + functionName
+
+let private instrumentNestedOperatorMutationFile (categoryName: string) (operatorReplacement: MutationBatchFile -> MutationCandidate -> string -> string) (batchFile: MutationBatchFile) : string =
     let locatedCandidates =
         batchFile.Candidates
         |> List.map (fun indexedCandidate ->
@@ -360,7 +399,7 @@ let private instrumentArithmeticMutationFile (batchFile: MutationBatchFile) : st
             let instrumentationRange =
                 candidate.InstrumentationRange
                 |> Option.defaultWith (fun () ->
-                    invalidArg (nameof batchFile) $"Arithmetic mutation {candidate.Id} in '{batchFile.File}' has no expression instrumentation range.")
+                    invalidArg (nameof batchFile) $"{categoryName} mutation {candidate.Id} in '{batchFile.File}' has no expression instrumentation range.")
             let startOffset = sourceOffset batchFile.Source instrumentationRange.StartLine instrumentationRange.StartColumn
             let endOffset = sourceOffset batchFile.Source instrumentationRange.EndLine instrumentationRange.EndColumn
 
@@ -395,7 +434,7 @@ let private instrumentArithmeticMutationFile (batchFile: MutationBatchFile) : st
     match unsupportedOverlap with
     | Some (first, second) ->
         let candidateId group = group.Candidates.Head.IndexedCandidate.Candidate.Id
-        invalidArg (nameof batchFile) $"Arithmetic mutation ranges {candidateId first} and {candidateId second} overlap without nesting in '{batchFile.File}'."
+        invalidArg (nameof batchFile) $"{categoryName} mutation ranges {candidateId first} and {candidateId second} overlap without nesting in '{batchFile.File}'."
     | None -> ()
 
     let childGroups (parent: LocatedMutationGroup) =
@@ -412,24 +451,6 @@ let private instrumentArithmeticMutationFile (batchFile: MutationBatchFile) : st
             + edit.ReplacementText
             + current.Substring(edit.EndOffset)) source
 
-    let operatorReplacement (located: LocatedMutationCandidate) (originalOperator: string) =
-        let candidate = located.IndexedCandidate.Candidate
-        if originalOperator.Trim() = candidate.Original then
-            candidate.Replacement
-        else
-            let functionName = arithmeticFunctionReplacement candidate.Kind
-            let separator = originalOperator.LastIndexOf('.')
-            let qualifiedPrefix =
-                if separator < 0 then ""
-                else originalOperator.Substring(0, separator + 1)
-            let originalFunctionName = originalOperator.Substring(separator + 1)
-            if not (originalFunctionName.StartsWith("op_", StringComparison.Ordinal)) then
-                invalidArg (nameof batchFile) $"Arithmetic mutation {candidate.Id} in '{batchFile.File}' does not select an operator token or operator function."
-            let replacementPrefix =
-                if qualifiedPrefix = "LanguagePrimitives." then "Operators."
-                else qualifiedPrefix
-            replacementPrefix + functionName
-
     let rec renderGroup (group: LocatedMutationGroup) : MutationSourceEdit =
         let first = group.Candidates.Head
         let originalSource = batchFile.Source.Substring(group.StartOffset, group.EndOffset - group.StartOffset)
@@ -443,7 +464,7 @@ let private instrumentArithmeticMutationFile (batchFile: MutationBatchFile) : st
 
         let originalExpression = applyEdits originalSource children |> fun expression -> expression.Trim()
         if String.IsNullOrWhiteSpace originalExpression then
-            invalidArg (nameof batchFile) $"Arithmetic mutation {first.IndexedCandidate.Candidate.Id} in '{batchFile.File}' does not select a source expression."
+            invalidArg (nameof batchFile) $"{categoryName} mutation {first.IndexedCandidate.Candidate.Id} in '{batchFile.File}' does not select a source expression."
 
         let mutatedExpressions =
             group.Candidates
@@ -453,10 +474,10 @@ let private instrumentArithmeticMutationFile (batchFile: MutationBatchFile) : st
                 let operatorStart = sourceOffset batchFile.Source candidate.Range.StartLine candidate.Range.StartColumn
                 let operatorEnd = sourceOffset batchFile.Source candidate.Range.EndLine candidate.Range.EndColumn
                 if operatorStart < group.StartOffset || operatorEnd > group.EndOffset || operatorEnd <= operatorStart then
-                    invalidArg (nameof batchFile) $"Arithmetic mutation {candidate.Id} in '{batchFile.File}' has an operator range outside its expression instrumentation range."
+                    invalidArg (nameof batchFile) $"{categoryName} mutation {candidate.Id} in '{batchFile.File}' has an operator range outside its expression instrumentation range."
 
                 let originalOperator = batchFile.Source.Substring(operatorStart, operatorEnd - operatorStart)
-                let mutatedOperator = operatorReplacement located originalOperator
+                let mutatedOperator = operatorReplacement batchFile candidate originalOperator
                 let operatorEdit =
                     { StartOffset = operatorStart - group.StartOffset
                       EndOffset = operatorEnd - group.StartOffset
@@ -464,7 +485,7 @@ let private instrumentArithmeticMutationFile (batchFile: MutationBatchFile) : st
                       ReplacementText = mutatedOperator }
                 let mutatedExpression = applyEdits originalSource (operatorEdit :: children) |> fun expression -> expression.Trim()
                 if String.IsNullOrWhiteSpace mutatedExpression then
-                    invalidArg (nameof batchFile) $"Arithmetic mutation {candidate.Id} in '{batchFile.File}' does not produce a source expression."
+                    invalidArg (nameof batchFile) $"{categoryName} mutation {candidate.Id} in '{batchFile.File}' does not produce a source expression."
                 indexedCandidate.RuntimeIndex, mutatedExpression)
 
         let leadingWhitespaceLength = originalSource.Length - originalSource.TrimStart().Length
@@ -662,7 +683,9 @@ let private instrumentMutationFileWithoutArithmetic (batchFile: MutationBatchFil
 let instrumentMutationFile (batchFile: MutationBatchFile) : string =
     match batchFile.Candidates with
     | _ :: _ when batchFile.Candidates |> List.forall (fun indexed -> getCategory indexed.Candidate.Kind = Arithmetic) ->
-        instrumentArithmeticMutationFile batchFile
+        instrumentNestedOperatorMutationFile "Arithmetic" arithmeticOperatorReplacement batchFile
+    | _ :: _ when batchFile.Candidates |> List.forall (fun indexed -> getCategory indexed.Candidate.Kind = Conditional) ->
+        instrumentNestedOperatorMutationFile "Conditional" conditionalOperatorReplacement batchFile
     | _ -> instrumentMutationFileWithoutArithmetic batchFile
 
 /// Summarize candidates discovered from the retained per-file source data.
