@@ -423,3 +423,37 @@ let ``19. when a union case mutation is previewed, surrounding parentheses and p
         |> ignore
     finally
         TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``20. equality mutation reports retain operator identity and operator-level previews`` () =
+    let source = "module TestModule\nlet isEqual x y = x = y\nlet isNotEqual x y = x <> y\n"
+    let candidates =
+        TestApp.parseSource source
+        |> findMutationCandidates Stub.AllMutationCategories "test.fs"
+        |> List.map (enrich Map.empty)
+
+    let expectedMutations =
+        [ BuiltInMutation.EqualityToInequality, "=", "<>"
+          BuiltInMutation.InequalityToEquality, "<>", "=" ]
+
+    for mutation, originalOperator, replacementOperator in expectedMutations do
+        let candidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn mutation)
+        let result =
+            createMutationResult candidate source
+                { Status = Survived
+                  Interpretation = candidate.SurvivorInterpretation }
+        let line = source.Split('\n')[candidate.Range.StartLine - 1]
+        let operatorText = line.Substring(candidate.Range.StartColumn, candidate.Range.EndColumn - candidate.Range.StartColumn)
+        let highlightStart = "<span class=\"mutation-highlight\">"
+        let highlightEnd = "</span>"
+
+        Assert.Equal(originalOperator, operatorText)
+        Assert.Equal(candidate.Id, result.MutationId)
+        Assert.Equal(candidate.Kind, result.MutationType)
+        Assert.Equal(candidate.Range, result.Range)
+        Assert.Equal(originalOperator, result.Original)
+        Assert.Equal(replacementOperator, result.Mutated)
+        Assert.Contains($"x {originalOperator} y", result.PreviewOriginal)
+        Assert.Contains($"{highlightStart}{replacementOperator}{highlightEnd}", result.PreviewMutated)
+        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewOriginal)
+        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewMutated)

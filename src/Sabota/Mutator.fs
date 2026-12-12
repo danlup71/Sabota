@@ -316,30 +316,71 @@ let instrumentMutationFile (batchFile: MutationBatchFile) : string =
         batchFile.Candidates
         |> List.map (fun indexedCandidate ->
             let candidate = indexedCandidate.Candidate
-            let range = candidate.Range
-            let startOffset = sourceOffset batchFile.Source range.StartLine range.StartColumn
-            let endOffset = sourceOffset batchFile.Source range.EndLine range.EndColumn
+            let instrumentationRange =
+                candidate.InstrumentationRange
+                |> Option.defaultValue candidate.Range
+            let startOffset = sourceOffset batchFile.Source instrumentationRange.StartLine instrumentationRange.StartColumn
+            let endOffset = sourceOffset batchFile.Source instrumentationRange.EndLine instrumentationRange.EndColumn
 
             if endOffset <= startOffset then
-                invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' has an empty or reversed source range."
+                invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' has an empty or reversed instrumentation range."
 
-            let originalRange = batchFile.Source.Substring(startOffset, endOffset - startOffset)
-            let originalExpression = originalRange.Trim()
+            let originalSource = batchFile.Source.Substring(startOffset, endOffset - startOffset)
+            let originalExpression = originalSource.Trim()
             if String.IsNullOrWhiteSpace originalExpression then
                 invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' does not select a source expression."
             if String.IsNullOrWhiteSpace candidate.Replacement then
                 invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' has an empty replacement."
 
-            let leadingWhitespaceLength = originalRange.Length - originalRange.TrimStart().Length
-            let trailingWhitespaceLength = originalRange.Length - originalRange.TrimEnd().Length
-            let leadingWhitespace = originalRange.Substring(0, leadingWhitespaceLength)
+            let mutatedExpression =
+                match candidate.InstrumentationRange with
+                | None -> candidate.Replacement
+                | Some _ ->
+                    let operatorRange = candidate.Range
+                    let operatorStart = sourceOffset batchFile.Source operatorRange.StartLine operatorRange.StartColumn
+                    let operatorEnd = sourceOffset batchFile.Source operatorRange.EndLine operatorRange.EndColumn
+                    if operatorStart < startOffset || operatorEnd > endOffset || operatorEnd <= operatorStart then
+                        invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' has an operator range outside its instrumentation range."
+
+                    let relativeOperatorStart = operatorStart - startOffset
+                    let relativeOperatorEnd = operatorEnd - startOffset
+                    originalSource.Substring(0, relativeOperatorStart)
+                    + candidate.Replacement
+                    + originalSource.Substring(relativeOperatorEnd)
+
+            let mutatedExpression = mutatedExpression.Trim()
+            if String.IsNullOrWhiteSpace mutatedExpression then
+                invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' does not produce a source expression."
+
+            let leadingWhitespaceLength = originalSource.Length - originalSource.TrimStart().Length
+            let trailingWhitespaceLength = originalSource.Length - originalSource.TrimEnd().Length
+            let leadingWhitespace = originalSource.Substring(0, leadingWhitespaceLength)
             let trailingWhitespace =
                 if trailingWhitespaceLength = 0 then ""
-                else originalRange.Substring(originalRange.Length - trailingWhitespaceLength)
+                else originalSource.Substring(originalSource.Length - trailingWhitespaceLength)
 
             let selector = string indexedCandidate.RuntimeIndex
             let guardedExpression =
-                $"(if System.Environment.GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"{selector}\" then {candidate.Replacement} else {originalExpression})"
+                if originalExpression.Contains('\n') then
+                    let newline = if batchFile.Source.Contains("\r\n", StringComparison.Ordinal) then "\r\n" else "\n"
+                    let conditionalIndent = String(' ', instrumentationRange.StartColumn + 1)
+                    let branchIndent = String(' ', instrumentationRange.StartColumn + 4)
+                    let indentBranch (expression: string) =
+                        let lines = expression.Replace("\r\n", "\n").Split('\n')
+                        lines
+                        |> Array.mapi (fun index line ->
+                            let branchLine =
+                                if index = 0 then "(" + line
+                                else line
+                            let branchLine =
+                                if index = lines.Length - 1 then branchLine + ")"
+                                else branchLine
+                            branchIndent + branchLine)
+                        |> String.concat newline
+
+                    $"(if System.Environment.GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"{selector}\" then{newline}{indentBranch mutatedExpression}{newline}{conditionalIndent}else{newline}{indentBranch originalExpression})"
+                else
+                    $"(if System.Environment.GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"{selector}\" then ({mutatedExpression}) else ({originalExpression}))"
 
             { StartOffset = startOffset
               EndOffset = endOffset

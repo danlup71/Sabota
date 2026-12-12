@@ -5,11 +5,46 @@ open Xunit
 open Sabota.MutationCandidates
 open Sabota.Visitor
 open TestApp
+open FSharp.Compiler.Text
 
 let findMutationCandidates = Sabota.Visitor.findMutationCandidates Map.empty
 
 let mutationCategories = Stub.AllMutationCategories
 let testFile = "test.fs"
+
+let private sourceSlice (source: string) (sourceRange: range) =
+    let lines = source.Split('\n')
+    let offset line column =
+        let precedingLinesLength =
+            lines
+            |> Array.take (line - 1)
+            |> Array.sumBy (fun text -> text.Length + 1)
+        precedingLinesLength + column
+
+    let startOffset = offset sourceRange.StartLine sourceRange.StartColumn
+    let endOffset = offset sourceRange.EndLine sourceRange.EndColumn
+    source.Substring(startOffset, endOffset - startOffset)
+
+let private assertEqualitySpans (source: string) (kind: BuiltInMutation) (operatorText: string) =
+    let candidate =
+        source
+        |> TestApp.parseSource
+        |> findMutationCandidates mutationCategories testFile
+        |> List.find (fun candidate -> candidate.Kind = BuiltIn kind)
+
+    Assert.Equal(operatorText, sourceSlice source candidate.Range)
+
+    match candidate.InstrumentationRange with
+    | Some comparisonRange ->
+        let comparisonSource = sourceSlice source comparisonRange
+        Assert.True(comparisonSource.Length > operatorText.Length)
+        Assert.Contains(operatorText, comparisonSource)
+        Assert.Contains("x", comparisonSource)
+        Assert.Contains("y", comparisonSource)
+        comparisonSource
+    | None ->
+        Assert.Fail("Expected the equality candidate to retain its full comparison range.")
+        ""
 
 
 // --- SynExpr tests: boolean constants ---
@@ -801,3 +836,25 @@ let ``52. only candidates in allowed built-in categories are discovered`` () =
     candidates
     |> TestApp.Assert_Candidates_Count 1
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.EqualityToInequality
+
+[<Fact>]
+let ``53. equality discovery keeps the operator report span and comparison instrumentation span`` () =
+    let source = """
+    module TestModule
+    let isEqual x y = (x = y)
+    """
+
+    assertEqualitySpans source BuiltInMutation.EqualityToInequality "=" |> ignore
+
+[<Fact>]
+let ``54. inequality discovery keeps the operator report span and multiline comparison span`` () =
+    let source = """
+    module TestModule
+    let isNotEqual x y =
+        (x
+         <>
+         y)
+    """
+
+    let comparisonSource = assertEqualitySpans source BuiltInMutation.InequalityToEquality "<>"
+    Assert.Contains("\n", comparisonSource)

@@ -225,7 +225,7 @@ let private rangesOverlap (first: range) (second: range) =
     positionIsBefore (first.StartLine, first.StartColumn) (second.EndLine, second.EndColumn)
     && positionIsBefore (second.StartLine, second.StartColumn) (first.EndLine, first.EndColumn)
 
-let private addCandidate (context: CandidateDiscoveryContext) (kind: MutationKind) (r: range) (replacement: string option) =
+let private addCandidate (context: CandidateDiscoveryContext) (kind: MutationKind) (r: range) (replacement: string option) (instrumentationRange: range option) =
     let isUnionCaseDeclaration =
         match kind with
         | MutationKind.Custom _ -> context.UnionCaseDeclarationRanges |> List.exists (rangesOverlap r)
@@ -237,6 +237,7 @@ let private addCandidate (context: CandidateDiscoveryContext) (kind: MutationKin
               Kind = kind
               File = context.File
               Range = r
+              InstrumentationRange = instrumentationRange
               Original = ""
               Replacement = Option.defaultValue "" replacement
               SurvivorInterpretation = "" }
@@ -245,12 +246,15 @@ let private addCandidate (context: CandidateDiscoveryContext) (kind: MutationKin
         context.Candidates <- candidate :: context.Candidates
 
 let private addCustomCandidate (context: CandidateDiscoveryContext) name replacement range =
-    addCandidate context (MutationKind.Custom name) range (Some replacement)
+    addCandidate context (MutationKind.Custom name) range (Some replacement) None
 
-let private addBuiltInCandidate (context: CandidateDiscoveryContext) kind range =
+let private addBuiltInCandidateWithInstrumentationRange (context: CandidateDiscoveryContext) kind range instrumentationRange =
     let mutationKind = BuiltIn kind
     if context.AllowedBuiltInCategories |> List.contains (getCategory mutationKind) then
-        addCandidate context mutationKind range None
+        addCandidate context mutationKind range None instrumentationRange
+
+let private addBuiltInCandidate (context: CandidateDiscoveryContext) kind range =
+    addBuiltInCandidateWithInstrumentationRange context kind range None
 
 let private tryAddCustomCandidate (context: CandidateDiscoveryContext) (moduleScope: string list) name (definition: MutationDefinition) (expr: SynExpr) =
     if isSameTypeUnionAndPayloadCase context.DiscoveredUnionCases definition then
@@ -268,10 +272,10 @@ let private tryAddCustomCandidate (context: CandidateDiscoveryContext) (moduleSc
                 name
                 (replacementNameForSource context.DiscoveredUnionCases moduleScope definition))
 
-let private checkIdent (context: CandidateDiscoveryContext) (names: string list) (r: range) =
+let private checkIdent (context: CandidateDiscoveryContext) (names: string list) (r: range) (instrumentationRange: range option) =
     match names with
-    | [ "op_Equality" ] | _ :: [ "op_Equality" ] | [ "=" ] -> addBuiltInCandidate context EqualityToInequality r
-    | [ "op_Inequality" ] | _ :: [ "op_Inequality" ] | [ "<>" ] -> addBuiltInCandidate context InequalityToEquality r
+    | [ "op_Equality" ] | _ :: [ "op_Equality" ] | [ "=" ] -> addBuiltInCandidateWithInstrumentationRange context EqualityToInequality r instrumentationRange
+    | [ "op_Inequality" ] | _ :: [ "op_Inequality" ] | [ "<>" ] -> addBuiltInCandidateWithInstrumentationRange context InequalityToEquality r instrumentationRange
     | [ "op_GreaterThan" ] | _ :: [ "op_GreaterThan" ] | [ ">" ] ->
         addBuiltInCandidate context GreaterToGreaterOrEqual r
         addBuiltInCandidate context GreaterToLess r
@@ -363,17 +367,40 @@ let rec private visitPattern (context: CandidateDiscoveryContext) (moduleScope: 
         fields |> List.iter (fun field -> visitPattern context moduleScope field.Pattern)
     | _ -> ()
 
-let private discoverCandidates (context: CandidateDiscoveryContext) (moduleScope: string list) (expr: SynExpr) =
+let private equalityOperatorKind (operatorExpression: SynExpr) =
+    match tryGetIdentifier operatorExpression with
+    | Some (names, _) ->
+        match names with
+        | [ "op_Equality" ] | _ :: [ "op_Equality" ] | [ "=" ] -> Some EqualityToInequality
+        | [ "op_Inequality" ] | _ :: [ "op_Inequality" ] | [ "<>" ] -> Some InequalityToEquality
+        | _ -> None
+    | None -> None
+
+let private tryGetEqualityComparisonRange (expr: SynExpr) =
+    let operatorExpression, comparisonRange =
+        match expr with
+        | SynExpr.App(isInfix = true; funcExpr = operatorExpression; range = comparisonRange) ->
+            Some operatorExpression, Some comparisonRange
+        | SynExpr.App(funcExpr = SynExpr.App(funcExpr = operatorExpression); range = comparisonRange) ->
+            Some operatorExpression, Some comparisonRange
+        | _ -> None, None
+
+    match operatorExpression, comparisonRange with
+    | Some operatorExpression, Some comparisonRange when Option.isSome (equalityOperatorKind operatorExpression) ->
+        Some comparisonRange
+    | _ -> None
+
+let private discoverCandidates (context: CandidateDiscoveryContext) (moduleScope: string list) (instrumentationRange: range option) (expr: SynExpr) =
     match expr with
     | SynExpr.App(funcExpr = f; range = r) ->
         if isSomeIdent f then addBuiltInCandidate context SomeToNone r
         addCustomCandidatesForExpression context moduleScope expr
     | SynExpr.LongIdent(longDotId = synLongIdent; range = m) ->
         let names = synLongIdent.LongIdent |> List.map _.idText
-        checkIdent context names m
+        checkIdent context names m instrumentationRange
         addCustomCandidatesForExpression context moduleScope expr
     | SynExpr.Ident(ident) ->
-        checkIdent context [ ident.idText ] ident.idRange
+        checkIdent context [ ident.idText ] ident.idRange instrumentationRange
         addCustomCandidatesForExpression context moduleScope expr
     | SynExpr.Const(constant = SynConst.Bool(true); range = r) -> addBuiltInCandidate context TrueToFalse r
     | SynExpr.Const(constant = SynConst.Bool(false); range = r) -> addBuiltInCandidate context FalseToTrue r
@@ -464,8 +491,23 @@ let private children (expr: SynExpr) : SynExpr list =
     | _ -> []
 
 let rec private analyzeExpression (context: CandidateDiscoveryContext) (moduleScope: string list) (expr: SynExpr) =
-    discoverCandidates context moduleScope expr
+    analyzeExpressionWithInstrumentationRange context moduleScope None expr
+
+and private analyzeExpressionWithInstrumentationRange (context: CandidateDiscoveryContext) (moduleScope: string list) (instrumentationRange: range option) (expr: SynExpr) =
+    discoverCandidates context moduleScope instrumentationRange expr
     match expr with
+    | SynExpr.App(funcExpr = funcExpr; argExpr = argExpr) ->
+        let operatorInstrumentationRange =
+            match instrumentationRange with
+            | Some range -> Some range
+            | None -> tryGetEqualityComparisonRange expr
+
+        analyzeExpressionWithInstrumentationRange context moduleScope operatorInstrumentationRange funcExpr
+        analyzeExpression context moduleScope argExpr
+    | SynExpr.Paren(expr = innerExpr)
+    | SynExpr.Typed(expr = innerExpr)
+    | SynExpr.DebugPoint(innerExpr = innerExpr) when Option.isSome instrumentationRange ->
+        analyzeExpressionWithInstrumentationRange context moduleScope instrumentationRange innerExpr
     | SynExpr.MatchLambda(matchClauses = clauses) -> clauses |> List.iter (visitMatchClause context moduleScope)
     | SynExpr.Match(expr = e; clauses = clauses)
     | SynExpr.MatchBang(expr = e; clauses = clauses) ->

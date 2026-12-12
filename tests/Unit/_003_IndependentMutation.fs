@@ -1,6 +1,7 @@
 module Tests._003_IndependentMutation
 
 open System
+open System.Diagnostics
 open System.IO
 open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.Text
@@ -515,9 +516,45 @@ let private createBooleanCandidate (file: string) (source: string) (id: int) (mu
       Kind = BuiltIn mutation
       File = file
       Range = range
+      InstrumentationRange = None
       Original = original
       Replacement = replacement
       SurvivorInterpretation = "The tests did not detect the boolean mutation." }
+
+let private createEqualityBatchFile (file: string) (source: string) (allowedBuiltInCategories: MutationCategory list) =
+    let candidates =
+        TestApp.parseSource source
+        |> Sabota.Visitor.findMutationCandidates Map.empty allowedBuiltInCategories file
+        |> List.map (enrich Map.empty)
+
+    assignRuntimeIndices [ { File = file; Source = source; Candidates = candidates } ]
+    |> List.head
+
+let private runFSharpScriptWithMutationIndex (scriptPath: string) (runtimeIndex: string option) =
+    let startInfo = ProcessStartInfo()
+    startInfo.FileName <- "dotnet"
+    startInfo.ArgumentList.Add("fsi")
+    startInfo.ArgumentList.Add("--quiet")
+    startInfo.ArgumentList.Add("--exec")
+    startInfo.ArgumentList.Add(scriptPath)
+    startInfo.WorkingDirectory <- Path.GetDirectoryName scriptPath
+    startInfo.UseShellExecute <- false
+    startInfo.RedirectStandardOutput <- true
+    startInfo.RedirectStandardError <- true
+
+    match runtimeIndex with
+    | Some index -> startInfo.Environment["SABOTA_MUTATION"] <- index
+    | None -> startInfo.Environment.Remove("SABOTA_MUTATION") |> ignore
+
+    use fsiProcess = new Process()
+    fsiProcess.StartInfo <- startInfo
+    Assert.True(fsiProcess.Start(), "Expected F# Interactive to start.")
+    let output = fsiProcess.StandardOutput.ReadToEnd()
+    let error = fsiProcess.StandardError.ReadToEnd()
+    fsiProcess.WaitForExit()
+
+    Assert.True(fsiProcess.ExitCode = 0, $"F# Interactive failed: {error}\nScript:\n{File.ReadAllText scriptPath}")
+    output.Trim()
 
 [<Fact>]
 let ``21. when candidates span files, runtime selectors are unique and reports keep original metadata`` () =
@@ -542,9 +579,9 @@ let ``21. when candidates span files, runtime selectors are unique and reports k
     // Assert
     let runtimeIndices = batchFiles |> List.collect _.Candidates |> List.map _.RuntimeIndex
     Assert.Equal<int list>([ 1; 2; 3 ], runtimeIndices)
-    Assert.Contains("GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"1\" then false else true", instrumentedFirst)
-    Assert.Contains("GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"2\" then true else false", instrumentedFirst)
-    Assert.Contains("GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"3\" then false else true", instrumentedSecond)
+    Assert.Contains("GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"1\" then (false) else (true)", instrumentedFirst)
+    Assert.Contains("GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"2\" then (true) else (false)", instrumentedFirst)
+    Assert.Contains("GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"3\" then (false) else (true)", instrumentedSecond)
 
     let originalCandidate = batchFiles[0].Candidates[0].Candidate
     let result =
@@ -599,8 +636,8 @@ let ``23. when Boolean candidates are discovered from source, their compiler ran
         let instrumented = instrumentMutationFile batchFile
 
         // Assert
-        Assert.Contains("then false else true", instrumented)
-        Assert.Contains("then true else false", instrumented)
+        Assert.Contains("then (false) else (true)", instrumented)
+        Assert.Contains("then (true) else (false)", instrumented)
 
         let parsingOptions = { FSharpParsingOptions.Default with SourceFiles = [| file |] }
         let parseResult =
@@ -609,3 +646,67 @@ let ``23. when Boolean candidates are discovered from source, their compiler ran
         Assert.Empty(parseResult.Diagnostics)
     finally
         TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``24. equality candidates guard whole comparisons and preserve original behavior for other selectors`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let scriptPath = Path.Combine(baseDir, "EqualitySelectors.fsx")
+    let source =
+        "let left x = x\n"
+        + "let right y = y\n"
+        + "let areEqual x y = (left x = right y)\n"
+        + "let areNotEqual x y =\n    (left x\n     <>\n     right y)\n"
+        + "let isEnabled = true\n"
+        + "let isDisabled = false\n"
+
+    try
+        let batchFile = createEqualityBatchFile scriptPath source [ MutationCategory.Equality ]
+        Assert.Equal(2, batchFile.Candidates.Length)
+
+        // Act
+        let instrumented = instrumentMutationFile batchFile
+        let script = instrumented + "\nprintfn \"%b,%b\" (areEqual 1 1) (areNotEqual 1 1)\n"
+        File.WriteAllText(scriptPath, script)
+
+        // Assert - both mutation directions use complete call comparisons.
+        Assert.Contains("then (left x <> right y) else (left x = right y)", instrumented)
+        let normalizedSource = System.Text.RegularExpressions.Regex.Replace(instrumented, @"\s+", " ")
+        Assert.Contains("then (left x = right y) else (left x <> right y)", normalizedSource)
+        Assert.Contains("left x\n", instrumented)
+        Assert.Equal("false,false", runFSharpScriptWithMutationIndex scriptPath (Some "1"))
+        Assert.Equal("true,true", runFSharpScriptWithMutationIndex scriptPath (Some "2"))
+        Assert.Equal("true,false", runFSharpScriptWithMutationIndex scriptPath None)
+        Assert.Equal("true,false", runFSharpScriptWithMutationIndex scriptPath (Some "999"))
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``25. overlapping equality instrumentation spans fail clearly`` () =
+    let file = "overlapping-equality.fs"
+    let source = "let compare x y = x = y"
+    let equalityCandidate =
+        TestApp.parseSource source
+        |> findMutationCandidates file
+        |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.EqualityToInequality)
+        |> enrich Map.empty
+    let comparisonRange =
+        equalityCandidate.InstrumentationRange
+        |> Option.defaultWith (fun () -> failwith "Expected an equality instrumentation range.")
+    let conflictingCandidate =
+        { equalityCandidate with
+            Id = equalityCandidate.Id + 1
+            Kind = BuiltIn BuiltInMutation.TrueToFalse
+            Range = comparisonRange
+            InstrumentationRange = None
+            Original = "x = y"
+            Replacement = "true" }
+    let batchFile =
+        assignRuntimeIndices
+            [ { File = file
+                Source = source
+                Candidates = [ equalityCandidate; conflictingCandidate ] } ]
+        |> List.head
+
+    let error = Assert.Throws<ArgumentException>(fun () -> instrumentMutationFile batchFile |> ignore)
+
+    Assert.Contains("overlap", error.Message)
