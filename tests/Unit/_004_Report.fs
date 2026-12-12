@@ -459,6 +459,34 @@ let ``20. equality mutation reports retain operator identity and operator-level 
         Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewMutated)
 
 [<Fact>]
+let ``22. Option mutation reports retain candidate identity and whole expression previews`` () =
+    let source = "let nested value = Some (Some value)"
+    let candidate =
+        TestApp.parseSource source
+        |> findMutationCandidates Stub.AllMutationCategories "test.fs"
+        |> List.map (enrich Map.empty)
+        |> List.filter (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.SomeToNone)
+        |> List.maxBy (fun candidate -> candidate.Range.EndColumn - candidate.Range.StartColumn)
+    let result =
+        createMutationResult candidate source
+            { Status = Survived
+              Interpretation = candidate.SurvivorInterpretation }
+    let candidateLine = source.Split('\n')[candidate.Range.StartLine - 1]
+    let originalExpression =
+        candidateLine.Substring(candidate.Range.StartColumn, candidate.Range.EndColumn - candidate.Range.StartColumn)
+
+    Assert.Equal("Some (Some value)", originalExpression)
+    Assert.Equal(candidate.Id, result.MutationId)
+    Assert.Equal(candidate.Range, result.Range)
+    Assert.Equal("Some", result.Original)
+    Assert.Equal("None", result.Mutated)
+    Assert.Contains("let nested value = Some (Some value)", result.PreviewOriginal)
+    Assert.Contains("<span class=\"mutation-highlight\">None</span>", result.PreviewMutated)
+    Assert.DoesNotContain("Some (Some value)", result.PreviewMutated)
+    Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewOriginal)
+    Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewMutated)
+
+[<Fact>]
 let ``21. html report groups results by original file and source location`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let reportDir = System.IO.Path.Combine(baseDir, Stub.ReportTestOutputDirectoryName)

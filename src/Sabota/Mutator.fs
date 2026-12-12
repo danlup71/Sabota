@@ -391,7 +391,13 @@ let private conditionalOperatorReplacement (batchFile: MutationBatchFile) (candi
             else qualifiedPrefix
         replacementPrefix + functionName
 
-let private instrumentNestedOperatorMutationFile (categoryName: string) (operatorReplacement: MutationBatchFile -> MutationCandidate -> string -> string) (batchFile: MutationBatchFile) : string =
+let private optionExpressionReplacement (batchFile: MutationBatchFile) (candidate: MutationCandidate) (_: string) =
+    if String.IsNullOrWhiteSpace candidate.Replacement then
+        invalidArg (nameof batchFile) $"Option mutation {candidate.Id} in '{batchFile.File}' has an empty replacement."
+
+    candidate.Replacement
+
+let private instrumentNestedMutationFile (categoryName: string) (candidateReplacement: MutationBatchFile -> MutationCandidate -> string -> string) (batchFile: MutationBatchFile) : string =
     let locatedCandidates =
         batchFile.Candidates
         |> List.map (fun indexedCandidate ->
@@ -399,7 +405,8 @@ let private instrumentNestedOperatorMutationFile (categoryName: string) (operato
             let instrumentationRange =
                 candidate.InstrumentationRange
                 |> Option.defaultWith (fun () ->
-                    invalidArg (nameof batchFile) $"{categoryName} mutation {candidate.Id} in '{batchFile.File}' has no expression instrumentation range.")
+                    if getCategory candidate.Kind = Option then candidate.Range
+                    else invalidArg (nameof batchFile) $"{categoryName} mutation {candidate.Id} in '{batchFile.File}' has no expression instrumentation range.")
             let startOffset = sourceOffset batchFile.Source instrumentationRange.StartLine instrumentationRange.StartColumn
             let endOffset = sourceOffset batchFile.Source instrumentationRange.EndLine instrumentationRange.EndColumn
 
@@ -471,19 +478,24 @@ let private instrumentNestedOperatorMutationFile (categoryName: string) (operato
             |> List.map (fun located ->
                 let indexedCandidate = located.IndexedCandidate
                 let candidate = indexedCandidate.Candidate
-                let operatorStart = sourceOffset batchFile.Source candidate.Range.StartLine candidate.Range.StartColumn
-                let operatorEnd = sourceOffset batchFile.Source candidate.Range.EndLine candidate.Range.EndColumn
-                if operatorStart < group.StartOffset || operatorEnd > group.EndOffset || operatorEnd <= operatorStart then
-                    invalidArg (nameof batchFile) $"{categoryName} mutation {candidate.Id} in '{batchFile.File}' has an operator range outside its expression instrumentation range."
+                let candidateStart = sourceOffset batchFile.Source candidate.Range.StartLine candidate.Range.StartColumn
+                let candidateEnd = sourceOffset batchFile.Source candidate.Range.EndLine candidate.Range.EndColumn
+                if candidateStart < group.StartOffset || candidateEnd > group.EndOffset || candidateEnd <= candidateStart then
+                    invalidArg (nameof batchFile) $"{categoryName} mutation {candidate.Id} in '{batchFile.File}' has a candidate range outside its expression instrumentation range."
 
-                let originalOperator = batchFile.Source.Substring(operatorStart, operatorEnd - operatorStart)
-                let mutatedOperator = operatorReplacement batchFile candidate originalOperator
-                let operatorEdit =
-                    { StartOffset = operatorStart - group.StartOffset
-                      EndOffset = operatorEnd - group.StartOffset
-                      CandidateIds = [ candidate.Id ]
-                      ReplacementText = mutatedOperator }
-                let mutatedExpression = applyEdits originalSource (operatorEdit :: children) |> fun expression -> expression.Trim()
+                let originalCandidateSource = batchFile.Source.Substring(candidateStart, candidateEnd - candidateStart)
+                let candidateReplacementText = candidateReplacement batchFile candidate originalCandidateSource
+                let mutatedExpression =
+                    if candidateStart = group.StartOffset && candidateEnd = group.EndOffset then
+                        candidateReplacementText
+                    else
+                        let candidateEdit =
+                            { StartOffset = candidateStart - group.StartOffset
+                              EndOffset = candidateEnd - group.StartOffset
+                              CandidateIds = [ candidate.Id ]
+                              ReplacementText = candidateReplacementText }
+                        applyEdits originalSource (candidateEdit :: children)
+                    |> fun expression -> expression.Trim()
                 if String.IsNullOrWhiteSpace mutatedExpression then
                     invalidArg (nameof batchFile) $"{categoryName} mutation {candidate.Id} in '{batchFile.File}' does not produce a source expression."
                 indexedCandidate.RuntimeIndex, mutatedExpression)
@@ -683,9 +695,11 @@ let private instrumentMutationFileWithoutArithmetic (batchFile: MutationBatchFil
 let instrumentMutationFile (batchFile: MutationBatchFile) : string =
     match batchFile.Candidates with
     | _ :: _ when batchFile.Candidates |> List.forall (fun indexed -> getCategory indexed.Candidate.Kind = Arithmetic) ->
-        instrumentNestedOperatorMutationFile "Arithmetic" arithmeticOperatorReplacement batchFile
+        instrumentNestedMutationFile "Arithmetic" arithmeticOperatorReplacement batchFile
     | _ :: _ when batchFile.Candidates |> List.forall (fun indexed -> getCategory indexed.Candidate.Kind = Conditional) ->
-        instrumentNestedOperatorMutationFile "Conditional" conditionalOperatorReplacement batchFile
+        instrumentNestedMutationFile "Conditional" conditionalOperatorReplacement batchFile
+    | _ :: _ when batchFile.Candidates |> List.forall (fun indexed -> getCategory indexed.Candidate.Kind = Option) ->
+        instrumentNestedMutationFile "Option" optionExpressionReplacement batchFile
     | _ -> instrumentMutationFileWithoutArithmetic batchFile
 
 /// Summarize candidates discovered from the retained per-file source data.

@@ -537,6 +537,25 @@ let ``33. discover SomeToNone in nested Option expression`` () =
     |> TestApp.Assert_MutationKind_Contains BuiltInMutation.SomeToNone
 
 [<Fact>]
+let ``Option candidates retain complete simple qualified and nested Some applications`` () =
+    let source =
+        "let simple value = Some value\n"
+        + "let nested value = Some (Some value)\n"
+        + "let qualified value = Option.Some value"
+    let candidates =
+        source
+        |> TestApp.parseSource
+        |> findMutationCandidates [ MutationCategory.Option ] testFile
+    Assert.Equal(4, candidates.Length)
+
+    let someExpressions =
+        candidates
+        |> List.filter (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.SomeToNone)
+        |> List.map (fun candidate -> sourceSlice source candidate.Range)
+
+    Assert.Equal<string list>([ "Some value"; "Some (Some value)"; "Some value"; "Option.Some value" ], someExpressions)
+
+[<Fact>]
 let ``34. discover SomeToNone in record update expression`` () =
     // Arrange
     """

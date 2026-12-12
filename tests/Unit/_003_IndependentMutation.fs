@@ -845,6 +845,7 @@ let ``27. categories build in isolated batches and select their own runtime indi
         "let calculate left middle right = left + middle * right"
         "let conjunction left right = left && right"
         "let disjunction left right = left || right"
+        "let nestedOption value = Some (Some value)"
     ])
 
     let testProjectDefinition =
@@ -900,6 +901,9 @@ let ``27. categories build in isolated batches and select their own runtime indi
         ""
         "[<Fact>]"
         "let ``logical disjunction preserves true result`` () = Assert.True(Product.disjunction false true)"
+        ""
+        "[<Fact>]"
+        "let ``nested option preserves its payload`` () = Assert.Equal(Some (Some 1), Product.nestedOption 1)"
         ""
         "[<Fact>]"
         "let ``greater comparison distinguishes direction`` () = Assert.True(Product.greater 2 1)"
@@ -1081,6 +1085,34 @@ let ``27. categories build in isolated batches and select their own runtime indi
         let conditionalBuildCount =
             System.Text.RegularExpressions.Regex.Matches(conditionalOutput.ToString(), "Building instrumented test project:").Count
         Assert.Equal(1, conditionalBuildCount)
+
+        let optionWorkspace =
+            match createWorkspace { config with Categories = [ MutationCategory.Option ] } with
+            | Result.Ok workspace -> workspace
+            | Result.Error error -> failwith $"Could not prepare the Option workspace: {error}"
+
+        let optionOutput = new StringWriter()
+        let optionResult =
+            try
+                Console.SetOut(optionOutput)
+                runMutationAnalysis optionWorkspace
+            finally
+                Console.SetOut(originalOutput)
+
+        match optionResult with
+        | Result.Error error -> Assert.Fail($"Option mutation analysis failed: {error}")
+        | Result.Ok runResult ->
+            Assert.Equal(2, runResult.runResult.Length)
+            Assert.All(runResult.runResult, fun mutation -> Assert.Equal(Killed, mutation.Outcome.Status))
+            Assert.All(runResult.runResult, fun mutation ->
+                Assert.Equal("Some", mutation.Original)
+                Assert.Equal("None", mutation.Mutated)
+                Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewOriginal)
+                Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewMutated))
+
+        let optionBuildCount =
+            System.Text.RegularExpressions.Regex.Matches(optionOutput.ToString(), "Building instrumented test project:").Count
+        Assert.Equal(1, optionBuildCount)
 
         let invalidProductProject =
             productProject.Replace(
@@ -1318,3 +1350,29 @@ let ``34. crossing Conditional instrumentation spans fail clearly`` () =
 
     Assert.Contains("Conditional", error.Message)
     Assert.Contains("overlap", error.Message)
+
+[<Fact>]
+let ``35. nested Option selectors change only their selected Some construction`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let scriptPath = Path.Combine(baseDir, "OptionSelectors.fsx")
+    let source =
+        "let mutable evaluations = 0\n"
+        + "let mark value = evaluations <- evaluations + 1; value\n"
+        + "let nested value = Some (Some (mark value))\n"
+
+    try
+        let batchFile = createMutationBatchFile scriptPath source [ MutationCategory.Option ]
+        Assert.Equal(2, batchFile.Candidates.Length)
+
+        let indexedCandidates = batchFile.Candidates |> List.sortBy (fun indexed -> indexed.Candidate.Range.EndColumn - indexed.Candidate.Range.StartColumn)
+        let innerCandidate = List.head indexedCandidates
+        let outerCandidate = List.last indexedCandidates
+        let instrumented = instrumentMutationFile batchFile
+        File.WriteAllText(scriptPath, instrumented + "\nprintfn \"%A,%d\" (nested 1) evaluations\n")
+
+        Assert.Equal("Some (Some 1),1", runFSharpScriptWithMutationIndex scriptPath None)
+        Assert.Equal("Some (Some 1),1", runFSharpScriptWithMutationIndex scriptPath (Some "999"))
+        Assert.Equal("None,0", runFSharpScriptWithMutationIndex scriptPath (Some(string outerCandidate.RuntimeIndex)))
+        Assert.Equal("Some None,0", runFSharpScriptWithMutationIndex scriptPath (Some(string innerCandidate.RuntimeIndex)))
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
