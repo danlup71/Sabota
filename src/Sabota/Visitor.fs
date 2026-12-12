@@ -43,15 +43,61 @@ let rec private tryGetIdentifier (expr: SynExpr) =
     | SynExpr.Paren(expr = innerExpr) -> tryGetIdentifier innerExpr
     | _ -> None
 
-let private identifierMatches (configuredName: string) (names: string list) =
-    let configuredNames = configuredName.Split('.', System.StringSplitOptions.RemoveEmptyEntries) |> Array.toList
-    configuredNames = names
+let private matchingUnionCases (discoveredUnionCases: DiscoveredUnionCase list) (configuredName: string) =
+    discoveredUnionCases
+    |> List.filter (fun unionCase ->
+        configuredName = unionCase.Name || configuredName = unionCase.Original)
 
-let private addCandidateForExpression (name: string) (definition: MutationDefinition) (hasMatchingDuPayloadTypes: bool) (processedFunctionRanges: Set<SourceRangeKey>) (expr: SynExpr) : CandidateForExpressionResult =
+let private scopeContains (moduleScope: string list) (unionCaseScope: string) =
+    let moduleScopeName = String.concat "." moduleScope
+    unionCaseScope = ""
+    || moduleScopeName = unionCaseScope
+    || moduleScopeName.StartsWith(unionCaseScope + ".", System.StringComparison.Ordinal)
+
+let private closestVisibleUnionCaseScope (discoveredUnionCases: DiscoveredUnionCase list) (moduleScope: string list) (caseName: string) =
+    discoveredUnionCases
+    |> List.filter (fun unionCase -> unionCase.Original = caseName && scopeContains moduleScope unionCase.ScopeName)
+    |> List.map _.ScopeName
+    |> List.distinct
+    |> List.sortByDescending (fun scope -> scope.Split('.', System.StringSplitOptions.RemoveEmptyEntries).Length)
+    |> List.tryHead
+
+let private splitConfiguredName (configuredName: string) =
+    configuredName.Split('.', System.StringSplitOptions.RemoveEmptyEntries) |> Array.toList
+
+let private mutationScopeMatches (discoveredUnionCases: DiscoveredUnionCase list) (moduleScope: string list) (definition: MutationDefinition) =
+    let qualifiedName =
+        if definition.Original.Contains('.') then definition.Original
+        else definition.Replacement
+    let originalCaseName = splitConfiguredName definition.Original |> List.last
+    let closestScope = closestVisibleUnionCaseScope discoveredUnionCases moduleScope originalCaseName
+
+    matchingUnionCases discoveredUnionCases qualifiedName
+    |> List.exists (fun unionCase -> Some unionCase.ScopeName = closestScope)
+
+let private identifierMatches (discoveredUnionCases: DiscoveredUnionCase list) (moduleScope: string list) (definition: MutationDefinition) (names: string list) =
+    let configuredNames = splitConfiguredName definition.Original
+    let isExactMatch = configuredNames = names
+    let isQualifiedSuffixMatch =
+        configuredNames.Length > names.Length
+        && List.skip (configuredNames.Length - names.Length) configuredNames = names
+    let hasQualifiedMutationName = definition.Original.Contains('.') || definition.Replacement.Contains('.')
+    let mutationNameLength =
+        max (splitConfiguredName definition.Original).Length (splitConfiguredName definition.Replacement).Length
+    let isSourceNameShorterThanMutation = names.Length < mutationNameLength
+
+    if not (isExactMatch || isQualifiedSuffixMatch) then
+        false
+    elif hasQualifiedMutationName && isSourceNameShorterThanMutation then
+        mutationScopeMatches discoveredUnionCases moduleScope definition
+    else
+        true
+
+let private addCandidateForExpression (discoveredUnionCases: DiscoveredUnionCase list) (moduleScope: string list) (name: string) (definition: MutationDefinition) (hasMatchingDuPayloadTypes: bool) (processedFunctionRanges: Set<SourceRangeKey>) (expr: SynExpr) : CandidateForExpressionResult =
     match expr with
     | SynExpr.App(funcExpr = funcExpr; range = r) ->
         match tryGetIdentifier funcExpr with
-        | Some (names, functionRange) when identifierMatches definition.Original names ->
+        | Some (names, functionRange) when identifierMatches discoveredUnionCases moduleScope definition names ->
             let candidateRange =
                 if hasMatchingDuPayloadTypes then functionRange
                 else r
@@ -63,7 +109,7 @@ let private addCandidateForExpression (name: string) (definition: MutationDefini
     | SynExpr.Ident ident ->
         let r = ident.idRange
         if not (processedFunctionRanges.Contains(rangeKey r))
-           && identifierMatches definition.Original [ ident.idText ] then
+           && identifierMatches discoveredUnionCases moduleScope definition [ ident.idText ] then
             { CandidateRange = Some r
               ProcessedFunctionRanges = processedFunctionRanges }
         else
@@ -72,7 +118,7 @@ let private addCandidateForExpression (name: string) (definition: MutationDefini
     | SynExpr.LongIdent(longDotId = synLongIdent; range = r) ->
         let names = synLongIdent.LongIdent |> List.map _.idText
         if not (processedFunctionRanges.Contains(rangeKey r))
-           && identifierMatches definition.Original names then
+           && identifierMatches discoveredUnionCases moduleScope definition names then
             { CandidateRange = Some r
               ProcessedFunctionRanges = processedFunctionRanges }
         else
@@ -81,11 +127,6 @@ let private addCandidateForExpression (name: string) (definition: MutationDefini
     | _ ->
         { CandidateRange = None
           ProcessedFunctionRanges = processedFunctionRanges }
-
-let private matchingUnionCases (discoveredUnionCases: DiscoveredUnionCase list) (configuredName: string) =
-    discoveredUnionCases
-    |> List.filter (fun unionCase ->
-        configuredName = unionCase.Name || configuredName = unionCase.Original)
 
 let private hasMatchingPayloadTypes (discoveredUnionCases: DiscoveredUnionCase list) (originalName: string) (replacementName: string) =
     let originalCases = matchingUnionCases discoveredUnionCases originalName
@@ -110,17 +151,72 @@ let private sameUnionAndSamePayload (originalCase: DiscoveredUnionCase) (replace
     originalCase.UnionTypeName = replacementCase.UnionTypeName
     && originalCase.PayloadTypes = replacementCase.PayloadTypes
 
+let private hasAmbiguousUnqualifiedName (configuredName: string) (cases: DiscoveredUnionCase list) =
+    not (configuredName.Contains('.'))
+    && (cases |> List.map _.UnionTypeName |> List.distinct |> List.length) > 1
+
+let private canIdentifyPatternCase (discoveredUnionCases: DiscoveredUnionCase list) (names: string list) =
+    match names with
+    | [ caseName ] ->
+        let unionTypeCount =
+            discoveredUnionCases
+            |> List.filter (fun unionCase -> unionCase.Original = caseName)
+            |> List.map _.UnionTypeName
+            |> List.distinct
+            |> List.length
+
+        unionTypeCount <= 1
+    | _ -> true
+
 let private isSameTypeUnionAndPayloadCase (discoveredUnionCases: DiscoveredUnionCase list) (definition: MutationDefinition) =
     let originalCases = matchingUnionCases discoveredUnionCases definition.Original
     let replacementCases = matchingUnionCases discoveredUnionCases definition.Replacement
-
-    if notTheSameUnion originalCases replacementCases then
-        false
-    else
+    let hasCompatibleCasePair =
         originalCases
         |> List.exists (fun originalCase ->
             replacementCases
             |> List.exists (sameUnionAndSamePayload originalCase))
+
+    if not hasCompatibleCasePair then
+        false
+    elif notTheSameUnion originalCases replacementCases then
+        hasAmbiguousUnqualifiedName definition.Original originalCases
+        || hasAmbiguousUnqualifiedName definition.Replacement replacementCases
+    else
+        true
+
+let private replacementNameForSource (discoveredUnionCases: DiscoveredUnionCase list) (moduleScope: string list) (definition: MutationDefinition) =
+    if not (definition.Replacement.Contains('.')) then
+        definition.Replacement
+    else
+        let originalCases = matchingUnionCases discoveredUnionCases definition.Original
+        let replacementCases = matchingUnionCases discoveredUnionCases definition.Replacement
+
+        let relativeNameForUnionCase (unionCase: DiscoveredUnionCase) =
+            let targetScope = splitConfiguredName unionCase.ScopeName
+            let rec commonScopeLength sourceScope targetScope =
+                match sourceScope, targetScope with
+                | sourcePart :: remainingSource, targetPart :: remainingTarget when sourcePart = targetPart ->
+                    1 + commonScopeLength remainingSource remainingTarget
+                | _ -> 0
+
+            let commonScopeLength = commonScopeLength moduleScope targetScope
+            let typeName = splitConfiguredName unionCase.UnionTypeName
+            let typePath =
+                if targetScope.Length <= typeName.Length
+                   && List.take targetScope.Length typeName = targetScope then
+                    List.skip targetScope.Length typeName
+                else
+                    typeName
+            let relativeScope = List.skip commonScopeLength targetScope
+            String.concat "." (relativeScope @ typePath @ [ unionCase.Original ])
+
+        replacementCases
+        |> List.tryFind (fun replacementCase ->
+            originalCases
+            |> List.exists (fun originalCase -> sameUnionAndSamePayload originalCase replacementCase))
+        |> Option.map relativeNameForUnionCase
+        |> Option.defaultValue definition.Replacement
 
 let private positionIsBefore (line, column) (otherLine, otherColumn) =
     line < otherLine || (line = otherLine && column < otherColumn)
@@ -129,7 +225,7 @@ let private rangesOverlap (first: range) (second: range) =
     positionIsBefore (first.StartLine, first.StartColumn) (second.EndLine, second.EndColumn)
     && positionIsBefore (second.StartLine, second.StartColumn) (first.EndLine, first.EndColumn)
 
-let private addCandidate (context: CandidateDiscoveryContext) (kind: MutationKind) (r: range) =
+let private addCandidate (context: CandidateDiscoveryContext) (kind: MutationKind) (r: range) (replacement: string option) =
     let isUnionCaseDeclaration =
         match kind with
         | MutationKind.Custom _ -> context.UnionCaseDeclarationRanges |> List.exists (rangesOverlap r)
@@ -142,28 +238,35 @@ let private addCandidate (context: CandidateDiscoveryContext) (kind: MutationKin
               File = context.File
               Range = r
               Original = ""
-              Replacement = ""
+              Replacement = Option.defaultValue "" replacement
               SurvivorInterpretation = "" }
 
         context.NextId <- context.NextId + 1
         context.Candidates <- candidate :: context.Candidates
 
+let private addCustomCandidate (context: CandidateDiscoveryContext) name replacement range =
+    addCandidate context (MutationKind.Custom name) range (Some replacement)
+
 let private addBuiltInCandidate (context: CandidateDiscoveryContext) kind range =
     let mutationKind = BuiltIn kind
     if context.AllowedBuiltInCategories |> List.contains (getCategory mutationKind) then
-        addCandidate context mutationKind range
+        addCandidate context mutationKind range None
 
-let private tryAddCustomCandidate (context: CandidateDiscoveryContext) name (definition: MutationDefinition) (expr: SynExpr) =
+let private tryAddCustomCandidate (context: CandidateDiscoveryContext) (moduleScope: string list) name (definition: MutationDefinition) (expr: SynExpr) =
     if isSameTypeUnionAndPayloadCase context.DiscoveredUnionCases definition then
         let hasMatchingDuPayloadTypes =
             hasMatchingPayloadTypes context.DiscoveredUnionCases definition.Original definition.Replacement
 
         let result =
-            addCandidateForExpression name definition hasMatchingDuPayloadTypes context.ProcessedFunctionRanges expr
+            addCandidateForExpression context.DiscoveredUnionCases moduleScope name definition hasMatchingDuPayloadTypes context.ProcessedFunctionRanges expr
 
         context.ProcessedFunctionRanges <- result.ProcessedFunctionRanges
         result.CandidateRange
-        |> Option.iter (addCandidate context (MutationKind.Custom name))
+        |> Option.iter (
+            addCustomCandidate
+                context
+                name
+                (replacementNameForSource context.DiscoveredUnionCases moduleScope definition))
 
 let private checkIdent (context: CandidateDiscoveryContext) (names: string list) (r: range) =
     match names with
@@ -211,22 +314,67 @@ let private isNotIdent (expr: SynExpr) : bool =
         | _ -> false
     | _ -> false
 
-let private addCustomCandidatesForExpression (context: CandidateDiscoveryContext) (expr: SynExpr) =
+let private addCustomCandidatesForExpression (context: CandidateDiscoveryContext) (moduleScope: string list) (expr: SynExpr) =
     context.AllowedCustomMutations
-    |> Map.iter (fun name definition -> tryAddCustomCandidate context name definition expr)
+    |> Map.iter (fun name definition -> tryAddCustomCandidate context moduleScope name definition expr)
 
-let private discoverCandidates (context: CandidateDiscoveryContext) (expr: SynExpr) =
+let private rangeForLongIdent (synLongIdent: SynLongIdent) =
+    match synLongIdent.LongIdent with
+    | [] -> synLongIdent.Range
+    | identifiers ->
+        let first = List.head identifiers
+        let last = List.last identifiers
+        Range.mkRange first.idRange.FileName first.idRange.Start last.idRange.End
+
+let private tryAddCustomCandidateForPattern (context: CandidateDiscoveryContext) (moduleScope: string list) name (definition: MutationDefinition) (names: string list) (r: range) =
+    if canIdentifyPatternCase context.DiscoveredUnionCases names
+       && identifierMatches context.DiscoveredUnionCases moduleScope definition names
+       && isSameTypeUnionAndPayloadCase context.DiscoveredUnionCases definition then
+        addCustomCandidate
+            context
+            name
+            (replacementNameForSource context.DiscoveredUnionCases moduleScope definition)
+            r
+
+let rec private visitPattern (context: CandidateDiscoveryContext) (moduleScope: string list) (pattern: SynPat) =
+    match pattern with
+    | SynPat.LongIdent(longDotId = synLongIdent; argPats = argPats) ->
+        let names = synLongIdent.LongIdent |> List.map _.idText
+        let nameRange = rangeForLongIdent synLongIdent
+
+        context.AllowedCustomMutations
+        |> Map.iter (fun name definition -> tryAddCustomCandidateForPattern context moduleScope name definition names nameRange)
+
+        argPats.Patterns |> List.iter (visitPattern context moduleScope)
+    | SynPat.ArrayOrList(elementPats = patterns)
+    | SynPat.Tuple(elementPats = patterns)
+    | SynPat.Ands(pats = patterns) ->
+        patterns |> List.iter (visitPattern context moduleScope)
+    | SynPat.Paren(pat = pattern)
+    | SynPat.Typed(pat = pattern)
+    | SynPat.Attrib(pat = pattern) ->
+        visitPattern context moduleScope pattern
+    | SynPat.Or(lhsPat = left; rhsPat = right)
+    | SynPat.ListCons(lhsPat = left; rhsPat = right)
+    | SynPat.As(lhsPat = left; rhsPat = right) ->
+        visitPattern context moduleScope left
+        visitPattern context moduleScope right
+    | SynPat.Record(fieldPats = fields) ->
+        fields |> List.iter (fun field -> visitPattern context moduleScope field.Pattern)
+    | _ -> ()
+
+let private discoverCandidates (context: CandidateDiscoveryContext) (moduleScope: string list) (expr: SynExpr) =
     match expr with
     | SynExpr.App(funcExpr = f; range = r) ->
         if isSomeIdent f then addBuiltInCandidate context SomeToNone r
-        addCustomCandidatesForExpression context expr
+        addCustomCandidatesForExpression context moduleScope expr
     | SynExpr.LongIdent(longDotId = synLongIdent; range = m) ->
         let names = synLongIdent.LongIdent |> List.map _.idText
         checkIdent context names m
-        addCustomCandidatesForExpression context expr
+        addCustomCandidatesForExpression context moduleScope expr
     | SynExpr.Ident(ident) ->
         checkIdent context [ ident.idText ] ident.idRange
-        addCustomCandidatesForExpression context expr
+        addCustomCandidatesForExpression context moduleScope expr
     | SynExpr.Const(constant = SynConst.Bool(true); range = r) -> addBuiltInCandidate context TrueToFalse r
     | SynExpr.Const(constant = SynConst.Bool(false); range = r) -> addBuiltInCandidate context FalseToTrue r
     | SynExpr.ArrayOrListComputed(isArray = false; range = r) -> addBuiltInCandidate context ReturnListValueToEmpty r
@@ -237,9 +385,6 @@ let private discoverCandidates (context: CandidateDiscoveryContext) (expr: SynEx
         | _ ->
             addBuiltInCandidate context ConditionToNotCondition condition.Range
     | _ -> ()
-
-let private expressionsInMatchClause (SynMatchClause(whenExpr = whenOpt; resultExpr = resultExpr)) =
-    (whenOpt |> Option.toList) @ [ resultExpr ]
 
 let private expressionsInBinding (SynBinding(expr = expr)) =
     [ expr ]
@@ -289,14 +434,8 @@ let private children (expr: SynExpr) : SynExpr list =
         [ e1; e2; e3 ]
     | SynExpr.ForEach(enumExpr = e1; bodyExpr = e2) ->
         [ e1; e2 ]
-    | SynExpr.MatchLambda(matchClauses = clauses) -> clauses |> List.collect expressionsInMatchClause
-    | SynExpr.Match(expr = e; clauses = clauses)
-    | SynExpr.MatchBang(expr = e; clauses = clauses) ->
-        e :: (clauses |> List.collect expressionsInMatchClause)
     | SynExpr.LetOrUse(synLetOrUse) ->
         (synLetOrUse.Bindings |> List.collect expressionsInBinding) @ [ synLetOrUse.Body ]
-    | SynExpr.TryWith(tryExpr = e1; withCases = clauses) ->
-        e1 :: (clauses |> List.collect expressionsInMatchClause)
     | SynExpr.TryFinally(tryExpr = e1; finallyExpr = e2) ->
         [ e1; e2 ]
     | SynExpr.Sequential(expr1 = e1; expr2 = e2) ->
@@ -324,42 +463,61 @@ let private children (expr: SynExpr) : SynExpr list =
             | _ -> None)
     | _ -> []
 
-let rec private analyzeExpression (context: CandidateDiscoveryContext) (expr: SynExpr) =
-    discoverCandidates context expr
-    children expr |> List.iter (analyzeExpression context)
+let rec private analyzeExpression (context: CandidateDiscoveryContext) (moduleScope: string list) (expr: SynExpr) =
+    discoverCandidates context moduleScope expr
+    match expr with
+    | SynExpr.MatchLambda(matchClauses = clauses) -> clauses |> List.iter (visitMatchClause context moduleScope)
+    | SynExpr.Match(expr = e; clauses = clauses)
+    | SynExpr.MatchBang(expr = e; clauses = clauses) ->
+        analyzeExpression context moduleScope e
+        clauses |> List.iter (visitMatchClause context moduleScope)
+    | SynExpr.TryWith(tryExpr = e; withCases = clauses) ->
+        analyzeExpression context moduleScope e
+        clauses |> List.iter (visitMatchClause context moduleScope)
+    | _ -> children expr |> List.iter (analyzeExpression context moduleScope)
 
-and private visitMatchClause (context: CandidateDiscoveryContext) (SynMatchClause(whenExpr = whenOpt; resultExpr = e)) =
-    whenOpt |> Option.iter (analyzeExpression context)
-    analyzeExpression context e
+and private visitMatchClause (context: CandidateDiscoveryContext) (moduleScope: string list) (SynMatchClause(pat = pattern; whenExpr = whenOpt; resultExpr = e)) =
+    visitPattern context moduleScope pattern
+    whenOpt |> Option.iter (analyzeExpression context moduleScope)
+    analyzeExpression context moduleScope e
 
-and private visitBinding (context: CandidateDiscoveryContext) (SynBinding(expr = e)) =
-    analyzeExpression context e
+and private visitBinding (context: CandidateDiscoveryContext) (moduleScope: string list) (SynBinding(expr = e)) =
+    analyzeExpression context moduleScope e
 
-and private visitMemberDefn (context: CandidateDiscoveryContext) (defn: SynMemberDefn) =
+and private visitMemberDefn (context: CandidateDiscoveryContext) (moduleScope: string list) (defn: SynMemberDefn) =
     match defn with
-    | SynMemberDefn.Member(memberDefn = b) -> visitBinding context b
-    | SynMemberDefn.LetBindings(bindings = bs; trivia = _) -> bs |> List.iter (visitBinding context)
-    | SynMemberDefn.AutoProperty(synExpr = e) -> analyzeExpression context e
-    | SynMemberDefn.Interface(members = Some ms) -> ms |> List.iter (visitMemberDefn context)
-    | SynMemberDefn.NestedType(typeDefn = typeDefn) -> visitTypeDefn context typeDefn
+    | SynMemberDefn.Member(memberDefn = b) -> visitBinding context moduleScope b
+    | SynMemberDefn.LetBindings(bindings = bs; trivia = _) -> bs |> List.iter (visitBinding context moduleScope)
+    | SynMemberDefn.AutoProperty(synExpr = e) -> analyzeExpression context moduleScope e
+    | SynMemberDefn.Interface(members = Some ms) -> ms |> List.iter (visitMemberDefn context moduleScope)
+    | SynMemberDefn.NestedType(typeDefn = typeDefn) -> visitTypeDefn context moduleScope typeDefn
     | _ -> ()
 
-and private visitTypeDefn (context: CandidateDiscoveryContext) (SynTypeDefn(typeRepr = repr; members = members)) =
-    members |> List.iter (visitMemberDefn context)
+and private visitTypeDefn (context: CandidateDiscoveryContext) (moduleScope: string list) (SynTypeDefn(typeRepr = repr; members = members)) =
+    members |> List.iter (visitMemberDefn context moduleScope)
     match repr with
-    | SynTypeDefnRepr.ObjectModel(members = ms) -> ms |> List.iter (visitMemberDefn context)
+    | SynTypeDefnRepr.ObjectModel(members = ms) -> ms |> List.iter (visitMemberDefn context moduleScope)
     | _ -> ()
 
-and private visitDecl (context: CandidateDiscoveryContext) (decl: SynModuleDecl) =
+and private visitDecl (context: CandidateDiscoveryContext) (moduleScope: string list) (decl: SynModuleDecl) =
     match decl with
-    | SynModuleDecl.Let(bindings = bs; trivia = _) -> bs |> List.iter (visitBinding context)
-    | SynModuleDecl.Expr(expr = e) -> analyzeExpression context e
-    | SynModuleDecl.NestedModule(decls = decls) -> decls |> List.iter (visitDecl context)
-    | SynModuleDecl.Types(typeDefns = typeDefns) -> typeDefns |> List.iter (visitTypeDefn context)
+    | SynModuleDecl.Let(bindings = bs; trivia = _) -> bs |> List.iter (visitBinding context moduleScope)
+    | SynModuleDecl.Expr(expr = e) -> analyzeExpression context moduleScope e
+    | SynModuleDecl.NestedModule(moduleInfo = SynComponentInfo(longId = moduleLongId); decls = decls) ->
+        let nestedScope = moduleLongId |> List.map _.idText |> UnionDiscovery.appendModulePath moduleScope
+        decls |> List.iter (visitDecl context nestedScope)
+    | SynModuleDecl.Types(typeDefns = typeDefns) -> typeDefns |> List.iter (visitTypeDefn context moduleScope)
     | _ -> ()
 
-and private visitModule (context: CandidateDiscoveryContext) (SynModuleOrNamespace(decls = decls)) =
-    decls |> List.iter (visitDecl context)
+and private visitModule (context: CandidateDiscoveryContext) (SynModuleOrNamespace(longId = moduleLongId; kind = kind; decls = decls)) =
+    let moduleScope =
+        match kind with
+        | SynModuleOrNamespaceKind.NamedModule
+        | SynModuleOrNamespaceKind.DeclaredNamespace -> moduleLongId |> List.map _.idText
+        | SynModuleOrNamespaceKind.AnonModule
+        | SynModuleOrNamespaceKind.GlobalNamespace -> []
+
+    decls |> List.iter (visitDecl context moduleScope)
 
 let private visitParsedInput (context: CandidateDiscoveryContext) (parsedInput: ParsedInput) =
     match parsedInput with

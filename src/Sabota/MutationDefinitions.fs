@@ -150,4 +150,8 @@ let enrich (customDefinitions: Map<string, MutationDefinition>) (candidate:Mutat
     let definition =
         getDefinition customDefinitions candidate.Kind
 
-    { candidate with Replacement = definition.Replacement; Original = definition.Original; SurvivorInterpretation = definition.SurvivorInterpretation }
+    let replacement =
+        if candidate.Replacement = "" then definition.Replacement
+        else candidate.Replacement
+
+    { candidate with Replacement = replacement; Original = definition.Original; SurvivorInterpretation = definition.SurvivorInterpretation }

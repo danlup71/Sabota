@@ -628,3 +628,250 @@ let ``24. when generated mutation names repeat across modules, the scoped mutati
         |> ignore
     finally
         TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``25. when a custom union case appears in a match pattern, the case label is a candidate`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let source =
+        "type PayloadResult = | PayloadSuccess of string | PayloadAlternative of string\n"
+        + "let value result =\n"
+        + "    match result with\n"
+        + "    | PayloadSuccess text -> text\n"
+        + "    | PayloadAlternative text -> text"
+    let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, source)
+    let mutationName = "PayloadSuccessToPayloadAlternative"
+    let mutationDefinition =
+        { Original = "PayloadSuccess"
+          Replacement = "PayloadAlternative"
+          Description = mutationName
+          SurvivorInterpretation = "The tests did not detect that PayloadSuccess became PayloadAlternative." }
+    let mutations = Map.ofList [ mutationName, mutationDefinition ]
+
+    try
+        // Act
+        let candidates =
+            Sabota.Mutator.discoverMutationsForFile
+                mutations
+                filePath
+                [ MutationCategory.Custom mutationName ]
+
+        // Assert
+        candidates
+        |> TestApp.Assert_Candidates_Count 1
+        |> TestApp.Assert_CustomMutationKind_Has mutationName
+        |> List.head
+        |> Sabota.Files.applyMutation
+        |> ignore
+
+        filePath
+        |> TestApp.Assert_FileContent_Equal (
+            source.Replace("| PayloadSuccess text ->", "| PayloadAlternative text ->"))
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``26. when a legacy unqualified case name is ambiguous, compatible same-union mutations are still candidates`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let source =
+        "type FirstResult = | LegacyOriginal | FirstReplacement\n"
+        + "type SecondResult = | LegacyOriginal | SecondOnly\n"
+        + "let value : FirstResult = LegacyOriginal"
+    let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, source)
+    let mutationName = "LegacyOriginalToFirstReplacement"
+    let mutationDefinition =
+        { Original = "LegacyOriginal"
+          Replacement = "FirstReplacement"
+          Description = mutationName
+          SurvivorInterpretation = "The tests did not detect that LegacyOriginal became FirstReplacement." }
+    let mutations = Map.ofList [ mutationName, mutationDefinition ]
+
+    try
+        // Act
+        let candidates =
+            Sabota.Mutator.discoverMutationsForFile
+                mutations
+                filePath
+                [ MutationCategory.Custom mutationName ]
+
+        // Assert
+        candidates
+        |> TestApp.Assert_Candidates_Count 1
+        |> TestApp.Assert_CustomMutationKind_Has mutationName
+        |> List.head
+        |> Sabota.Files.applyMutation
+        |> ignore
+
+        filePath
+        |> TestApp.Assert_FileContent_Equal (
+            source.Replace("= LegacyOriginal", "= FirstReplacement"))
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``27. when a qualified custom case name is used unqualified, only its module case is a candidate`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let source =
+        "module Core.IdentificationStep\n"
+        + "type IdentificationEvent = | VerifyEmailResponse | LogoutRequested\n"
+        + "let value = VerifyEmailResponse\n"
+        + "module Other =\n"
+        + "    type OtherEvent = | VerifyEmailResponse | LogoutRequested\n"
+        + "    let otherValue = VerifyEmailResponse"
+    let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, source)
+    let mutationName = "VerifyEmailResponseToLogoutRequested"
+    let mutationDefinition =
+        { Original = "VerifyEmailResponse"
+          Replacement = "Core.IdentificationStep.IdentificationEvent.LogoutRequested"
+          Description = mutationName
+          SurvivorInterpretation = "The tests did not detect that VerifyEmailResponse became LogoutRequested." }
+    let mutations = Map.ofList [ mutationName, mutationDefinition ]
+
+    try
+        // Act
+        let candidates =
+            Sabota.Mutator.discoverMutationsForFile
+                mutations
+                filePath
+                [ MutationCategory.Custom mutationName ]
+
+        // Assert
+        candidates
+        |> TestApp.Assert_Candidates_Count 1
+        |> TestApp.Assert_CustomMutationKind_Has mutationName
+        |> List.head
+        |> Sabota.Files.applyMutation
+        |> ignore
+
+        filePath
+        |> TestApp.Assert_FileContent_Equal (
+            source.Replace(
+                "let value = VerifyEmailResponse",
+                "let value = IdentificationEvent.LogoutRequested"))
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``28. a qualified case from another union is not a custom mutation candidate`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let source =
+        "module Core.IdentificationStep\n"
+        + "type EventName = | VerifyEmailResponse | OtherEvent\n"
+        + "type IdentificationEvent = | VerifyEmailResponse | LogoutRequested\n"
+        + "let decode (eventName: EventName) =\n"
+        + "    match eventName with\n"
+        + "    | EventName.VerifyEmailResponse -> 0"
+    let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, source)
+    let mutationName = "VerifyEmailResponseToLogoutRequested"
+    let mutationDefinition =
+        { Original = "VerifyEmailResponse"
+          Replacement = "Core.IdentificationStep.IdentificationEvent.LogoutRequested"
+          Description = mutationName
+          SurvivorInterpretation = "The tests did not detect that VerifyEmailResponse became LogoutRequested." }
+    let mutations = Map.ofList [ mutationName, mutationDefinition ]
+
+    try
+        // Act
+        let candidates =
+            Sabota.Mutator.discoverMutationsForFile
+                mutations
+                filePath
+                [ MutationCategory.Custom mutationName ]
+
+        // Assert
+        candidates
+        |> TestApp.Assert_Candidates_Count 0
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``29. an ambiguous unqualified case in another union's match is not a custom mutation candidate`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let source =
+        "module Core.IdentificationStep\n"
+        + "type EventName = | VerifyEmailResponse | OtherEvent\n"
+        + "type IdentificationEvent = | VerifyEmailResponse | LogoutRequested\n"
+        + "let decode (eventName: EventName) =\n"
+        + "    match eventName with\n"
+        + "    | VerifyEmailResponse -> 0"
+    let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, source)
+    let mutationName = "VerifyEmailResponseToLogoutRequested"
+    let mutationDefinition =
+        { Original = "VerifyEmailResponse"
+          Replacement = "Core.IdentificationStep.IdentificationEvent.LogoutRequested"
+          Description = mutationName
+          SurvivorInterpretation = "The tests did not detect that VerifyEmailResponse became LogoutRequested." }
+    let mutations = Map.ofList [ mutationName, mutationDefinition ]
+
+    try
+        // Act
+        let candidates =
+            Sabota.Mutator.discoverMutationsForFile
+                mutations
+                filePath
+                [ MutationCategory.Custom mutationName ]
+
+        // Assert
+        candidates
+        |> TestApp.Assert_Candidates_Count 0
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+
+[<Fact>]
+let ``30. a qualified custom case replacement is shortened inside an Ok expression`` () =
+    // Arrange
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let source =
+        "module Core.IdentificationStep\n"
+        + "type EventName = | VerifyEmailResponse\n"
+        + "type IdentificationEvent = | VerifyEmailResponse | LogoutRequested\n"
+        + "let decode (eventName: EventName) : Result<IdentificationEvent, string> =\n"
+        + "    match eventName with\n"
+        + "    | EventName.VerifyEmailResponse -> Ok VerifyEmailResponse"
+    let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, source)
+    let mutationName = "VerifyEmailResponseToLogoutRequested"
+    let mutationDefinition =
+        { Original = "VerifyEmailResponse"
+          Replacement = "Core.IdentificationStep.IdentificationEvent.LogoutRequested"
+          Description = mutationName
+          SurvivorInterpretation = "The tests did not detect that VerifyEmailResponse became LogoutRequested." }
+    let mutations = Map.ofList [ mutationName, mutationDefinition ]
+
+    try
+        // Act
+        let candidates =
+            Sabota.Mutator.discoverMutationsForFile
+                mutations
+                filePath
+                [ MutationCategory.Custom mutationName ]
+
+        // Assert
+        candidates
+        |> TestApp.Assert_Candidates_Count 1
+        |> List.head
+        |> Sabota.Files.applyMutation
+        |> ignore
+
+        filePath
+        |> TestApp.Assert_FileContent_Equal (
+            source.Replace(
+                "Ok VerifyEmailResponse",
+                "Ok IdentificationEvent.LogoutRequested"))
+        |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir

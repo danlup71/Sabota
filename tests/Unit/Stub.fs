@@ -481,11 +481,11 @@ let CustomScopedUnionMutationDefinition : MutationDefinition =
 let CustomScopedUnionMutationDefinitions : Map<string, MutationDefinition> =
     Map.ofList [ CustomScopedUnionMutationName, CustomScopedUnionMutationDefinition ]
 
-/// Expected source after mutating only the second module's fully qualified case.
+/// Expected source after mutating only the second module's case with a relative qualifier.
 let CustomScopedUnionExpectedSource =
     InitScopedUnionSource.Replace(
         $"{InitScopedUnionSecondTypeName}.{InitScopedUnionSharedCaseName}",
-        $"{InitScopedUnionSecondTypeName}.{InitScopedUnionReadyCaseName}")
+        $"{InitScopedUnionTypeName}.{InitScopedUnionReadyCaseName}")
 
 /// Union cases expected from the duplicate-case init fixture.
 let InitDuplicateCaseUnionCases =
