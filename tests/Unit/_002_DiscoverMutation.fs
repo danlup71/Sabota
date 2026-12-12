@@ -897,3 +897,35 @@ let ``55. RelationalBoundary candidates keep operator report spans and compariso
             Assert.Contains("left", comparisonSource)
             Assert.Contains("right", comparisonSource)
         | None -> Assert.Fail($"Expected {kind} to retain its full comparison instrumentation span.")
+
+[<Fact>]
+let ``56. RelationalReversal alternatives keep shared operator and comparison spans`` () =
+    let source =
+        "let greater left right = left > right\n"
+        + "let less left right = left < right\n"
+
+    let candidates =
+        source
+        |> TestApp.parseSource
+        |> findMutationCandidates [ MutationCategory.RelationalReversal ] testFile
+
+    Assert.Equal(4, candidates.Length)
+
+    let expectedOperators =
+        [ BuiltInMutation.GreaterToLess, ">"
+          BuiltInMutation.GreaterToLessOrEqual, ">"
+          BuiltInMutation.LessToGreater, "<"
+          BuiltInMutation.LessToGreaterOrEqual, "<" ]
+
+    for kind, operatorText in expectedOperators do
+        let candidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn kind)
+        Assert.Equal(operatorText, sourceSlice source candidate.Range)
+
+        match candidate.InstrumentationRange with
+        | Some comparisonRange ->
+            let comparisonSource = sourceSlice source comparisonRange
+            Assert.True(comparisonSource.Length > operatorText.Length)
+            Assert.Contains(operatorText, comparisonSource)
+            Assert.Contains("left", comparisonSource)
+            Assert.Contains("right", comparisonSource)
+        | None -> Assert.Fail($"Expected {kind} to retain its full comparison instrumentation span.")

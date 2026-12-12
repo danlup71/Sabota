@@ -307,12 +307,18 @@ let private sourceOffset (source: string) (line: int) (column: int) : int =
 type private MutationSourceEdit =
     { StartOffset: int
       EndOffset: int
-      CandidateId: int
+      CandidateIds: int list
       ReplacementText: string }
+
+type private LocatedMutationCandidate =
+    { IndexedCandidate: IndexedMutationCandidate
+      InstrumentationRange: FSharp.Compiler.Text.Range
+      StartOffset: int
+      EndOffset: int }
 
 /// Wrap every candidate expression in a runtime selector without changing its report metadata.
 let instrumentMutationFile (batchFile: MutationBatchFile) : string =
-    let edits =
+    let locatedCandidates =
         batchFile.Candidates
         |> List.map (fun indexedCandidate ->
             let candidate = indexedCandidate.Candidate
@@ -325,32 +331,60 @@ let instrumentMutationFile (batchFile: MutationBatchFile) : string =
             if endOffset <= startOffset then
                 invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' has an empty or reversed instrumentation range."
 
-            let originalSource = batchFile.Source.Substring(startOffset, endOffset - startOffset)
+            { IndexedCandidate = indexedCandidate
+              InstrumentationRange = instrumentationRange
+              StartOffset = startOffset
+              EndOffset = endOffset })
+
+    let groupKey locatedCandidate =
+        let candidate = locatedCandidate.IndexedCandidate.Candidate
+        if getCategory candidate.Kind = RelationalReversal then
+            let operatorStart = sourceOffset batchFile.Source candidate.Range.StartLine candidate.Range.StartColumn
+            let operatorEnd = sourceOffset batchFile.Source candidate.Range.EndLine candidate.Range.EndColumn
+            locatedCandidate.StartOffset, locatedCandidate.EndOffset, operatorStart, operatorEnd, 0
+        else
+            locatedCandidate.StartOffset, locatedCandidate.EndOffset, 0, 0, locatedCandidate.IndexedCandidate.RuntimeIndex
+
+    let edits =
+        locatedCandidates
+        |> List.groupBy groupKey
+        |> List.map snd
+        |> List.map (fun sameSiteCandidates ->
+            let first = List.head sameSiteCandidates
+            let originalSource = batchFile.Source.Substring(first.StartOffset, first.EndOffset - first.StartOffset)
             let originalExpression = originalSource.Trim()
             if String.IsNullOrWhiteSpace originalExpression then
+                let candidate = first.IndexedCandidate.Candidate
                 invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' does not select a source expression."
-            if String.IsNullOrWhiteSpace candidate.Replacement then
-                invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' has an empty replacement."
 
-            let mutatedExpression =
-                match candidate.InstrumentationRange with
-                | None -> candidate.Replacement
-                | Some _ ->
-                    let operatorRange = candidate.Range
-                    let operatorStart = sourceOffset batchFile.Source operatorRange.StartLine operatorRange.StartColumn
-                    let operatorEnd = sourceOffset batchFile.Source operatorRange.EndLine operatorRange.EndColumn
-                    if operatorStart < startOffset || operatorEnd > endOffset || operatorEnd <= operatorStart then
-                        invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' has an operator range outside its instrumentation range."
+            let mutatedExpressions =
+                sameSiteCandidates
+                |> List.map (fun locatedCandidate ->
+                    let indexedCandidate = locatedCandidate.IndexedCandidate
+                    let candidate = indexedCandidate.Candidate
+                    if String.IsNullOrWhiteSpace candidate.Replacement then
+                        invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' has an empty replacement."
 
-                    let relativeOperatorStart = operatorStart - startOffset
-                    let relativeOperatorEnd = operatorEnd - startOffset
-                    originalSource.Substring(0, relativeOperatorStart)
-                    + candidate.Replacement
-                    + originalSource.Substring(relativeOperatorEnd)
+                    let mutatedExpression =
+                        match candidate.InstrumentationRange with
+                        | None -> candidate.Replacement
+                        | Some _ ->
+                            let operatorStart = sourceOffset batchFile.Source candidate.Range.StartLine candidate.Range.StartColumn
+                            let operatorEnd = sourceOffset batchFile.Source candidate.Range.EndLine candidate.Range.EndColumn
+                            if operatorStart < first.StartOffset || operatorEnd > first.EndOffset || operatorEnd <= operatorStart then
+                                invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' has an operator range outside its instrumentation range."
 
-            let mutatedExpression = mutatedExpression.Trim()
-            if String.IsNullOrWhiteSpace mutatedExpression then
-                invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' does not produce a source expression."
+                            let relativeOperatorStart = operatorStart - first.StartOffset
+                            let relativeOperatorEnd = operatorEnd - first.StartOffset
+                            originalSource.Substring(0, relativeOperatorStart)
+                            + candidate.Replacement
+                            + originalSource.Substring(relativeOperatorEnd)
+
+                    let mutatedExpression = mutatedExpression.Trim()
+                    if String.IsNullOrWhiteSpace mutatedExpression then
+                        invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' does not produce a source expression."
+
+                    indexedCandidate.RuntimeIndex, mutatedExpression)
 
             let leadingWhitespaceLength = originalSource.Length - originalSource.TrimStart().Length
             let trailingWhitespaceLength = originalSource.Length - originalSource.TrimEnd().Length
@@ -359,12 +393,11 @@ let instrumentMutationFile (batchFile: MutationBatchFile) : string =
                 if trailingWhitespaceLength = 0 then ""
                 else originalSource.Substring(originalSource.Length - trailingWhitespaceLength)
 
-            let selector = string indexedCandidate.RuntimeIndex
             let guardedExpression =
                 if originalExpression.Contains('\n') then
                     let newline = if batchFile.Source.Contains("\r\n", StringComparison.Ordinal) then "\r\n" else "\n"
-                    let conditionalIndent = String(' ', instrumentationRange.StartColumn + 1)
-                    let branchIndent = String(' ', instrumentationRange.StartColumn + 4)
+                    let conditionalIndent = String(' ', first.InstrumentationRange.StartColumn + 1)
+                    let branchIndent = String(' ', first.InstrumentationRange.StartColumn + 4)
                     let indentBranch (expression: string) =
                         let lines = expression.Replace("\r\n", "\n").Split('\n')
                         lines
@@ -378,13 +411,27 @@ let instrumentMutationFile (batchFile: MutationBatchFile) : string =
                             branchIndent + branchLine)
                         |> String.concat newline
 
-                    $"(if System.Environment.GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"{selector}\" then{newline}{indentBranch mutatedExpression}{newline}{conditionalIndent}else{newline}{indentBranch originalExpression})"
-                else
-                    $"(if System.Environment.GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"{selector}\" then ({mutatedExpression}) else ({originalExpression}))"
+                    let rec buildConditional = function
+                        | [] -> indentBranch originalExpression
+                        | (runtimeIndex, mutatedExpression) :: remaining ->
+                            let fallback =
+                                match remaining with
+                                | [] -> $"else{newline}{indentBranch originalExpression}"
+                                | _ -> "else " + buildConditional remaining
+                            $"if System.Environment.GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"{runtimeIndex}\" then{newline}{indentBranch mutatedExpression}{newline}{conditionalIndent}{fallback}"
 
-            { StartOffset = startOffset
-              EndOffset = endOffset
-              CandidateId = candidate.Id
+                    "(" + buildConditional mutatedExpressions + ")"
+                else
+                    let rec buildConditional = function
+                        | [] -> $"({originalExpression})"
+                        | (runtimeIndex, mutatedExpression) :: remaining ->
+                            $"if System.Environment.GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"{runtimeIndex}\" then ({mutatedExpression}) else {buildConditional remaining}"
+
+                    "(" + buildConditional mutatedExpressions + ")"
+
+            { StartOffset = first.StartOffset
+              EndOffset = first.EndOffset
+              CandidateIds = sameSiteCandidates |> List.map (fun located -> located.IndexedCandidate.Candidate.Id)
               ReplacementText = leadingWhitespace + guardedExpression + trailingWhitespace })
         |> List.sortBy (fun edit -> edit.StartOffset)
 
@@ -395,7 +442,8 @@ let instrumentMutationFile (batchFile: MutationBatchFile) : string =
 
     match overlappingEdits with
     | Some (first, second) ->
-        invalidArg (nameof batchFile) $"Mutation ranges {first.CandidateId} and {second.CandidateId} overlap in '{batchFile.File}'; runtime instrumentation cannot combine them."
+        let candidateIds edit = edit.CandidateIds |> List.map string |> String.concat ", "
+        invalidArg (nameof batchFile) $"Mutation ranges {candidateIds first} and {candidateIds second} overlap in '{batchFile.File}'; runtime instrumentation cannot combine them."
     | None ->
         edits
         |> List.sortByDescending (fun edit -> edit.StartOffset)

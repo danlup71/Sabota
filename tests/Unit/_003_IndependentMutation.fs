@@ -824,6 +824,18 @@ let ``27. categories build in isolated batches and select their own runtime indi
         ""
         "[<Fact>]"
         "let ``less or equal includes equality`` () = Assert.True(Product.lessOrEqual 1 1)"
+        ""
+        "[<Fact>]"
+        "let ``greater comparison distinguishes direction`` () = Assert.True(Product.greater 2 1)"
+        ""
+        "[<Fact>]"
+        "let ``greater comparison rejects reverse direction`` () = Assert.False(Product.greater 1 2)"
+        ""
+        "[<Fact>]"
+        "let ``less comparison distinguishes direction`` () = Assert.True(Product.less 1 2)"
+        ""
+        "[<Fact>]"
+        "let ``less comparison rejects reverse direction`` () = Assert.False(Product.less 2 1)"
     ])
 
     let config: ConfigDefaults =
@@ -895,6 +907,41 @@ let ``27. categories build in isolated batches and select their own runtime indi
         let relationalBuildCount =
             System.Text.RegularExpressions.Regex.Matches(relationalOutput.ToString(), "Building instrumented test project:").Count
         Assert.Equal(1, relationalBuildCount)
+
+        let relationalReversalWorkspace =
+            match createWorkspace { config with Categories = [ MutationCategory.RelationalReversal ] } with
+            | Result.Ok workspace -> workspace
+            | Result.Error error -> failwith $"Could not prepare the RelationalReversal workspace: {error}"
+
+        let relationalReversalOutput = new StringWriter()
+        let relationalReversalResult =
+            try
+                Console.SetOut(relationalReversalOutput)
+                runMutationAnalysis relationalReversalWorkspace
+            finally
+                Console.SetOut(originalOutput)
+
+        match relationalReversalResult with
+        | Result.Error error -> Assert.Fail($"RelationalReversal mutation analysis failed: {error}")
+        | Result.Ok runResult ->
+            Assert.Equal(4, runResult.runResult.Length)
+            Assert.All(runResult.runResult, fun mutation -> Assert.Equal(Killed, mutation.Outcome.Status))
+
+            let originalAndReplacement =
+                runResult.runResult
+                |> List.map (fun mutation -> mutation.Original, mutation.Mutated)
+                |> Set.ofList
+
+            Assert.Equal<Set<string * string>>(
+                set [ ">", "<"; ">", "<="; "<", ">"; "<", ">=" ],
+                originalAndReplacement)
+            Assert.All(runResult.runResult, fun mutation ->
+                Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewOriginal)
+                Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewMutated))
+
+        let relationalReversalBuildCount =
+            System.Text.RegularExpressions.Regex.Matches(relationalReversalOutput.ToString(), "Building instrumented test project:").Count
+        Assert.Equal(1, relationalReversalBuildCount)
 
         let invalidProductProject =
             productProject.Replace(
@@ -969,6 +1016,56 @@ let ``28. RelationalBoundary selectors change only their comparison and preserve
         Assert.Equal(">", result.Original)
         Assert.Equal(">=", result.Mutated)
         Assert.Contains("let greater left right = left > right", result.PreviewOriginal)
+        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewOriginal)
+        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewMutated)
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``29. RelationalReversal selectors choose one same-site alternative and preserve report metadata`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let scriptPath = Path.Combine(baseDir, "RelationalReversalSelectors.fsx")
+    let source =
+        "let greater left right = left > (\n"
+        + "    right\n"
+        + ")\n"
+        + "let less left right = left < right\n"
+
+    try
+        let batchFile = createMutationBatchFile scriptPath source [ MutationCategory.RelationalReversal ]
+        Assert.Equal(4, batchFile.Candidates.Length)
+
+        let instrumented = instrumentMutationFile batchFile
+        let script =
+            instrumented
+            + "\nprintfn \"%b,%b,%b,%b,%b,%b\" (greater 2 1) (greater 1 1) (greater 1 2) (less 1 2) (less 1 1) (less 2 1)\n"
+        File.WriteAllText(scriptPath, script)
+
+        let runtimeIndex mutationKind =
+            batchFile.Candidates
+            |> List.find (fun indexed -> indexed.Candidate.Kind = BuiltIn mutationKind)
+            |> fun indexed -> string indexed.RuntimeIndex
+
+        Assert.Equal("true,false,false,true,false,false", runFSharpScriptWithMutationIndex scriptPath None)
+        Assert.Equal("true,false,false,true,false,false", runFSharpScriptWithMutationIndex scriptPath (Some "999"))
+        Assert.Equal("false,false,true,true,false,false", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex BuiltInMutation.GreaterToLess)))
+        Assert.Equal("false,true,true,true,false,false", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex BuiltInMutation.GreaterToLessOrEqual)))
+        Assert.Equal("true,false,false,false,false,true", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex BuiltInMutation.LessToGreater)))
+        Assert.Equal("true,false,false,false,true,true", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex BuiltInMutation.LessToGreaterOrEqual)))
+
+        let greaterCandidate =
+            batchFile.Candidates
+            |> List.find (fun indexed -> indexed.Candidate.Kind = BuiltIn BuiltInMutation.GreaterToLess)
+            |> _.Candidate
+        let result =
+            createMutationResult greaterCandidate source
+                { Status = Killed
+                  Interpretation = greaterCandidate.SurvivorInterpretation }
+
+        Assert.Equal(greaterCandidate.Id, result.MutationId)
+        Assert.Equal(">", result.Original)
+        Assert.Equal("<", result.Mutated)
+        Assert.Contains("let greater left right = left > (", result.PreviewOriginal)
         Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewOriginal)
         Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewMutated)
     finally

@@ -278,14 +278,14 @@ let private checkIdent (context: CandidateDiscoveryContext) (names: string list)
     | [ "op_Inequality" ] | _ :: [ "op_Inequality" ] | [ "<>" ] -> addBuiltInCandidateWithInstrumentationRange context InequalityToEquality r instrumentationRange
     | [ "op_GreaterThan" ] | _ :: [ "op_GreaterThan" ] | [ ">" ] ->
         addBuiltInCandidateWithInstrumentationRange context GreaterToGreaterOrEqual r instrumentationRange
-        addBuiltInCandidate context GreaterToLess r
-        addBuiltInCandidate context GreaterToLessOrEqual r
+        addBuiltInCandidateWithInstrumentationRange context GreaterToLess r instrumentationRange
+        addBuiltInCandidateWithInstrumentationRange context GreaterToLessOrEqual r instrumentationRange
     | [ "op_GreaterThanOrEqual" ] | _ :: [ "op_GreaterThanOrEqual" ] | [ ">=" ] ->
         addBuiltInCandidateWithInstrumentationRange context GreaterOrEqualToGreater r instrumentationRange
     | [ "op_LessThan" ] | _ :: [ "op_LessThan" ] | [ "<" ] ->
         addBuiltInCandidateWithInstrumentationRange context LessToLessOrEqual r instrumentationRange
-        addBuiltInCandidate context LessToGreater r
-        addBuiltInCandidate context LessToGreaterOrEqual r
+        addBuiltInCandidateWithInstrumentationRange context LessToGreater r instrumentationRange
+        addBuiltInCandidateWithInstrumentationRange context LessToGreaterOrEqual r instrumentationRange
     | [ "op_LessThanOrEqual" ] | _ :: [ "op_LessThanOrEqual" ] | [ "<=" ] ->
         addBuiltInCandidateWithInstrumentationRange context LessOrEqualToLess r instrumentationRange
     | [ "op_Addition" ] | _ :: [ "op_Addition" ] | [ "+" ] -> addBuiltInCandidate context PlusToMinus r
