@@ -383,7 +383,7 @@ let buildMutationBatch (filePath: string) (workingDirectory: string) (timeoutSec
     printfn $"Building instrumented test project: {filePath} {timestamp ()}"
     let startInfo = ProcessStartInfo()
     startInfo.FileName <- "dotnet"
-    startInfo.Arguments <- $"build \"{filePath}\" --no-restore"
+    startInfo.Arguments <- $"build \"{filePath}\""
     startInfo.WorkingDirectory <- workingDirectory
 
     let buildSw = Stopwatch.StartNew()

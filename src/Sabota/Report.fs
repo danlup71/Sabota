@@ -110,6 +110,7 @@ let generateHtmlReportToDirectory (resultDir: string) (results: MutationResult l
 
     let rows =
         results
+        |> List.sortBy (fun result -> result.File, result.Range.StartLine, result.Range.StartColumn, result.MutationId)
         |> List.mapi (fun i r ->
             let rowId = $"row-%d{i}"
             let line = r.Range.StartLine

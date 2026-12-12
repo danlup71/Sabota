@@ -181,12 +181,8 @@ type ConfigDefaults =
     
 type Workspace =
     { Folder : string
-      SolutionDir : string
-      TestProject : string
       Config: ConfigDefaults
       Target: FileTarget
-      TestProjectArtifactsCache : string option
-      SolutionArtifactsCache : string option
     }
     
 type RunResult =

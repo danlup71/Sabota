@@ -12,7 +12,41 @@ open Sabota.Mutator
 open Sabota.Performance
 open Sabota.UnionDiscovery
 
-/// Create a single work folder and copy the solution once for all files
+type MutationCategoryDiscovery =
+    { Category: MutationCategory
+      Files: MutationFileDiscovery list }
+
+type private CategoryWorktree =
+    { Folder: string
+      SolutionDir: string
+      TestProject: string }
+
+let partitionMutationFilesByCategory (discoveries: MutationFileDiscovery list) : MutationCategoryDiscovery list =
+    let categories =
+        discoveries
+        |> List.collect (fun discovery ->
+            discovery.Candidates
+            |> List.map (fun candidate -> getCategory candidate.Kind))
+        |> List.distinct
+
+    categories
+    |> List.map (fun category ->
+        let files =
+            discoveries
+            |> List.choose (fun discovery ->
+                let candidates =
+                    discovery.Candidates
+                    |> List.filter (fun candidate -> getCategory candidate.Kind = category)
+
+                if List.isEmpty candidates then
+                    None
+                else
+                    Some { discovery with Candidates = candidates })
+
+        { Category = category
+          Files = files })
+
+/// Create the parent folder for this analysis run's isolated category worktrees.
 let createWorkFolder () : string =
     let tempDir = Path.GetTempPath()
     let sabotaDir = Path.Combine(tempDir, "sabota")
@@ -156,59 +190,26 @@ let copyGlobalJson (solutionRoot: string) (workFolder: string) : unit =
         printColor ConsoleColor.Cyan $"global.json created in work folder: {targetGlobalJson}"
 
 
-let prepareWorkspace config : Result<Workspace,MultiError> =
-    
-    let target = deriveFileTarget config
-
-    let workFolder = createWorkFolder ()
-            
-    let workSolutionDir = copySolutionToWorkFolder config.SolutionRoot workFolder
-
-    let workTestPrj = copyProjectToWorkFolder config.TestProject workFolder
-
-    fixProjectReferences config.TestProject workTestPrj config.SolutionRoot workFolder
-
-    copyGlobalJson config.SolutionRoot workFolder
-
-    build workTestPrj
-
-    // Cache build artifacts after the initial successful build
-    let workTestPrjDir =
-        match Path.GetDirectoryName workTestPrj with
-        | null -> Environment.CurrentDirectory
-        | dir -> dir
-
-    let testArtifactCache = Path.Combine(workFolder, ".cache-test-artifacts")
-    let solutionArtifactCache = Path.Combine(workFolder, ".cache-solution-artifacts")
-
-    cacheBuildArtifacts workTestPrjDir testArtifactCache
-    cacheBuildArtifacts workSolutionDir solutionArtifactCache
-
-    let ws : Workspace = 
-        {
-         Folder = workFolder
-         SolutionDir = config.SolutionRoot
-         TestProject = workTestPrj
-         Config = config
-         Target = target
-         TestProjectArtifactsCache = Some testArtifactCache
-         SolutionArtifactsCache = Some solutionArtifactCache
-        }
-        
-    Result.Ok ws
-    
 let createWorkspace (config:ConfigDefaults) =
-
     let target = deriveFileTarget config
-
     validatePaths config.TestProject config.SolutionRoot target
-    |> Result.bind (fun _ ->
+    |> Result.map (fun _ ->
+        { Folder = createWorkFolder ()
+          Config = config
+          Target = target })
 
-        prepareWorkspace config
-        |> Result.bind (fun ws ->
-        
-        Result.Ok {ws with Target = target}
-    ))
+let private prepareCategoryWorktree (workspace: Workspace) (workFolder: string) : CategoryWorktree =
+    Directory.CreateDirectory(workFolder) |> ignore
+
+    let workSolutionDir = copySolutionToWorkFolder workspace.Config.SolutionRoot workFolder
+    let workTestProject = copyProjectToWorkFolder workspace.Config.TestProject workFolder
+
+    fixProjectReferences workspace.Config.TestProject workTestProject workspace.Config.SolutionRoot workFolder
+    copyGlobalJson workspace.Config.SolutionRoot workFolder
+
+    { Folder = workFolder
+      SolutionDir = workSolutionDir
+      TestProject = workTestProject }
             
 let runMutationAnalysis workspace :Result<RunResult,MultiError> =
     let collector = createCollector ()
@@ -228,14 +229,15 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
     let mutationScanSw = Stopwatch.StartNew()
     let discoveries = discoverMutationFilesWithUnionCases allowedCustomMutations discoveredUnionCases files allowedBuiltInCategories
     let summary = summarizeMutationFiles files discoveries
-    let batchFiles = assignRuntimeIndices discoveries
+    let categoryDiscoveries = partitionMutationFilesByCategory discoveries
     stopAndRecord collector "mutation discovery" mutationScanSw |> ignore
 
     printColor ConsoleColor.Gray "**************************************************"
     printColor ConsoleColor.Cyan $"  Discovered {summary.TotalMutations} candidates across {summary.TotalFiles} files..."
-    summary.Categories
-    |> List.iter (fun c ->
-        printColor ConsoleColor.Gray $"    {string c.Category,-20} {c.Count}"
+    categoryDiscoveries
+    |> List.iter (fun categoryDiscovery ->
+        let candidateCount = categoryDiscovery.Files |> List.sumBy (fun file -> file.Candidates.Length)
+        printColor ConsoleColor.Gray $"    {string categoryDiscovery.Category,-20} {candidateCount}"
     )
     printColor ConsoleColor.Gray "**************************************************"
 
@@ -284,27 +286,29 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
         Console.ResetColor()
         printfn $" | Last: {formatTime lastSeconds} | Avg: {formatTime avgSeconds} | ETA: {formatTime etaSeconds}"
 
-    // Write every guarded candidate into the copied solution before compiling it.
-    let instrumentSw = Stopwatch.StartNew()
-    let workSolutionDir = Path.Combine(workspace.Folder, Path.GetFileName workspace.SolutionDir)
-    batchFiles
-    |> List.iter (fun batchFile ->
-        if not (List.isEmpty batchFile.Candidates) then
-            let workFile = mapFileToWorkFolder batchFile.File workspace.SolutionDir workSolutionDir
-            let workFileDirectory = Path.GetDirectoryName workFile
-            if not (String.IsNullOrEmpty workFileDirectory) then
-                Directory.CreateDirectory(workFileDirectory) |> ignore
-            File.WriteAllText(workFile, instrumentMutationFile batchFile)
-    )
-    stopAndRecord collector "instrument mutation batch" instrumentSw |> ignore
+    let runCategoryBatch categoryNumber (categoryDiscovery: MutationCategoryDiscovery) =
+        let categoryFolder = Path.Combine(workspace.Folder, $"category-{categoryNumber}")
 
-    let mutationResults =
-        if summary.TotalMutations = 0 then
-            Result.Ok []
-        else
-            match buildMutationBatch workspace.TestProject workspace.Folder workspace.Config.TimeoutSeconds collector with
+        try
+            let categoryWorktree = prepareCategoryWorktree workspace categoryFolder
+            let batchFiles = assignRuntimeIndices categoryDiscovery.Files
+
+            printColor ConsoleColor.Cyan $"Preparing isolated batch for category {categoryDiscovery.Category}"
+
+            let instrumentSw = Stopwatch.StartNew()
+            batchFiles
+            |> List.iter (fun batchFile ->
+                let workFile = mapFileToWorkFolder batchFile.File workspace.Config.SolutionRoot categoryWorktree.SolutionDir
+                let workFileDirectory = Path.GetDirectoryName workFile
+                if not (String.IsNullOrEmpty workFileDirectory) then
+                    Directory.CreateDirectory(workFileDirectory) |> ignore
+                File.WriteAllText(workFile, instrumentMutationFile batchFile)
+            )
+            stopAndRecord collector "instrument mutation batch" instrumentSw |> ignore
+
+            match buildMutationBatch categoryWorktree.TestProject categoryWorktree.Folder workspace.Config.TimeoutSeconds collector with
             | Result.Error buildOutcome ->
-                Result.Error (GenericError $"Instrumented mutation batch build failed ({buildOutcome}); no candidate tests were run.")
+                Result.Error (GenericError $"Instrumented mutation batch build failed for category '{categoryDiscovery.Category}' ({buildOutcome}); no candidate tests were run for this category.")
             | Result.Ok () ->
                 let results =
                     batchFiles
@@ -316,7 +320,7 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
 
                             let testSw = Stopwatch.StartNew()
                             let testOutcome =
-                                testMutationWithoutBuild workspace.TestProject workspace.Folder workspace.Config.TimeoutSeconds indexedCandidate.RuntimeIndex collector
+                                testMutationWithoutBuild categoryWorktree.TestProject categoryWorktree.Folder workspace.Config.TimeoutSeconds indexedCandidate.RuntimeIndex collector
                             testSw.Stop()
 
                             printProgressSuffix (testOutcome, testSw)
@@ -325,6 +329,19 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
                         ))
 
                 Result.Ok results
+        finally
+            deleteWorkFolder categoryFolder
+
+    let mutationResults =
+        categoryDiscoveries
+        |> List.mapi (fun index categoryDiscovery -> index + 1, categoryDiscovery)
+        |> List.fold (fun accumulatedResults (categoryNumber, categoryDiscovery) ->
+            match accumulatedResults with
+            | Result.Error _ -> accumulatedResults
+            | Result.Ok priorResults ->
+                runCategoryBatch categoryNumber categoryDiscovery
+                |> Result.map (fun categoryResults -> List.append priorResults categoryResults)
+        ) (Result.Ok [])
 
     let executionTime = stopAndRecord collector "overall" overallSw
 

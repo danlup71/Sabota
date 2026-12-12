@@ -457,3 +457,49 @@ let ``20. equality mutation reports retain operator identity and operator-level 
         Assert.Contains($"{highlightStart}{replacementOperator}{highlightEnd}", result.PreviewMutated)
         Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewOriginal)
         Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewMutated)
+
+[<Fact>]
+let ``21. html report groups results by original file and source location`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let reportDir = System.IO.Path.Combine(baseDir, Stub.ReportTestOutputDirectoryName)
+
+    let createResult mutationId file line =
+        { MutationId = mutationId
+          MutationType = BuiltIn TrueToFalse
+          File = file
+          Range = Range.mkRange file (Position.mkPos line 1) (Position.mkPos line 5)
+          Original = "true"
+          Mutated = "false"
+          Outcome = { Status = Killed; Interpretation = "" }
+          PreviewOriginal = $"original-preview-{mutationId}"
+          PreviewMutated = $"mutated-preview-{mutationId}"
+          Link = "" }
+
+    try
+        let results =
+            [ createResult 1 "z.fs" 8
+              createResult 2 "a.fs" 10
+              createResult 3 "a.fs" 2
+              createResult 4 "z.fs" 1 ]
+
+        let reportPath = generateHtmlReportToDirectory reportDir results TimeSpan.Zero
+        let report = System.IO.File.ReadAllText reportPath
+
+        let orderedRows = [ "a.fs", 2; "a.fs", 10; "z.fs", 1; "z.fs", 8 ]
+        let rowPositions =
+            orderedRows
+            |> List.scan (fun searchFrom (file, line) ->
+                let filePosition = report.IndexOf($"<td class=\"file-cell\">{file}</td>", searchFrom, StringComparison.Ordinal)
+                Assert.True(filePosition >= 0, $"Expected a report row for {file} at line {line}.")
+                let linePosition = report.IndexOf($"<td class=\"line-cell\">{line}</td>", filePosition, StringComparison.Ordinal)
+                Assert.True(linePosition >= filePosition, $"Expected source line {line} after file {file}.")
+                linePosition + 1
+            ) 0
+            |> List.tail
+
+        if rowPositions <> List.sort rowPositions then
+            Assert.Fail("Report rows should be grouped by file and source location.")
+        Assert.Contains("original-preview-3", report)
+        Assert.Contains("mutated-preview-3", report)
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir

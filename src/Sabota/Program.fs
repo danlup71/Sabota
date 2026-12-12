@@ -9,7 +9,7 @@ open Sabota.Workspace
 
 let run() =
     loadSettings ()
-    |> Result.bind prepareWorkspace
+    |> Result.bind createWorkspace
     |> Result.bind runMutationAnalysis
 
 match parseArgs (System.Environment.GetCommandLineArgs()) with

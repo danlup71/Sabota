@@ -710,3 +710,167 @@ let ``25. overlapping equality instrumentation spans fail clearly`` () =
     let error = Assert.Throws<ArgumentException>(fun () -> instrumentMutationFile batchFile |> ignore)
 
     Assert.Contains("overlap", error.Message)
+
+[<Fact>]
+let ``26. discovered candidates are partitioned by category without changing their source metadata`` () =
+    let file = "category-partition.fs"
+    let source = "let enabled = true\nlet disabled = false\nlet equal = 1 = 1"
+    let candidates: MutationCandidate list =
+        TestApp.parseSource source
+        |> findMutationCandidates file
+        |> List.map (enrich Map.empty)
+    let discoveries: MutationFileDiscovery list =
+        [ { File = file; Source = source; Candidates = candidates }
+          { File = "empty.fs"; Source = "let value = 42"; Candidates = [] } ]
+
+    let categoryDiscoveries = partitionMutationFilesByCategory discoveries
+
+    Assert.Equal(2, categoryDiscoveries.Length)
+
+    let booleanDiscovery =
+        categoryDiscoveries
+        |> List.find (fun categoryDiscovery -> categoryDiscovery.Category = MutationCategory.Boolean)
+    let equalityDiscovery =
+        categoryDiscoveries
+        |> List.find (fun categoryDiscovery -> categoryDiscovery.Category = MutationCategory.Equality)
+
+    let assertOriginalCandidates (categoryDiscovery: MutationCategoryDiscovery) (expectedCandidates: MutationCandidate list) =
+        Assert.Equal(1, categoryDiscovery.Files.Length)
+        let fileDiscovery = List.head categoryDiscovery.Files
+        Assert.Equal(file, fileDiscovery.File)
+        Assert.Equal(source, fileDiscovery.Source)
+        Assert.Equal<MutationCandidate list>(expectedCandidates, fileDiscovery.Candidates)
+
+    candidates
+    |> List.filter (fun candidate -> getCategory candidate.Kind = MutationCategory.Boolean)
+    |> assertOriginalCandidates booleanDiscovery
+
+    candidates
+    |> List.filter (fun candidate -> getCategory candidate.Kind = MutationCategory.Equality)
+    |> assertOriginalCandidates equalityDiscovery
+
+[<Fact>]
+let ``27. categories build in isolated batches and select their own runtime indices`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let solutionRoot = Path.Combine(baseDir, "Product")
+    let testProjectDirectory = Path.Combine(baseDir, "ProductTests")
+    Directory.CreateDirectory(solutionRoot) |> ignore
+    Directory.CreateDirectory(testProjectDirectory) |> ignore
+
+    let sourceFile = Path.Combine(solutionRoot, "Product.fs")
+    let projectFile = Path.Combine(solutionRoot, "Product.fsproj")
+    let testProject = Path.Combine(testProjectDirectory, "ProductTests.fsproj")
+
+    let productProject =
+        String.concat Environment.NewLine
+            [ "<Project Sdk=\"Microsoft.NET.Sdk\">"
+              "  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>"
+              "  <ItemGroup><Compile Include=\"Product.fs\" /></ItemGroup>"
+              "</Project>" ]
+    File.WriteAllText(projectFile, productProject)
+    File.WriteAllText(sourceFile, String.concat Environment.NewLine [
+        "module Product"
+        ""
+        "let enabled = true"
+        "let disabled = false"
+        "let equal = 42 = 42"
+    ])
+
+    let testProjectDefinition =
+        String.concat Environment.NewLine
+            [ "<Project Sdk=\"Microsoft.NET.Sdk\">"
+              "  <PropertyGroup>"
+              "    <TargetFramework>net10.0</TargetFramework>"
+              "    <IsPackable>false</IsPackable>"
+              "    <IsTestProject>true</IsTestProject>"
+              "  </PropertyGroup>"
+              "  <ItemGroup>"
+              "    <PackageReference Include=\"Microsoft.NET.Test.Sdk\" Version=\"18.11.0\" />"
+              "    <PackageReference Include=\"xunit\" Version=\"2.9.3\" />"
+              "    <PackageReference Include=\"xunit.runner.visualstudio\" Version=\"4.0.0\" />"
+              "  </ItemGroup>"
+              "  <ItemGroup>"
+              "    <ProjectReference Include=\"../Product/Product.fsproj\" />"
+              "    <Compile Include=\"Tests.fs\" />"
+              "  </ItemGroup>"
+              "</Project>" ]
+    File.WriteAllText(testProject, testProjectDefinition)
+    File.WriteAllText(Path.Combine(testProjectDirectory, "Tests.fs"), String.concat Environment.NewLine [
+        "module ProductTests"
+        ""
+        "open Xunit"
+        ""
+        "[<Fact>]"
+        "let ``enabled starts true`` () = Assert.True(Product.enabled)"
+        ""
+        "[<Fact>]"
+        "let ``disabled starts false`` () = Assert.False(Product.disabled)"
+        ""
+        "[<Fact>]"
+        "let ``equal values compare equal`` () = Assert.True(Product.equal)"
+    ])
+
+    let config: ConfigDefaults =
+        { TestProject = testProject
+          SolutionRoot = solutionRoot
+          TimeoutSeconds = 120
+          File = Some sourceFile
+          Directory = None
+          Categories = [ MutationCategory.Boolean; MutationCategory.Equality ]
+          CustomMutations = Map.empty }
+
+    try
+        let workspace =
+            match createWorkspace config with
+            | Result.Ok workspace -> workspace
+            | Result.Error error -> failwith $"Could not prepare the test workspace: {error}"
+
+        let originalOutput = Console.Out
+        use capturedOutput = new StringWriter()
+
+        let result =
+            try
+                Console.SetOut(capturedOutput)
+                runMutationAnalysis workspace
+            finally
+                Console.SetOut(originalOutput)
+
+        match result with
+        | Result.Error error -> Assert.Fail($"Category mutation analysis failed: {error}")
+        | Result.Ok runResult ->
+            Assert.Equal(3, runResult.runResult.Length)
+            Assert.All(runResult.runResult, fun mutation -> Assert.Equal(Killed, mutation.Outcome.Status))
+
+        let buildCount =
+            System.Text.RegularExpressions.Regex.Matches(capturedOutput.ToString(), "Building instrumented test project:").Count
+        Assert.Equal(2, buildCount)
+
+        let invalidProductProject =
+            productProject.Replace(
+                "</Project>",
+                "  <ItemGroup><Compile Include=\"Missing.fs\" /></ItemGroup>\n</Project>")
+        File.WriteAllText(projectFile, invalidProductProject)
+
+        let failingWorkspace =
+            match createWorkspace config with
+            | Result.Ok workspace -> workspace
+            | Result.Error error -> failwith $"Could not prepare the failing test workspace: {error}"
+
+        let failureOutput = new StringWriter()
+        let failureResult =
+            try
+                Console.SetOut(failureOutput)
+                runMutationAnalysis failingWorkspace
+            finally
+                Console.SetOut(originalOutput)
+
+        match failureResult with
+        | Result.Error error -> Assert.Contains("Boolean", sprintf "%A" error)
+        | Result.Ok _ -> Assert.Fail("Expected the invalid category build to fail.")
+
+        Assert.DoesNotContain(" testing ", failureOutput.ToString())
+        let failedBuildCount =
+            System.Text.RegularExpressions.Regex.Matches(failureOutput.ToString(), "Building instrumented test project:").Count
+        Assert.Equal(1, failedBuildCount)
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
