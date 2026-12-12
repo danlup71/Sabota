@@ -277,15 +277,17 @@ let private checkIdent (context: CandidateDiscoveryContext) (names: string list)
     | [ "op_Equality" ] | _ :: [ "op_Equality" ] | [ "=" ] -> addBuiltInCandidateWithInstrumentationRange context EqualityToInequality r instrumentationRange
     | [ "op_Inequality" ] | _ :: [ "op_Inequality" ] | [ "<>" ] -> addBuiltInCandidateWithInstrumentationRange context InequalityToEquality r instrumentationRange
     | [ "op_GreaterThan" ] | _ :: [ "op_GreaterThan" ] | [ ">" ] ->
-        addBuiltInCandidate context GreaterToGreaterOrEqual r
+        addBuiltInCandidateWithInstrumentationRange context GreaterToGreaterOrEqual r instrumentationRange
         addBuiltInCandidate context GreaterToLess r
         addBuiltInCandidate context GreaterToLessOrEqual r
-    | [ "op_GreaterThanOrEqual" ] | _ :: [ "op_GreaterThanOrEqual" ] | [ ">=" ] -> addBuiltInCandidate context GreaterOrEqualToGreater r
+    | [ "op_GreaterThanOrEqual" ] | _ :: [ "op_GreaterThanOrEqual" ] | [ ">=" ] ->
+        addBuiltInCandidateWithInstrumentationRange context GreaterOrEqualToGreater r instrumentationRange
     | [ "op_LessThan" ] | _ :: [ "op_LessThan" ] | [ "<" ] ->
-        addBuiltInCandidate context LessToLessOrEqual r
+        addBuiltInCandidateWithInstrumentationRange context LessToLessOrEqual r instrumentationRange
         addBuiltInCandidate context LessToGreater r
         addBuiltInCandidate context LessToGreaterOrEqual r
-    | [ "op_LessThanOrEqual" ] | _ :: [ "op_LessThanOrEqual" ] | [ "<=" ] -> addBuiltInCandidate context LessOrEqualToLess r
+    | [ "op_LessThanOrEqual" ] | _ :: [ "op_LessThanOrEqual" ] | [ "<=" ] ->
+        addBuiltInCandidateWithInstrumentationRange context LessOrEqualToLess r instrumentationRange
     | [ "op_Addition" ] | _ :: [ "op_Addition" ] | [ "+" ] -> addBuiltInCandidate context PlusToMinus r
     | [ "op_Subtraction" ] | _ :: [ "op_Subtraction" ] | [ "-" ] -> addBuiltInCandidate context MinusToPlus r
     | [ "op_Multiply" ] | _ :: [ "op_Multiply" ] | [ "*" ] -> addBuiltInCandidate context TimesToDivide r
@@ -367,16 +369,20 @@ let rec private visitPattern (context: CandidateDiscoveryContext) (moduleScope: 
         fields |> List.iter (fun field -> visitPattern context moduleScope field.Pattern)
     | _ -> ()
 
-let private equalityOperatorKind (operatorExpression: SynExpr) =
+let private isComparisonOperator (operatorExpression: SynExpr) =
     match tryGetIdentifier operatorExpression with
     | Some (names, _) ->
         match names with
-        | [ "op_Equality" ] | _ :: [ "op_Equality" ] | [ "=" ] -> Some EqualityToInequality
-        | [ "op_Inequality" ] | _ :: [ "op_Inequality" ] | [ "<>" ] -> Some InequalityToEquality
-        | _ -> None
-    | None -> None
+        | [ "op_Equality" ] | _ :: [ "op_Equality" ] | [ "=" ]
+        | [ "op_Inequality" ] | _ :: [ "op_Inequality" ] | [ "<>" ]
+        | [ "op_GreaterThan" ] | _ :: [ "op_GreaterThan" ] | [ ">" ]
+        | [ "op_GreaterThanOrEqual" ] | _ :: [ "op_GreaterThanOrEqual" ] | [ ">=" ]
+        | [ "op_LessThan" ] | _ :: [ "op_LessThan" ] | [ "<" ]
+        | [ "op_LessThanOrEqual" ] | _ :: [ "op_LessThanOrEqual" ] | [ "<=" ] -> true
+        | _ -> false
+    | None -> false
 
-let private tryGetEqualityComparisonRange (expr: SynExpr) =
+let private tryGetComparisonRange (expr: SynExpr) =
     let operatorExpression, comparisonRange =
         match expr with
         | SynExpr.App(isInfix = true; funcExpr = operatorExpression; range = comparisonRange) ->
@@ -386,8 +392,7 @@ let private tryGetEqualityComparisonRange (expr: SynExpr) =
         | _ -> None, None
 
     match operatorExpression, comparisonRange with
-    | Some operatorExpression, Some comparisonRange when Option.isSome (equalityOperatorKind operatorExpression) ->
-        Some comparisonRange
+    | Some operatorExpression, Some comparisonRange when isComparisonOperator operatorExpression -> Some comparisonRange
     | _ -> None
 
 let private discoverCandidates (context: CandidateDiscoveryContext) (moduleScope: string list) (instrumentationRange: range option) (expr: SynExpr) =
@@ -500,7 +505,7 @@ and private analyzeExpressionWithInstrumentationRange (context: CandidateDiscove
         let operatorInstrumentationRange =
             match instrumentationRange with
             | Some range -> Some range
-            | None -> tryGetEqualityComparisonRange expr
+            | None -> tryGetComparisonRange expr
 
         analyzeExpressionWithInstrumentationRange context moduleScope operatorInstrumentationRange funcExpr
         analyzeExpression context moduleScope argExpr

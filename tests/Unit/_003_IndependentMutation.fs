@@ -521,7 +521,7 @@ let private createBooleanCandidate (file: string) (source: string) (id: int) (mu
       Replacement = replacement
       SurvivorInterpretation = "The tests did not detect the boolean mutation." }
 
-let private createEqualityBatchFile (file: string) (source: string) (allowedBuiltInCategories: MutationCategory list) =
+let private createMutationBatchFile (file: string) (source: string) (allowedBuiltInCategories: MutationCategory list) =
     let candidates =
         TestApp.parseSource source
         |> Sabota.Visitor.findMutationCandidates Map.empty allowedBuiltInCategories file
@@ -660,7 +660,7 @@ let ``24. equality candidates guard whole comparisons and preserve original beha
         + "let isDisabled = false\n"
 
     try
-        let batchFile = createEqualityBatchFile scriptPath source [ MutationCategory.Equality ]
+        let batchFile = createMutationBatchFile scriptPath source [ MutationCategory.Equality ]
         Assert.Equal(2, batchFile.Candidates.Length)
 
         // Act
@@ -774,6 +774,10 @@ let ``27. categories build in isolated batches and select their own runtime indi
         "let enabled = true"
         "let disabled = false"
         "let equal = 42 = 42"
+        "let greater left right = left > right"
+        "let greaterOrEqual left right = left >= right"
+        "let less left right = left < right"
+        "let lessOrEqual left right = left <= right"
     ])
 
     let testProjectDefinition =
@@ -808,6 +812,18 @@ let ``27. categories build in isolated batches and select their own runtime indi
         ""
         "[<Fact>]"
         "let ``equal values compare equal`` () = Assert.True(Product.equal)"
+        ""
+        "[<Fact>]"
+        "let ``strict greater excludes equality`` () = Assert.False(Product.greater 1 1)"
+        ""
+        "[<Fact>]"
+        "let ``greater or equal includes equality`` () = Assert.True(Product.greaterOrEqual 1 1)"
+        ""
+        "[<Fact>]"
+        "let ``strict less excludes equality`` () = Assert.False(Product.less 1 1)"
+        ""
+        "[<Fact>]"
+        "let ``less or equal includes equality`` () = Assert.True(Product.lessOrEqual 1 1)"
     ])
 
     let config: ConfigDefaults =
@@ -845,6 +861,41 @@ let ``27. categories build in isolated batches and select their own runtime indi
             System.Text.RegularExpressions.Regex.Matches(capturedOutput.ToString(), "Building instrumented test project:").Count
         Assert.Equal(2, buildCount)
 
+        let relationalWorkspace =
+            match createWorkspace { config with Categories = [ MutationCategory.RelationalBoundary ] } with
+            | Result.Ok workspace -> workspace
+            | Result.Error error -> failwith $"Could not prepare the RelationalBoundary workspace: {error}"
+
+        let relationalOutput = new StringWriter()
+        let relationalResult =
+            try
+                Console.SetOut(relationalOutput)
+                runMutationAnalysis relationalWorkspace
+            finally
+                Console.SetOut(originalOutput)
+
+        match relationalResult with
+        | Result.Error error -> Assert.Fail($"RelationalBoundary mutation analysis failed: {error}")
+        | Result.Ok runResult ->
+            Assert.Equal(4, runResult.runResult.Length)
+            Assert.All(runResult.runResult, fun mutation -> Assert.Equal(Killed, mutation.Outcome.Status))
+
+            let originalAndReplacement =
+                runResult.runResult
+                |> List.map (fun mutation -> mutation.Original, mutation.Mutated)
+                |> Set.ofList
+
+            Assert.Equal<Set<string * string>>(
+                set [ ">", ">="; ">=", ">"; "<", "<="; "<=", "<" ],
+                originalAndReplacement)
+            Assert.All(runResult.runResult, fun mutation ->
+                Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewOriginal)
+                Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewMutated))
+
+        let relationalBuildCount =
+            System.Text.RegularExpressions.Regex.Matches(relationalOutput.ToString(), "Building instrumented test project:").Count
+        Assert.Equal(1, relationalBuildCount)
+
         let invalidProductProject =
             productProject.Replace(
                 "</Project>",
@@ -872,5 +923,53 @@ let ``27. categories build in isolated batches and select their own runtime indi
         let failedBuildCount =
             System.Text.RegularExpressions.Regex.Matches(failureOutput.ToString(), "Building instrumented test project:").Count
         Assert.Equal(1, failedBuildCount)
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``28. RelationalBoundary selectors change only their comparison and preserve report metadata`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let scriptPath = Path.Combine(baseDir, "RelationalBoundarySelectors.fsx")
+    let source =
+        "let greater left right = left > right\n"
+        + "let greaterOrEqual left right = left >= right\n"
+        + "let less left right = left < right\n"
+        + "let lessOrEqual left right = left <= right\n"
+
+    try
+        let batchFile = createMutationBatchFile scriptPath source [ MutationCategory.RelationalBoundary ]
+        Assert.Equal(4, batchFile.Candidates.Length)
+
+        let instrumented = instrumentMutationFile batchFile
+        let script = instrumented + "\nprintfn \"%b,%b,%b,%b\" (greater 1 1) (greaterOrEqual 1 1) (less 1 1) (lessOrEqual 1 1)\n"
+        File.WriteAllText(scriptPath, script)
+
+        let runtimeIndex mutationKind =
+            batchFile.Candidates
+            |> List.find (fun indexed -> indexed.Candidate.Kind = BuiltIn mutationKind)
+            |> fun indexed -> string indexed.RuntimeIndex
+
+        Assert.Equal("false,true,false,true", runFSharpScriptWithMutationIndex scriptPath None)
+        Assert.Equal("false,true,false,true", runFSharpScriptWithMutationIndex scriptPath (Some "999"))
+        Assert.Equal("true,true,false,true", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex BuiltInMutation.GreaterToGreaterOrEqual)))
+        Assert.Equal("false,false,false,true", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex BuiltInMutation.GreaterOrEqualToGreater)))
+        Assert.Equal("false,true,true,true", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex BuiltInMutation.LessToLessOrEqual)))
+        Assert.Equal("false,true,false,false", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex BuiltInMutation.LessOrEqualToLess)))
+
+        let greaterCandidate =
+            batchFile.Candidates
+            |> List.find (fun indexed -> indexed.Candidate.Kind = BuiltIn BuiltInMutation.GreaterToGreaterOrEqual)
+            |> _.Candidate
+        let result =
+            createMutationResult greaterCandidate source
+                { Status = Killed
+                  Interpretation = greaterCandidate.SurvivorInterpretation }
+
+        Assert.Equal(greaterCandidate.Id, result.MutationId)
+        Assert.Equal(">", result.Original)
+        Assert.Equal(">=", result.Mutated)
+        Assert.Contains("let greater left right = left > right", result.PreviewOriginal)
+        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewOriginal)
+        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewMutated)
     finally
         TestApp.CleanSimulatedEnvironment baseDir

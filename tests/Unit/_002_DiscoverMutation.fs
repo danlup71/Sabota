@@ -858,3 +858,42 @@ let ``54. inequality discovery keeps the operator report span and multiline comp
 
     let comparisonSource = assertEqualitySpans source BuiltInMutation.InequalityToEquality "<>"
     Assert.Contains("\n", comparisonSource)
+
+[<Fact>]
+let ``55. RelationalBoundary candidates keep operator report spans and comparison instrumentation spans`` () =
+    let source = """
+    module TestModule
+    let greater left right = (left > right)
+    let greaterOrEqual left right =
+        (left
+         >=
+         right)
+    let less left right = (left < right)
+    let lessOrEqual left right = (left <= right)
+    """
+
+    let candidates =
+        source
+        |> TestApp.parseSource
+        |> findMutationCandidates [ MutationCategory.RelationalBoundary ] testFile
+
+    Assert.Equal(4, candidates.Length)
+
+    let expectedOperators =
+        [ BuiltInMutation.GreaterToGreaterOrEqual, ">"
+          BuiltInMutation.GreaterOrEqualToGreater, ">="
+          BuiltInMutation.LessToLessOrEqual, "<"
+          BuiltInMutation.LessOrEqualToLess, "<=" ]
+
+    for kind, operatorText in expectedOperators do
+        let candidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn kind)
+        Assert.Equal(operatorText, sourceSlice source candidate.Range)
+
+        match candidate.InstrumentationRange with
+        | Some comparisonRange ->
+            let comparisonSource = sourceSlice source comparisonRange
+            Assert.True(comparisonSource.Length > operatorText.Length)
+            Assert.Contains(operatorText, comparisonSource)
+            Assert.Contains("left", comparisonSource)
+            Assert.Contains("right", comparisonSource)
+        | None -> Assert.Fail($"Expected {kind} to retain its full comparison instrumentation span.")
