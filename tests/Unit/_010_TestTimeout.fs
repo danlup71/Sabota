@@ -37,14 +37,14 @@ let ``02. when a mutation test process starts, its runtime index is passed in th
     let startInfo = ProcessStartInfo()
     if OperatingSystem.IsWindows() then
         startInfo.FileName <- "cmd.exe"
-        startInfo.Arguments <- "/c echo %SABOTA_MUTATION%"
+        startInfo.Arguments <- "/c echo %SABOTA_BOOLEAN%"
     else
         startInfo.FileName <- "sh"
         startInfo.ArgumentList.Add("-c")
-        startInfo.ArgumentList.Add("printf '%s' \"$SABOTA_MUTATION\"")
+        startInfo.ArgumentList.Add("printf '%s' \"$SABOTA_BOOLEAN\"")
 
     // Act
-    let outcome = runProcessWithMutationIndex 10 7 startInfo
+    let outcome = runProcessWithMutationIndex 10 "SABOTA_BOOLEAN" 7 startInfo
 
     // Assert
     match outcome with

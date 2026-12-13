@@ -31,6 +31,34 @@ let ``02. all mutation categories have at least one kind`` () =
         |> ignore)
 
 [<Fact>]
+let ``built-in categories have distinct selector variables and custom categories share one`` () =
+    let builtInMappings: (MutationCategory * string) list =
+        [ Equality, "SABOTA_EQUALITY"
+          RelationalBoundary, "SABOTA_RELATIONAL_BOUNDARY"
+          RelationalReversal, "SABOTA_RELATIONAL_REVERSAL"
+          Boolean, "SABOTA_BOOLEAN"
+          Arithmetic, "SABOTA_ARITHMETIC"
+          Conditional, "SABOTA_CONDITIONAL"
+          Option, "SABOTA_OPTION"
+          ReturnListValue, "SABOTA_RETURN_LIST_VALUE"
+          ControlFlow, "SABOTA_CONTROL_FLOW" ]
+
+    let customCategories: MutationCategory list =
+        [ MutationCategory.Custom "custom-name"
+          MutationCategory.Custom "custom_name" ]
+
+    for category, expectedName in builtInMappings do
+        Assert.Equal(expectedName, getMutationSelectorEnvironmentVariable category)
+
+    let builtInSelectorNames = builtInMappings |> List.map snd
+    Assert.Equal(builtInSelectorNames.Length, builtInSelectorNames |> List.distinct |> List.length)
+
+    let customSelectorNames = customCategories |> List.map getMutationSelectorEnvironmentVariable
+    Assert.All(customSelectorNames, fun name -> Assert.Equal("SABOTA_CUSTOM", name))
+    Assert.Equal(1, customSelectorNames |> List.distinct |> List.length)
+    Assert.DoesNotContain("SABOTA_CUSTOM", builtInSelectorNames)
+
+[<Fact>]
 let ``03. all mutation kinds have a definition`` () =
     // Arrange
     Stub.AllMutationKinds

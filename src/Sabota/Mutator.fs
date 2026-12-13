@@ -421,7 +421,7 @@ let private controlFlowConditionReplacement (batchFile: MutationBatchFile) (cand
     | BuiltIn NotConditionToCondition -> stripNotCondition condition
     | _ -> invalidArg (nameof batchFile) $"ControlFlow mutation {candidate.Id} in '{batchFile.File}' has an unsupported mutation kind."
 
-let private instrumentNestedMutationFile (categoryName: string) (candidateReplacement: MutationBatchFile -> MutationCandidate -> string -> string) (batchFile: MutationBatchFile) : string =
+let private instrumentNestedMutationFile (categoryName: string) (selectorEnvironmentVariable: string) (candidateReplacement: MutationBatchFile -> MutationCandidate -> string -> string) (batchFile: MutationBatchFile) : string =
     let locatedCandidates =
         batchFile.Candidates
         |> List.map (fun indexedCandidate ->
@@ -555,14 +555,14 @@ let private instrumentNestedMutationFile (categoryName: string) (candidateReplac
                             match remaining with
                             | [] -> $"else{newline}{indentBranch originalExpression}"
                             | _ -> "else " + buildConditional remaining
-                        $"if System.Environment.GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"{runtimeIndex}\" then{newline}{indentBranch mutatedExpression}{newline}{conditionalIndent}{fallback}"
+                        $"if System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{runtimeIndex}\" then{newline}{indentBranch mutatedExpression}{newline}{conditionalIndent}{fallback}"
 
                 "(" + buildConditional mutatedExpressions + ")"
             else
                 let rec buildConditional = function
                     | [] -> $"({originalExpression})"
                     | (runtimeIndex, mutatedExpression) :: remaining ->
-                        $"if System.Environment.GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"{runtimeIndex}\" then ({mutatedExpression}) else {buildConditional remaining}"
+                        $"if System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{runtimeIndex}\" then ({mutatedExpression}) else {buildConditional remaining}"
 
                 "(" + buildConditional mutatedExpressions + ")"
 
@@ -584,7 +584,7 @@ let private instrumentNestedMutationFile (categoryName: string) (candidateReplac
         + source.Substring(edit.EndOffset)) batchFile.Source
 
 /// Wrap every candidate expression in a runtime selector without changing its report metadata.
-let private instrumentMutationFileWithoutArithmetic (batchFile: MutationBatchFile) : string =
+let private instrumentMutationFileWithoutArithmetic (selectorEnvironmentVariable: string) (batchFile: MutationBatchFile) : string =
     let locatedCandidates =
         batchFile.Candidates
         |> List.map (fun indexedCandidate ->
@@ -685,14 +685,14 @@ let private instrumentMutationFileWithoutArithmetic (batchFile: MutationBatchFil
                                 match remaining with
                                 | [] -> $"else{newline}{indentBranch originalExpression}"
                                 | _ -> "else " + buildConditional remaining
-                            $"if System.Environment.GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"{runtimeIndex}\" then{newline}{indentBranch mutatedExpression}{newline}{conditionalIndent}{fallback}"
+                            $"if System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{runtimeIndex}\" then{newline}{indentBranch mutatedExpression}{newline}{conditionalIndent}{fallback}"
 
                     "(" + buildConditional mutatedExpressions + ")"
                 else
                     let rec buildConditional = function
                         | [] -> $"({originalExpression})"
                         | (runtimeIndex, mutatedExpression) :: remaining ->
-                            $"if System.Environment.GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"{runtimeIndex}\" then ({mutatedExpression}) else {buildConditional remaining}"
+                            $"if System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{runtimeIndex}\" then ({mutatedExpression}) else {buildConditional remaining}"
 
                     "(" + buildConditional mutatedExpressions + ")"
 
@@ -721,17 +721,29 @@ let private instrumentMutationFileWithoutArithmetic (batchFile: MutationBatchFil
 
 let instrumentMutationFile (batchFile: MutationBatchFile) : string =
     match batchFile.Candidates with
-    | _ :: _ when batchFile.Candidates |> List.forall (fun indexed -> getCategory indexed.Candidate.Kind = Arithmetic) ->
-        instrumentNestedMutationFile "Arithmetic" arithmeticOperatorReplacement batchFile
-    | _ :: _ when batchFile.Candidates |> List.forall (fun indexed -> getCategory indexed.Candidate.Kind = Conditional) ->
-        instrumentNestedMutationFile "Conditional" conditionalOperatorReplacement batchFile
-    | _ :: _ when batchFile.Candidates |> List.forall (fun indexed -> getCategory indexed.Candidate.Kind = Option) ->
-        instrumentNestedMutationFile "Option" (completeExpressionReplacement "Option") batchFile
-    | _ :: _ when batchFile.Candidates |> List.forall (fun indexed -> getCategory indexed.Candidate.Kind = ReturnListValue) ->
-        instrumentNestedMutationFile "ReturnListValue" (completeExpressionReplacement "ReturnListValue") batchFile
-    | _ :: _ when batchFile.Candidates |> List.forall (fun indexed -> getCategory indexed.Candidate.Kind = ControlFlow) ->
-        instrumentNestedMutationFile "ControlFlow" controlFlowConditionReplacement batchFile
-    | _ -> instrumentMutationFileWithoutArithmetic batchFile
+    | [] -> batchFile.Source
+    | first :: _ ->
+        let category = getCategory first.Candidate.Kind
+        if batchFile.Candidates |> List.exists (fun indexed -> getCategory indexed.Candidate.Kind <> category) then
+            invalidArg (nameof batchFile) "A runtime mutation batch file must contain candidates from only one category."
+
+        let selectorEnvironmentVariable = getMutationSelectorEnvironmentVariable category
+        match category with
+        | Arithmetic ->
+            instrumentNestedMutationFile "Arithmetic" selectorEnvironmentVariable arithmeticOperatorReplacement batchFile
+        | Conditional ->
+            instrumentNestedMutationFile "Conditional" selectorEnvironmentVariable conditionalOperatorReplacement batchFile
+        | Option ->
+            instrumentNestedMutationFile "Option" selectorEnvironmentVariable (completeExpressionReplacement "Option") batchFile
+        | ReturnListValue ->
+            instrumentNestedMutationFile "ReturnListValue" selectorEnvironmentVariable (completeExpressionReplacement "ReturnListValue") batchFile
+        | ControlFlow ->
+            instrumentNestedMutationFile "ControlFlow" selectorEnvironmentVariable controlFlowConditionReplacement batchFile
+        | Equality
+        | RelationalBoundary
+        | RelationalReversal
+        | Boolean
+        | MutationCategory.Custom _ -> instrumentMutationFileWithoutArithmetic selectorEnvironmentVariable batchFile
 
 /// Summarize candidates discovered from the retained per-file source data.
 let summarizeMutationFiles (files: string list) (discoveries: MutationFileDiscovery list) : MutationDiscoverySummary =

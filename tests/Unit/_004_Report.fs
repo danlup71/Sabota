@@ -455,8 +455,8 @@ let ``20. equality mutation reports retain operator identity and operator-level 
         Assert.Equal(replacementOperator, result.Mutated)
         Assert.Contains($"x {originalOperator} y", result.PreviewOriginal)
         Assert.Contains($"{highlightStart}{replacementOperator}{highlightEnd}", result.PreviewMutated)
-        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewOriginal)
-        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewMutated)
+        Assert.DoesNotContain("SABOTA_", result.PreviewOriginal)
+        Assert.DoesNotContain("SABOTA_", result.PreviewMutated)
 
 [<Fact>]
 let ``22. Option mutation reports retain candidate identity and whole expression previews`` () =
@@ -483,8 +483,8 @@ let ``22. Option mutation reports retain candidate identity and whole expression
     Assert.Contains("let nested value = Some (Some value)", result.PreviewOriginal)
     Assert.Contains("<span class=\"mutation-highlight\">None</span>", result.PreviewMutated)
     Assert.DoesNotContain("Some (Some value)", result.PreviewMutated)
-    Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewOriginal)
-    Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewMutated)
+    Assert.DoesNotContain("SABOTA_", result.PreviewOriginal)
+    Assert.DoesNotContain("SABOTA_", result.PreviewMutated)
 
 [<Fact>]
 let ``23. ReturnListValue reports retain candidate identity and original list previews`` () =
@@ -509,8 +509,8 @@ let ``23. ReturnListValue reports retain candidate identity and original list pr
     Assert.Equal("[]", result.Mutated)
     Assert.Contains("let returnValues value = [value]", result.PreviewOriginal)
     Assert.Contains("<span class=\"mutation-highlight\">[]</span>", result.PreviewMutated)
-    Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewOriginal)
-    Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewMutated)
+    Assert.DoesNotContain("SABOTA_", result.PreviewOriginal)
+    Assert.DoesNotContain("SABOTA_", result.PreviewMutated)
 
 [<Fact>]
 let ``24. ControlFlow reports retain candidate identity and condition previews`` () =
@@ -536,8 +536,8 @@ let ``24. ControlFlow reports retain candidate identity and condition previews``
         Assert.Equal(replacement, result.Mutated)
         Assert.Contains(sourceLine, result.PreviewOriginal)
         Assert.Contains(mutationPreview, result.PreviewMutated)
-        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewOriginal)
-        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewMutated)
+        Assert.DoesNotContain("SABOTA_", result.PreviewOriginal)
+        Assert.DoesNotContain("SABOTA_", result.PreviewMutated)
 
     assertReport
         BuiltInMutation.ConditionToNotCondition

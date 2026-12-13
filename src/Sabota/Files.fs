@@ -368,11 +368,14 @@ let runBuildWithTimeout (timeoutSeconds: int) (startInfo: ProcessStartInfo) : Te
     runProcessWithTimeout timeoutSeconds startInfo
     |> classifyBuildProcessOutcome
 
-let runProcessWithMutationIndex (timeoutSeconds: int) (runtimeIndex: int) (startInfo: ProcessStartInfo) : ProcessExecutionOutcome =
+let runProcessWithMutationIndex (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: int) (startInfo: ProcessStartInfo) : ProcessExecutionOutcome =
     if runtimeIndex <= 0 then
         invalidArg (nameof runtimeIndex) "Mutation runtime index must be a positive number"
 
-    startInfo.Environment["SABOTA_MUTATION"] <- string runtimeIndex
+    if String.IsNullOrWhiteSpace selectorEnvironmentVariable then
+        invalidArg (nameof selectorEnvironmentVariable) "Mutation selector environment-variable name must not be empty"
+
+    startInfo.Environment[selectorEnvironmentVariable] <- string runtimeIndex
     runProcessWithTimeout timeoutSeconds startInfo
 
 /// Build the fully instrumented test project once before running candidate tests.
@@ -405,7 +408,7 @@ let buildMutationBatch (filePath: string) (workingDirectory: string) (timeoutSec
         Result.Error BuildFailed
 
 /// Run one selected candidate against the already-built instrumented project.
-let testMutationWithoutBuild (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (runtimeIndex: int) (collector: TimingCollector) : TestRunnerOutcome =
+let testMutationWithoutBuild (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: int) (collector: TimingCollector) : TestRunnerOutcome =
     if not (File.Exists filePath) then
         invalidArg (nameof filePath) $"File not found: {filePath}"
 
@@ -415,7 +418,7 @@ let testMutationWithoutBuild (filePath: string) (workingDirectory: string) (time
     startInfo.WorkingDirectory <- workingDirectory
 
     let testSw = Stopwatch.StartNew()
-    let processOutcome = runProcessWithMutationIndex timeoutSeconds runtimeIndex startInfo
+    let processOutcome = runProcessWithMutationIndex timeoutSeconds selectorEnvironmentVariable runtimeIndex startInfo
     testSw.Stop()
     record collector "test" testSw.Elapsed
 

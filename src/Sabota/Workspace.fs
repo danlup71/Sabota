@@ -210,6 +210,11 @@ let private prepareCategoryWorktree (workspace: Workspace) (workFolder: string) 
     { Folder = workFolder
       SolutionDir = workSolutionDir
       TestProject = workTestProject }
+
+let private categoryWorkspaceFolderName category =
+    let environmentVariableName = getMutationSelectorEnvironmentVariable category
+    let categoryName = environmentVariableName.Substring("SABOTA_".Length)
+    $"category-{categoryName}"
             
 let runMutationAnalysis workspace :Result<RunResult,MultiError> =
     let collector = createCollector ()
@@ -286,8 +291,9 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
         Console.ResetColor()
         printfn $" | Last: {formatTime lastSeconds} | Avg: {formatTime avgSeconds} | ETA: {formatTime etaSeconds}"
 
-    let runCategoryBatch categoryNumber (categoryDiscovery: MutationCategoryDiscovery) =
-        let categoryFolder = Path.Combine(workspace.Folder, $"category-{categoryNumber}")
+    let runCategoryBatch (categoryDiscovery: MutationCategoryDiscovery) =
+        let categoryFolder = Path.Combine(workspace.Folder, categoryWorkspaceFolderName categoryDiscovery.Category)
+        let selectorEnvironmentVariable = getMutationSelectorEnvironmentVariable categoryDiscovery.Category
 
         try
             let categoryWorktree = prepareCategoryWorktree workspace categoryFolder
@@ -320,7 +326,7 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
 
                             let testSw = Stopwatch.StartNew()
                             let testOutcome =
-                                testMutationWithoutBuild categoryWorktree.TestProject categoryWorktree.Folder workspace.Config.TimeoutSeconds indexedCandidate.RuntimeIndex collector
+                                testMutationWithoutBuild categoryWorktree.TestProject categoryWorktree.Folder workspace.Config.TimeoutSeconds selectorEnvironmentVariable indexedCandidate.RuntimeIndex collector
                             testSw.Stop()
 
                             printProgressSuffix (testOutcome, testSw)
@@ -334,12 +340,11 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
 
     let mutationResults =
         categoryDiscoveries
-        |> List.mapi (fun index categoryDiscovery -> index + 1, categoryDiscovery)
-        |> List.fold (fun accumulatedResults (categoryNumber, categoryDiscovery) ->
+        |> List.fold (fun accumulatedResults categoryDiscovery ->
             match accumulatedResults with
             | Result.Error _ -> accumulatedResults
             | Result.Ok priorResults ->
-                runCategoryBatch categoryNumber categoryDiscovery
+                runCategoryBatch categoryDiscovery
                 |> Result.map (fun categoryResults -> List.append priorResults categoryResults)
         ) (Result.Ok [])
 

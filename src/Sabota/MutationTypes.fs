@@ -110,6 +110,19 @@ let getCategory = function
     | BuiltIn kind -> getBuiltInCategory kind
     | MutationKind.Custom name -> MutationCategory.Custom name
 
+let getMutationSelectorEnvironmentVariable (category: MutationCategory) =
+    match category with
+    | Equality -> "SABOTA_EQUALITY"
+    | RelationalBoundary -> "SABOTA_RELATIONAL_BOUNDARY"
+    | RelationalReversal -> "SABOTA_RELATIONAL_REVERSAL"
+    | Boolean -> "SABOTA_BOOLEAN"
+    | Arithmetic -> "SABOTA_ARITHMETIC"
+    | Conditional -> "SABOTA_CONDITIONAL"
+    | Option -> "SABOTA_OPTION"
+    | ReturnListValue -> "SABOTA_RETURN_LIST_VALUE"
+    | ControlFlow -> "SABOTA_CONTROL_FLOW"
+    | MutationCategory.Custom _ -> "SABOTA_CUSTOM"
+
 type MutationStatus =
 | Killed
 | Survived

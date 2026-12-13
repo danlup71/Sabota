@@ -530,7 +530,7 @@ let private createMutationBatchFile (file: string) (source: string) (allowedBuil
     assignRuntimeIndices [ { File = file; Source = source; Candidates = candidates } ]
     |> List.head
 
-let private runFSharpScriptWithMutationIndex (scriptPath: string) (runtimeIndex: string option) =
+let private runFSharpScriptWithMutationIndex (scriptPath: string) (category: MutationCategory) (runtimeIndex: string option) =
     let startInfo = ProcessStartInfo()
     startInfo.FileName <- "dotnet"
     startInfo.ArgumentList.Add("fsi")
@@ -542,9 +542,10 @@ let private runFSharpScriptWithMutationIndex (scriptPath: string) (runtimeIndex:
     startInfo.RedirectStandardOutput <- true
     startInfo.RedirectStandardError <- true
 
+    let selectorEnvironmentVariable = getMutationSelectorEnvironmentVariable category
     match runtimeIndex with
-    | Some index -> startInfo.Environment["SABOTA_MUTATION"] <- index
-    | None -> startInfo.Environment.Remove("SABOTA_MUTATION") |> ignore
+    | Some index -> startInfo.Environment[selectorEnvironmentVariable] <- index
+    | None -> startInfo.Environment.Remove(selectorEnvironmentVariable) |> ignore
 
     use fsiProcess = new Process()
     fsiProcess.StartInfo <- startInfo
@@ -579,9 +580,9 @@ let ``21. when candidates span files, runtime selectors are unique and reports k
     // Assert
     let runtimeIndices = batchFiles |> List.collect _.Candidates |> List.map _.RuntimeIndex
     Assert.Equal<int list>([ 1; 2; 3 ], runtimeIndices)
-    Assert.Contains("GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"1\" then (false) else (true)", instrumentedFirst)
-    Assert.Contains("GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"2\" then (true) else (false)", instrumentedFirst)
-    Assert.Contains("GetEnvironmentVariable(\"SABOTA_MUTATION\") = \"3\" then (false) else (true)", instrumentedSecond)
+    Assert.Contains("GetEnvironmentVariable(\"SABOTA_BOOLEAN\") = \"1\" then (false) else (true)", instrumentedFirst)
+    Assert.Contains("GetEnvironmentVariable(\"SABOTA_BOOLEAN\") = \"2\" then (true) else (false)", instrumentedFirst)
+    Assert.Contains("GetEnvironmentVariable(\"SABOTA_BOOLEAN\") = \"3\" then (false) else (true)", instrumentedSecond)
 
     let originalCandidate = batchFiles[0].Candidates[0].Candidate
     let result =
@@ -669,14 +670,16 @@ let ``24. equality candidates guard whole comparisons and preserve original beha
         File.WriteAllText(scriptPath, script)
 
         // Assert - both mutation directions use complete call comparisons.
+        Assert.Contains("GetEnvironmentVariable(\"SABOTA_EQUALITY\")", instrumented)
         Assert.Contains("then (left x <> right y) else (left x = right y)", instrumented)
         let normalizedSource = System.Text.RegularExpressions.Regex.Replace(instrumented, @"\s+", " ")
         Assert.Contains("then (left x = right y) else (left x <> right y)", normalizedSource)
         Assert.Contains("left x\n", instrumented)
-        Assert.Equal("false,false", runFSharpScriptWithMutationIndex scriptPath (Some "1"))
-        Assert.Equal("true,true", runFSharpScriptWithMutationIndex scriptPath (Some "2"))
-        Assert.Equal("true,false", runFSharpScriptWithMutationIndex scriptPath None)
-        Assert.Equal("true,false", runFSharpScriptWithMutationIndex scriptPath (Some "999"))
+        Assert.Equal("false,false", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Equality (Some "1"))
+        Assert.Equal("true,true", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Equality (Some "2"))
+        Assert.Equal("true,false", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Equality None)
+        Assert.Equal("true,false", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Equality (Some "999"))
+        Assert.Equal("true,false", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Boolean (Some "1"))
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
@@ -695,7 +698,7 @@ let ``25. overlapping equality instrumentation spans fail clearly`` () =
     let conflictingCandidate =
         { equalityCandidate with
             Id = equalityCandidate.Id + 1
-            Kind = BuiltIn BuiltInMutation.TrueToFalse
+            Kind = BuiltIn BuiltInMutation.EqualityToInequality
             Range = comparisonRange
             InstrumentationRange = None
             Original = "x = y"
@@ -739,12 +742,12 @@ let ``32. nested Conditional selectors change only their selected operator and p
                 && indexed.Candidate.Range.StartLine = line)
             |> fun indexed -> string indexed.RuntimeIndex
 
-        Assert.Equal("true,false,true,false,0", runFSharpScriptWithMutationIndex scriptPath None)
-        Assert.Equal("true,false,true,false,0", runFSharpScriptWithMutationIndex scriptPath (Some "999"))
-        Assert.Equal("true,true,true,false,0", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex 1 BuiltInMutation.AndToOr)))
-        Assert.Equal("false,false,false,false,0", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex 1 BuiltInMutation.OrToAnd)))
-        Assert.Equal("true,false,true,true,1", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex 4 BuiltInMutation.AndToOr)))
-        Assert.Equal("true,false,true,false,0", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex 4 BuiltInMutation.OrToAnd)))
+        Assert.Equal("true,false,true,false,0", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Conditional None)
+        Assert.Equal("true,false,true,false,0", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Conditional (Some "999"))
+        Assert.Equal("true,true,true,false,0", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Conditional (Some(runtimeIndex 1 BuiltInMutation.AndToOr)))
+        Assert.Equal("false,false,false,false,0", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Conditional (Some(runtimeIndex 1 BuiltInMutation.OrToAnd)))
+        Assert.Equal("true,false,true,true,1", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Conditional (Some(runtimeIndex 4 BuiltInMutation.AndToOr)))
+        Assert.Equal("true,false,true,false,0", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Conditional (Some(runtimeIndex 4 BuiltInMutation.OrToAnd)))
 
         let candidate =
             batchFile.Candidates
@@ -757,8 +760,8 @@ let ``32. nested Conditional selectors change only their selected operator and p
 
         Assert.Equal("&&", result.Original)
         Assert.Equal("||", result.Mutated)
-        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewOriginal)
-        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewMutated)
+        Assert.DoesNotContain("SABOTA_", result.PreviewOriginal)
+        Assert.DoesNotContain("SABOTA_", result.PreviewMutated)
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
@@ -964,6 +967,9 @@ let ``27. categories build in isolated batches and select their own runtime indi
         let buildCount =
             System.Text.RegularExpressions.Regex.Matches(capturedOutput.ToString(), "Building instrumented test project:").Count
         Assert.Equal(2, buildCount)
+        Assert.Contains("category-BOOLEAN", capturedOutput.ToString())
+        Assert.Contains("category-EQUALITY", capturedOutput.ToString())
+        Assert.DoesNotContain("category-1", capturedOutput.ToString())
 
         let relationalWorkspace =
             match createWorkspace { config with Categories = [ MutationCategory.RelationalBoundary ] } with
@@ -993,8 +999,8 @@ let ``27. categories build in isolated batches and select their own runtime indi
                 set [ ">", ">="; ">=", ">"; "<", "<="; "<=", "<" ],
                 originalAndReplacement)
             Assert.All(runResult.runResult, fun mutation ->
-                Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewOriginal)
-                Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewMutated))
+                Assert.DoesNotContain("SABOTA_", mutation.PreviewOriginal)
+                Assert.DoesNotContain("SABOTA_", mutation.PreviewMutated))
 
         let relationalBuildCount =
             System.Text.RegularExpressions.Regex.Matches(relationalOutput.ToString(), "Building instrumented test project:").Count
@@ -1028,8 +1034,8 @@ let ``27. categories build in isolated batches and select their own runtime indi
                 set [ ">", "<"; ">", "<="; "<", ">"; "<", ">=" ],
                 originalAndReplacement)
             Assert.All(runResult.runResult, fun mutation ->
-                Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewOriginal)
-                Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewMutated))
+                Assert.DoesNotContain("SABOTA_", mutation.PreviewOriginal)
+                Assert.DoesNotContain("SABOTA_", mutation.PreviewMutated))
 
         let relationalReversalBuildCount =
             System.Text.RegularExpressions.Regex.Matches(relationalReversalOutput.ToString(), "Building instrumented test project:").Count
@@ -1091,8 +1097,8 @@ let ``27. categories build in isolated batches and select their own runtime indi
 
             Assert.Equal<Set<string * string>>(set [ "&&", "||"; "||", "&&" ], originalAndReplacement)
             Assert.All(runResult.runResult, fun mutation ->
-                Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewOriginal)
-                Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewMutated))
+                Assert.DoesNotContain("SABOTA_", mutation.PreviewOriginal)
+                Assert.DoesNotContain("SABOTA_", mutation.PreviewMutated))
 
         let conditionalBuildCount =
             System.Text.RegularExpressions.Regex.Matches(conditionalOutput.ToString(), "Building instrumented test project:").Count
@@ -1119,8 +1125,8 @@ let ``27. categories build in isolated batches and select their own runtime indi
             Assert.All(runResult.runResult, fun mutation ->
                 Assert.Equal("Some", mutation.Original)
                 Assert.Equal("None", mutation.Mutated)
-                Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewOriginal)
-                Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewMutated))
+                Assert.DoesNotContain("SABOTA_", mutation.PreviewOriginal)
+                Assert.DoesNotContain("SABOTA_", mutation.PreviewMutated))
 
         let optionBuildCount =
             System.Text.RegularExpressions.Regex.Matches(optionOutput.ToString(), "Building instrumented test project:").Count
@@ -1151,8 +1157,8 @@ let ``27. categories build in isolated batches and select their own runtime indi
             Assert.Equal("[]", mutation.Mutated)
             Assert.Contains("let returnValues value = [value]", mutation.PreviewOriginal)
             Assert.Contains("<span class=\"mutation-highlight\">[]</span>", mutation.PreviewMutated)
-            Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewOriginal)
-            Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewMutated)
+            Assert.DoesNotContain("SABOTA_", mutation.PreviewOriginal)
+            Assert.DoesNotContain("SABOTA_", mutation.PreviewMutated)
 
         let returnListBuildCount =
             System.Text.RegularExpressions.Regex.Matches(returnListOutput.ToString(), "Building instrumented test project:").Count
@@ -1196,8 +1202,8 @@ let ``27. categories build in isolated batches and select their own runtime indi
             Assert.Contains("let negatedControlFlow value = if not value then 1 else 0", notConditionMutation.PreviewOriginal)
             Assert.Contains("<span class=\"mutation-highlight\">value</span>", notConditionMutation.PreviewMutated)
             Assert.All(runResult.runResult, fun mutation ->
-                Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewOriginal)
-                Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewMutated))
+                Assert.DoesNotContain("SABOTA_", mutation.PreviewOriginal)
+                Assert.DoesNotContain("SABOTA_", mutation.PreviewMutated))
 
         let controlFlowBuildCount =
             System.Text.RegularExpressions.Regex.Matches(controlFlowOutput.ToString(), "Building instrumented test project:").Count
@@ -1278,12 +1284,12 @@ let ``28. RelationalBoundary selectors change only their comparison and preserve
             |> List.find (fun indexed -> indexed.Candidate.Kind = BuiltIn mutationKind)
             |> fun indexed -> string indexed.RuntimeIndex
 
-        Assert.Equal("false,true,false,true", runFSharpScriptWithMutationIndex scriptPath None)
-        Assert.Equal("false,true,false,true", runFSharpScriptWithMutationIndex scriptPath (Some "999"))
-        Assert.Equal("true,true,false,true", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex BuiltInMutation.GreaterToGreaterOrEqual)))
-        Assert.Equal("false,false,false,true", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex BuiltInMutation.GreaterOrEqualToGreater)))
-        Assert.Equal("false,true,true,true", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex BuiltInMutation.LessToLessOrEqual)))
-        Assert.Equal("false,true,false,false", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex BuiltInMutation.LessOrEqualToLess)))
+        Assert.Equal("false,true,false,true", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalBoundary None)
+        Assert.Equal("false,true,false,true", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalBoundary (Some "999"))
+        Assert.Equal("true,true,false,true", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalBoundary (Some(runtimeIndex BuiltInMutation.GreaterToGreaterOrEqual)))
+        Assert.Equal("false,false,false,true", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalBoundary (Some(runtimeIndex BuiltInMutation.GreaterOrEqualToGreater)))
+        Assert.Equal("false,true,true,true", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalBoundary (Some(runtimeIndex BuiltInMutation.LessToLessOrEqual)))
+        Assert.Equal("false,true,false,false", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalBoundary (Some(runtimeIndex BuiltInMutation.LessOrEqualToLess)))
 
         let greaterCandidate =
             batchFile.Candidates
@@ -1298,8 +1304,8 @@ let ``28. RelationalBoundary selectors change only their comparison and preserve
         Assert.Equal(">", result.Original)
         Assert.Equal(">=", result.Mutated)
         Assert.Contains("let greater left right = left > right", result.PreviewOriginal)
-        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewOriginal)
-        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewMutated)
+        Assert.DoesNotContain("SABOTA_", result.PreviewOriginal)
+        Assert.DoesNotContain("SABOTA_", result.PreviewMutated)
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
@@ -1328,12 +1334,12 @@ let ``29. RelationalReversal selectors choose one same-site alternative and pres
             |> List.find (fun indexed -> indexed.Candidate.Kind = BuiltIn mutationKind)
             |> fun indexed -> string indexed.RuntimeIndex
 
-        Assert.Equal("true,false,false,true,false,false", runFSharpScriptWithMutationIndex scriptPath None)
-        Assert.Equal("true,false,false,true,false,false", runFSharpScriptWithMutationIndex scriptPath (Some "999"))
-        Assert.Equal("false,false,true,true,false,false", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex BuiltInMutation.GreaterToLess)))
-        Assert.Equal("false,true,true,true,false,false", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex BuiltInMutation.GreaterToLessOrEqual)))
-        Assert.Equal("true,false,false,false,false,true", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex BuiltInMutation.LessToGreater)))
-        Assert.Equal("true,false,false,false,true,true", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex BuiltInMutation.LessToGreaterOrEqual)))
+        Assert.Equal("true,false,false,true,false,false", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalReversal None)
+        Assert.Equal("true,false,false,true,false,false", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalReversal (Some "999"))
+        Assert.Equal("false,false,true,true,false,false", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalReversal (Some(runtimeIndex BuiltInMutation.GreaterToLess)))
+        Assert.Equal("false,true,true,true,false,false", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalReversal (Some(runtimeIndex BuiltInMutation.GreaterToLessOrEqual)))
+        Assert.Equal("true,false,false,false,false,true", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalReversal (Some(runtimeIndex BuiltInMutation.LessToGreater)))
+        Assert.Equal("true,false,false,false,true,true", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalReversal (Some(runtimeIndex BuiltInMutation.LessToGreaterOrEqual)))
 
         let greaterCandidate =
             batchFile.Candidates
@@ -1348,8 +1354,8 @@ let ``29. RelationalReversal selectors choose one same-site alternative and pres
         Assert.Equal(">", result.Original)
         Assert.Equal("<", result.Mutated)
         Assert.Contains("let greater left right = left > (", result.PreviewOriginal)
-        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewOriginal)
-        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewMutated)
+        Assert.DoesNotContain("SABOTA_", result.PreviewOriginal)
+        Assert.DoesNotContain("SABOTA_", result.PreviewMutated)
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
@@ -1380,12 +1386,12 @@ let ``30. nested Arithmetic selectors change only their selected operator`` () =
                 && indexed.Candidate.Range.StartLine = line)
             |> fun indexed -> string indexed.RuntimeIndex
 
-        Assert.Equal("14,1,4", runFSharpScriptWithMutationIndex scriptPath None)
-        Assert.Equal("14,1,4", runFSharpScriptWithMutationIndex scriptPath (Some "999"))
-        Assert.Equal("-10,1,4", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex 2 BuiltInMutation.PlusToMinus)))
-        Assert.Equal("2,1,4", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex 3 BuiltInMutation.TimesToDivide)))
-        Assert.Equal("14,3,4", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex 5 BuiltInMutation.MinusToPlus)))
-        Assert.Equal("14,1,16", runFSharpScriptWithMutationIndex scriptPath (Some(runtimeIndex 6 BuiltInMutation.DivideToTimes)))
+        Assert.Equal("14,1,4", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Arithmetic None)
+        Assert.Equal("14,1,4", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Arithmetic (Some "999"))
+        Assert.Equal("-10,1,4", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Arithmetic (Some(runtimeIndex 2 BuiltInMutation.PlusToMinus)))
+        Assert.Equal("2,1,4", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Arithmetic (Some(runtimeIndex 3 BuiltInMutation.TimesToDivide)))
+        Assert.Equal("14,3,4", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Arithmetic (Some(runtimeIndex 5 BuiltInMutation.MinusToPlus)))
+        Assert.Equal("14,1,16", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Arithmetic (Some(runtimeIndex 6 BuiltInMutation.DivideToTimes)))
 
         let originalCandidate =
             batchFile.Candidates
@@ -1400,8 +1406,8 @@ let ``30. nested Arithmetic selectors change only their selected operator`` () =
 
         Assert.Equal("+", result.Original)
         Assert.Equal("-", result.Mutated)
-        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewOriginal)
-        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewMutated)
+        Assert.DoesNotContain("SABOTA_", result.PreviewOriginal)
+        Assert.DoesNotContain("SABOTA_", result.PreviewMutated)
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
@@ -1481,10 +1487,10 @@ let ``35. nested Option selectors change only their selected Some construction``
         let instrumented = instrumentMutationFile batchFile
         File.WriteAllText(scriptPath, instrumented + "\nprintfn \"%A,%d\" (nested 1) evaluations\n")
 
-        Assert.Equal("Some (Some 1),1", runFSharpScriptWithMutationIndex scriptPath None)
-        Assert.Equal("Some (Some 1),1", runFSharpScriptWithMutationIndex scriptPath (Some "999"))
-        Assert.Equal("None,0", runFSharpScriptWithMutationIndex scriptPath (Some(string outerCandidate.RuntimeIndex)))
-        Assert.Equal("Some None,0", runFSharpScriptWithMutationIndex scriptPath (Some(string innerCandidate.RuntimeIndex)))
+        Assert.Equal("Some (Some 1),1", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Option None)
+        Assert.Equal("Some (Some 1),1", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Option (Some "999"))
+        Assert.Equal("None,0", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Option (Some(string outerCandidate.RuntimeIndex)))
+        Assert.Equal("Some None,0", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Option (Some(string innerCandidate.RuntimeIndex)))
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
@@ -1510,10 +1516,10 @@ let ``36. nested ReturnListValue selectors change only their selected list expre
         let instrumented = instrumentMutationFile batchFile
         File.WriteAllText(scriptPath, instrumented)
 
-        Assert.Equal("[[1; 2]],1", runFSharpScriptWithMutationIndex scriptPath None)
-        Assert.Equal("[[1; 2]],1", runFSharpScriptWithMutationIndex scriptPath (Some "999"))
-        Assert.Equal("[],0", runFSharpScriptWithMutationIndex scriptPath (Some(string outerCandidate.RuntimeIndex)))
-        Assert.Equal("[[]],0", runFSharpScriptWithMutationIndex scriptPath (Some(string innerCandidate.RuntimeIndex)))
+        Assert.Equal("[[1; 2]],1", runFSharpScriptWithMutationIndex scriptPath MutationCategory.ReturnListValue None)
+        Assert.Equal("[[1; 2]],1", runFSharpScriptWithMutationIndex scriptPath MutationCategory.ReturnListValue (Some "999"))
+        Assert.Equal("[],0", runFSharpScriptWithMutationIndex scriptPath MutationCategory.ReturnListValue (Some(string outerCandidate.RuntimeIndex)))
+        Assert.Equal("[[]],0", runFSharpScriptWithMutationIndex scriptPath MutationCategory.ReturnListValue (Some(string innerCandidate.RuntimeIndex)))
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
@@ -1560,10 +1566,10 @@ let ``37. nested ControlFlow selectors change only their selected conditions`` (
             instrumented
             + "\nprintfn \"%A,%A,%A,%A\" (observeNested false false) (observeNested true true) (observeNegated true) (observeNegated false)\n")
 
-        Assert.Equal("(0, 1),(1, 2),(0, 1),(1, 1)", runFSharpScriptWithMutationIndex scriptPath None)
-        Assert.Equal("(0, 1),(1, 2),(0, 1),(1, 1)", runFSharpScriptWithMutationIndex scriptPath (Some "999"))
-        Assert.Equal("(1, 1),(0, 2),(0, 1),(1, 1)", runFSharpScriptWithMutationIndex scriptPath (Some(string outerCandidate.RuntimeIndex)))
-        Assert.Equal("(0, 2),(0, 1),(0, 1),(1, 1)", runFSharpScriptWithMutationIndex scriptPath (Some(string innerCandidate.RuntimeIndex)))
-        Assert.Equal("(0, 1),(1, 2),(1, 1),(0, 1)", runFSharpScriptWithMutationIndex scriptPath (Some(string notCandidate.RuntimeIndex)))
+        Assert.Equal("(0, 1),(1, 2),(0, 1),(1, 1)", runFSharpScriptWithMutationIndex scriptPath MutationCategory.ControlFlow None)
+        Assert.Equal("(0, 1),(1, 2),(0, 1),(1, 1)", runFSharpScriptWithMutationIndex scriptPath MutationCategory.ControlFlow (Some "999"))
+        Assert.Equal("(1, 1),(0, 2),(0, 1),(1, 1)", runFSharpScriptWithMutationIndex scriptPath MutationCategory.ControlFlow (Some(string outerCandidate.RuntimeIndex)))
+        Assert.Equal("(0, 2),(0, 1),(0, 1),(1, 1)", runFSharpScriptWithMutationIndex scriptPath MutationCategory.ControlFlow (Some(string innerCandidate.RuntimeIndex)))
+        Assert.Equal("(0, 1),(1, 2),(1, 1),(0, 1)", runFSharpScriptWithMutationIndex scriptPath MutationCategory.ControlFlow (Some(string notCandidate.RuntimeIndex)))
     finally
         TestApp.CleanSimulatedEnvironment baseDir
