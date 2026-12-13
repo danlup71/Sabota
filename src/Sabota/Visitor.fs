@@ -2,11 +2,11 @@
 
 open FSharp.Compiler.Syntax
 open FSharp.Compiler.CodeAnalysis
-open FSharp.Compiler.Symbols
 open FSharp.Compiler.Text
 
 open Sabota.MutationCandidates
 open Sabota.MutationTypes
+open Sabota.SyntaxOperator
 
 // TODO danlup after prototyping refactor out with a proper algorithm. On top of that is getting worst after unionDiscovery
 // for DU custom mutation support is missing the real AST checked-symbol filtering so at the end of this we need a proper refactor no question
@@ -222,13 +222,6 @@ let private replacementNameForSource (discoveredUnionCases: DiscoveredUnionCase 
         |> Option.map relativeNameForUnionCase
         |> Option.defaultValue definition.Replacement
 
-let private positionIsBefore (line, column) (otherLine, otherColumn) =
-    line < otherLine || (line = otherLine && column < otherColumn)
-
-let private rangesOverlap (first: range) (second: range) =
-    positionIsBefore (first.StartLine, first.StartColumn) (second.EndLine, second.EndColumn)
-    && positionIsBefore (second.StartLine, second.StartColumn) (first.EndLine, first.EndColumn)
-
 let private addCandidate (context: CandidateDiscoveryContext) (kind: MutationKind) (r: range) (replacement: string option) (instrumentationRange: range option) =
     let isUnionCaseDeclaration =
         match kind with
@@ -259,49 +252,6 @@ let private addBuiltInCandidateWithInstrumentationRange (context: CandidateDisco
 
 let private addBuiltInCandidate (context: CandidateDiscoveryContext) kind range =
     addBuiltInCandidateWithInstrumentationRange context kind range None
-
-let private numericTypeNames =
-    set [
-        "byte"; "sbyte"; "int16"; "uint16"; "int"; "int32"; "uint32"; "int64"; "uint64"
-        "float32"; "float"; "decimal"; "nativeint"; "unativeint"; "bigint"
-        "System.Byte"; "System.SByte"; "System.Int16"; "System.UInt16"; "System.Int32"
-        "System.UInt32"; "System.Int64"; "System.UInt64"; "System.Single"; "System.Double"
-        "System.Decimal"; "System.IntPtr"; "System.UIntPtr"; "System.Numerics.BigInteger"
-    ]
-
-let private isNumericType (fsharpType: FSharpType) =
-    let hasNumericDefinition (candidateType: FSharpType) =
-        candidateType.HasTypeDefinition
-        && (numericTypeNames.Contains(candidateType.TypeDefinition.DisplayName)
-            || (try numericTypeNames.Contains(candidateType.TypeDefinition.FullName) with :? System.InvalidOperationException -> false))
-
-    hasNumericDefinition fsharpType
-    || (fsharpType.IsAbbreviation && hasNumericDefinition fsharpType.AbbreviatedType)
-
-let private isArithmeticType (fsharpType: FSharpType) =
-    fsharpType.IsGenericParameter || isNumericType fsharpType
-
-let private arithmeticOperatorNames =
-    set [
-        "op_Addition"; "op_Subtraction"; "op_Multiply"; "op_Division"; "op_Divide"
-        "(+)"; "(-)"; "(*)"; "(/)"; "+"; "-"; "*"; "/"
-    ]
-
-let private operatorNameAlternatives names =
-    let name = List.last names
-    let alternative =
-        match name with
-        | "op_Addition" -> "+"
-        | "op_Subtraction" -> "-"
-        | "op_Multiply" -> "*"
-        | "op_Division" | "op_Divide" -> "/"
-        | "+" -> "op_Addition"
-        | "-" -> "op_Subtraction"
-        | "*" -> "op_Multiply"
-        | "/" -> "op_Division"
-        | _ -> name
-
-    [ names; [ alternative ] ] |> List.distinct
 
 let private tryGetArithmeticSymbolUse (context: CandidateDiscoveryContext) (names: string list) (operatorRange: range) =
     match context.SemanticCheckResults with
@@ -454,34 +404,6 @@ let rec private visitPattern (context: CandidateDiscoveryContext) (moduleScope: 
         fields |> List.iter (fun field -> visitPattern context moduleScope field.Pattern)
     | _ -> ()
 
-let private isComparisonOperator (operatorExpression: SynExpr) =
-    match tryGetIdentifier operatorExpression with
-    | Some (names, _) ->
-        match names with
-        | [ "op_Equality" ] | _ :: [ "op_Equality" ] | [ "=" ]
-        | [ "op_Inequality" ] | _ :: [ "op_Inequality" ] | [ "<>" ]
-        | [ "op_GreaterThan" ] | _ :: [ "op_GreaterThan" ] | [ ">" ]
-        | [ "op_GreaterThanOrEqual" ] | _ :: [ "op_GreaterThanOrEqual" ] | [ ">=" ]
-        | [ "op_LessThan" ] | _ :: [ "op_LessThan" ] | [ "<" ]
-        | [ "op_LessThanOrEqual" ] | _ :: [ "op_LessThanOrEqual" ] | [ "<=" ] -> true
-        | _ -> false
-    | None -> false
-
-let private isArithmeticOperator names =
-    match names with
-    | [ "op_Addition" ] | _ :: [ "op_Addition" ] | [ "+" ]
-    | [ "op_Subtraction" ] | _ :: [ "op_Subtraction" ] | [ "-" ]
-    | [ "op_Multiply" ] | _ :: [ "op_Multiply" ] | [ "*" ]
-    | [ "op_Divide" ] | _ :: [ "op_Divide" ]
-    | [ "op_Division" ] | _ :: [ "op_Division" ] | [ "/" ] -> true
-    | _ -> false
-
-let private isConditionalOperator names =
-    match names with
-    | [ "op_BooleanAnd" ] | _ :: [ "op_BooleanAnd" ] | [ "&&" ]
-    | [ "op_BooleanOr" ] | _ :: [ "op_BooleanOr" ] | [ "||" ] -> true
-    | _ -> false
-
 let private tryGetComparisonRange (expr: SynExpr) =
     let operatorExpression, comparisonRange =
         match expr with
@@ -492,7 +414,10 @@ let private tryGetComparisonRange (expr: SynExpr) =
         | _ -> None, None
 
     match operatorExpression, comparisonRange with
-    | Some operatorExpression, Some comparisonRange when isComparisonOperator operatorExpression -> Some comparisonRange
+    | Some operatorExpression, Some comparisonRange ->
+        match tryGetIdentifier operatorExpression with
+        | Some (names, _) when isComparisonOperator names -> Some comparisonRange
+        | _ -> None
     | _ -> None
 
 let rec private tryGetAppliedIdentifier (expr: SynExpr) =

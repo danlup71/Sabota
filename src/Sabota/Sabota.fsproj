@@ -45,6 +45,7 @@
         <Compile Include="Args.fs" />
         <Compile Include="Files.fs" />
         <Compile Include="UnionDiscovery.fs" />
+        <Compile Include="SyntaxOperator.fs" />
         <Compile Include="Visitor.fs" />
         <Compile Include="Mutator.fs" />
         <Compile Include="Workspace.fs" />
