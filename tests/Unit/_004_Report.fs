@@ -513,6 +513,47 @@ let ``23. ReturnListValue reports retain candidate identity and original list pr
     Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewMutated)
 
 [<Fact>]
+let ``24. ControlFlow reports retain candidate identity and condition previews`` () =
+    let source =
+        "let condition value = if value then 1 else 0\n"
+        + "let negated value = if not value then 1 else 0"
+    let candidates =
+        TestApp.parseSource source
+        |> findMutationCandidates Stub.AllMutationCategories "test.fs"
+        |> List.map (enrich Map.empty)
+
+    let assertReport mutationKind original replacement sourceLine mutationPreview =
+        let candidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn mutationKind)
+        let result =
+            createMutationResult candidate source
+                { Status = Survived
+                  Interpretation = candidate.SurvivorInterpretation }
+
+        Assert.Equal(candidate.Id, result.MutationId)
+        Assert.Equal(candidate.Kind, result.MutationType)
+        Assert.Equal(candidate.Range, result.Range)
+        Assert.Equal(original, result.Original)
+        Assert.Equal(replacement, result.Mutated)
+        Assert.Contains(sourceLine, result.PreviewOriginal)
+        Assert.Contains(mutationPreview, result.PreviewMutated)
+        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewOriginal)
+        Assert.DoesNotContain("SABOTA_MUTATION", result.PreviewMutated)
+
+    assertReport
+        BuiltInMutation.ConditionToNotCondition
+        "if condition then"
+        "if not condition then"
+        "let condition value = if value then 1 else 0"
+        "<span class=\"mutation-highlight\">not</span> (value)"
+
+    assertReport
+        BuiltInMutation.NotConditionToCondition
+        "if not condition then"
+        "if condition then"
+        "let negated value = if not value then 1 else 0"
+        "<span class=\"mutation-highlight\">value</span>"
+
+[<Fact>]
 let ``21. html report groups results by original file and source location`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let reportDir = System.IO.Path.Combine(baseDir, Stub.ReportTestOutputDirectoryName)

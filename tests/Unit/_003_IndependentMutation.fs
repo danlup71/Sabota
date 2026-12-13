@@ -847,6 +847,8 @@ let ``27. categories build in isolated batches and select their own runtime indi
         "let disjunction left right = left || right"
         "let nestedOption value = Some (Some value)"
         "let returnValues value = [value]"
+        "let controlFlow value = if value then 1 else 0"
+        "let negatedControlFlow value = if not value then 1 else 0"
     ])
 
     let testProjectDefinition =
@@ -908,6 +910,12 @@ let ``27. categories build in isolated batches and select their own runtime indi
         ""
         "[<Fact>]"
         "let ``list return preserves its values`` () = Assert.Equal<int list>([1], Product.returnValues 1)"
+        ""
+        "[<Fact>]"
+        "let ``condition selects then branch`` () = Assert.Equal(1, Product.controlFlow true)"
+        ""
+        "[<Fact>]"
+        "let ``negated condition selects else branch`` () = Assert.Equal(0, Product.negatedControlFlow true)"
         ""
         "[<Fact>]"
         "let ``greater comparison distinguishes direction`` () = Assert.True(Product.greater 2 1)"
@@ -1150,6 +1158,51 @@ let ``27. categories build in isolated batches and select their own runtime indi
             System.Text.RegularExpressions.Regex.Matches(returnListOutput.ToString(), "Building instrumented test project:").Count
         Assert.Equal(1, returnListBuildCount)
 
+        let controlFlowWorkspace =
+            match createWorkspace { config with Categories = [ MutationCategory.ControlFlow ] } with
+            | Result.Ok workspace -> workspace
+            | Result.Error error -> failwith $"Could not prepare the ControlFlow workspace: {error}"
+
+        let controlFlowOutput = new StringWriter()
+        let controlFlowResult =
+            try
+                Console.SetOut(controlFlowOutput)
+                runMutationAnalysis controlFlowWorkspace
+            finally
+                Console.SetOut(originalOutput)
+
+        match controlFlowResult with
+        | Result.Error error -> Assert.Fail($"ControlFlow mutation analysis failed: {error}")
+        | Result.Ok runResult ->
+            Assert.Equal(2, runResult.runResult.Length)
+            Assert.All(runResult.runResult, fun mutation -> Assert.Equal(Killed, mutation.Outcome.Status))
+
+            let conditionMutation =
+                runResult.runResult
+                |> List.find (fun mutation -> mutation.MutationType = BuiltIn BuiltInMutation.ConditionToNotCondition)
+            let notConditionMutation =
+                runResult.runResult
+                |> List.find (fun mutation -> mutation.MutationType = BuiltIn BuiltInMutation.NotConditionToCondition)
+
+            Assert.Equal(15, conditionMutation.Range.StartLine)
+            Assert.Equal("if condition then", conditionMutation.Original)
+            Assert.Equal("if not condition then", conditionMutation.Mutated)
+            Assert.Contains("let controlFlow value = if value then 1 else 0", conditionMutation.PreviewOriginal)
+            Assert.Contains("<span class=\"mutation-highlight\">not</span> (value)", conditionMutation.PreviewMutated)
+
+            Assert.Equal(16, notConditionMutation.Range.StartLine)
+            Assert.Equal("if not condition then", notConditionMutation.Original)
+            Assert.Equal("if condition then", notConditionMutation.Mutated)
+            Assert.Contains("let negatedControlFlow value = if not value then 1 else 0", notConditionMutation.PreviewOriginal)
+            Assert.Contains("<span class=\"mutation-highlight\">value</span>", notConditionMutation.PreviewMutated)
+            Assert.All(runResult.runResult, fun mutation ->
+                Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewOriginal)
+                Assert.DoesNotContain("SABOTA_MUTATION", mutation.PreviewMutated))
+
+        let controlFlowBuildCount =
+            System.Text.RegularExpressions.Regex.Matches(controlFlowOutput.ToString(), "Building instrumented test project:").Count
+        Assert.Equal(1, controlFlowBuildCount)
+
         let invalidProductProject =
             productProject.Replace(
                 "</Project>",
@@ -1177,6 +1230,28 @@ let ``27. categories build in isolated batches and select their own runtime indi
         let failedBuildCount =
             System.Text.RegularExpressions.Regex.Matches(failureOutput.ToString(), "Building instrumented test project:").Count
         Assert.Equal(1, failedBuildCount)
+
+        let failingControlFlowWorkspace =
+            match createWorkspace { config with Categories = [ MutationCategory.ControlFlow ] } with
+            | Result.Ok workspace -> workspace
+            | Result.Error error -> failwith $"Could not prepare the failing ControlFlow workspace: {error}"
+
+        let controlFlowFailureOutput = new StringWriter()
+        let controlFlowFailureResult =
+            try
+                Console.SetOut(controlFlowFailureOutput)
+                runMutationAnalysis failingControlFlowWorkspace
+            finally
+                Console.SetOut(originalOutput)
+
+        match controlFlowFailureResult with
+        | Result.Error error -> Assert.Contains("ControlFlow", sprintf "%A" error)
+        | Result.Ok _ -> Assert.Fail("Expected the invalid ControlFlow category build to fail.")
+
+        Assert.DoesNotContain(" testing ", controlFlowFailureOutput.ToString())
+        let failedControlFlowBuildCount =
+            System.Text.RegularExpressions.Regex.Matches(controlFlowFailureOutput.ToString(), "Building instrumented test project:").Count
+        Assert.Equal(1, failedControlFlowBuildCount)
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
@@ -1439,5 +1514,56 @@ let ``36. nested ReturnListValue selectors change only their selected list expre
         Assert.Equal("[[1; 2]],1", runFSharpScriptWithMutationIndex scriptPath (Some "999"))
         Assert.Equal("[],0", runFSharpScriptWithMutationIndex scriptPath (Some(string outerCandidate.RuntimeIndex)))
         Assert.Equal("[[]],0", runFSharpScriptWithMutationIndex scriptPath (Some(string innerCandidate.RuntimeIndex)))
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``37. nested ControlFlow selectors change only their selected conditions`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let scriptPath = Path.Combine(baseDir, "ControlFlowSelectors.fsx")
+    let source =
+        "let mutable evaluations = 0\n"
+        + "let mark value = evaluations <- evaluations + 1; value\n"
+        + "let nested outer inner =\n"
+        + "    if (if mark outer then mark inner else false) then 1 else 0\n"
+        + "let negated value =\n"
+        + "    if not (mark value) then 1 else 0\n"
+        + "let observeNested outer inner =\n"
+        + "    evaluations <- 0\n"
+        + "    let result = nested outer inner\n"
+        + "    result, evaluations\n"
+        + "let observeNegated value =\n"
+        + "    evaluations <- 0\n"
+        + "    let result = negated value\n"
+        + "    result, evaluations\n"
+
+    try
+        let batchFile = createMutationBatchFile scriptPath source [ MutationCategory.ControlFlow ]
+        Assert.Equal(3, batchFile.Candidates.Length)
+
+        let nestedCandidates =
+            batchFile.Candidates
+            |> List.filter (fun indexed -> indexed.Candidate.Range.StartLine = 4)
+        let outerCandidate =
+            nestedCandidates
+            |> List.maxBy (fun indexed -> indexed.Candidate.Range.EndColumn - indexed.Candidate.Range.StartColumn)
+        let innerCandidate =
+            nestedCandidates
+            |> List.minBy (fun indexed -> indexed.Candidate.Range.EndColumn - indexed.Candidate.Range.StartColumn)
+        let notCandidate =
+            batchFile.Candidates
+            |> List.find (fun indexed -> indexed.Candidate.Kind = BuiltIn BuiltInMutation.NotConditionToCondition)
+
+        let instrumented = instrumentMutationFile batchFile
+        File.WriteAllText(
+            scriptPath,
+            instrumented
+            + "\nprintfn \"%A,%A,%A,%A\" (observeNested false false) (observeNested true true) (observeNegated true) (observeNegated false)\n")
+
+        Assert.Equal("(0, 1),(1, 2),(0, 1),(1, 1)", runFSharpScriptWithMutationIndex scriptPath None)
+        Assert.Equal("(0, 1),(1, 2),(0, 1),(1, 1)", runFSharpScriptWithMutationIndex scriptPath (Some "999"))
+        Assert.Equal("(1, 1),(0, 2),(0, 1),(1, 1)", runFSharpScriptWithMutationIndex scriptPath (Some(string outerCandidate.RuntimeIndex)))
+        Assert.Equal("(0, 2),(0, 1),(0, 1),(1, 1)", runFSharpScriptWithMutationIndex scriptPath (Some(string innerCandidate.RuntimeIndex)))
+        Assert.Equal("(0, 1),(1, 2),(1, 1),(0, 1)", runFSharpScriptWithMutationIndex scriptPath (Some(string notCandidate.RuntimeIndex)))
     finally
         TestApp.CleanSimulatedEnvironment baseDir

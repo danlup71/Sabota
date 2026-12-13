@@ -55,13 +55,27 @@ let generatePreviewOriginal (source: string) (range: FSharp.Compiler.Text.Range)
         ]
     String.concat "\n" parts
 
-/// Extract the inner expression from a "not (X)" text
-let stripNotForPreview (text: string) : string =
-    let trimmed = text.Trim()
-    if trimmed.StartsWith("not (") && trimmed.EndsWith(")") then
-        trimmed.Substring(5, trimmed.Length - 6)
+let private stripNotCondition (text: string) =
+    let condition = text.Trim()
+    if not (condition.StartsWith("not", StringComparison.Ordinal)) then
+        invalidArg (nameof text) "ControlFlow source does not start with 'not'."
+
+    let argument = condition.Substring(3)
+    if String.IsNullOrWhiteSpace argument then
+        invalidArg (nameof text) "ControlFlow source has no condition after 'not'."
+
+    if argument.Length > 0 && not (Char.IsWhiteSpace argument[0] || argument[0] = '(') then
+        invalidArg (nameof text) "ControlFlow source has no separator after 'not'."
+
+    let argument = argument.TrimStart()
+    if argument.StartsWith("(") && argument.EndsWith(")") then
+        argument.Substring(1, argument.Length - 2).Trim()
     else
-        trimmed
+        argument
+
+/// Extract the condition after a leading "not" for the mutation preview.
+let stripNotForPreview (text: string) : string =
+    stripNotCondition text
 
 /// Generate a code snippet with the mutation highlighted using HTML span tags
 /// The mutated token is wrapped in <span class="mutation-highlight"> for red bold styling in the HTML report
@@ -397,6 +411,16 @@ let private completeExpressionReplacement (categoryName: string) (batchFile: Mut
 
     candidate.Replacement
 
+let private controlFlowConditionReplacement (batchFile: MutationBatchFile) (candidate: MutationCandidate) (conditionSource: string) =
+    let condition = conditionSource.Trim()
+    if String.IsNullOrWhiteSpace condition then
+        invalidArg (nameof batchFile) $"ControlFlow mutation {candidate.Id} in '{batchFile.File}' has an empty condition."
+
+    match candidate.Kind with
+    | BuiltIn ConditionToNotCondition -> $"not ({condition})"
+    | BuiltIn NotConditionToCondition -> stripNotCondition condition
+    | _ -> invalidArg (nameof batchFile) $"ControlFlow mutation {candidate.Id} in '{batchFile.File}' has an unsupported mutation kind."
+
 let private instrumentNestedMutationFile (categoryName: string) (candidateReplacement: MutationBatchFile -> MutationCandidate -> string -> string) (batchFile: MutationBatchFile) : string =
     let locatedCandidates =
         batchFile.Candidates
@@ -407,7 +431,8 @@ let private instrumentNestedMutationFile (categoryName: string) (candidateReplac
                 |> Option.defaultWith (fun () ->
                     match getCategory candidate.Kind with
                     | Option
-                    | ReturnListValue -> candidate.Range
+                    | ReturnListValue
+                    | ControlFlow -> candidate.Range
                     | _ -> invalidArg (nameof batchFile) $"{categoryName} mutation {candidate.Id} in '{batchFile.File}' has no expression instrumentation range.")
             let startOffset = sourceOffset batchFile.Source instrumentationRange.StartLine instrumentationRange.StartColumn
             let endOffset = sourceOffset batchFile.Source instrumentationRange.EndLine instrumentationRange.EndColumn
@@ -704,6 +729,8 @@ let instrumentMutationFile (batchFile: MutationBatchFile) : string =
         instrumentNestedMutationFile "Option" (completeExpressionReplacement "Option") batchFile
     | _ :: _ when batchFile.Candidates |> List.forall (fun indexed -> getCategory indexed.Candidate.Kind = ReturnListValue) ->
         instrumentNestedMutationFile "ReturnListValue" (completeExpressionReplacement "ReturnListValue") batchFile
+    | _ :: _ when batchFile.Candidates |> List.forall (fun indexed -> getCategory indexed.Candidate.Kind = ControlFlow) ->
+        instrumentNestedMutationFile "ControlFlow" controlFlowConditionReplacement batchFile
     | _ -> instrumentMutationFileWithoutArithmetic batchFile
 
 /// Summarize candidates discovered from the retained per-file source data.

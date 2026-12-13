@@ -858,6 +858,30 @@ let ``50. discover ConditionToNotCondition in nested if`` () =
     |> TestApp.Assert_MutationKind_Count BuiltInMutation.ConditionToNotCondition 2
 
 [<Fact>]
+let ``ControlFlow candidates retain nested if condition source spans`` () =
+    let source =
+        "let check outer inner =\n"
+        + "    if (if outer then inner else false) then 1 else 0"
+    let candidates =
+        TestApp.parseSource source
+        |> findMutationCandidates [ MutationCategory.ControlFlow ] testFile
+
+    Assert.Equal(2, candidates.Length)
+    Assert.All(candidates, fun candidate ->
+        Assert.Equal(BuiltIn BuiltInMutation.ConditionToNotCondition, candidate.Kind))
+
+    let outerCandidate = candidates |> List.maxBy (fun candidate -> candidate.Range.EndColumn - candidate.Range.StartColumn)
+    let innerCandidate = candidates |> List.minBy (fun candidate -> candidate.Range.EndColumn - candidate.Range.StartColumn)
+    let outerCondition = sourceSlice source outerCandidate.Range
+    let innerCondition = sourceSlice source innerCandidate.Range
+
+    Assert.Contains("if outer then inner else false", outerCondition)
+    Assert.Contains(innerCondition, outerCondition)
+    Assert.Equal("outer", innerCondition.Trim())
+    Assert.True(outerCandidate.Range.StartColumn <= innerCandidate.Range.StartColumn)
+    Assert.True(outerCandidate.Range.EndColumn >= innerCandidate.Range.EndColumn)
+
+[<Fact>]
 let ``51. discover both ConditionToNotCondition and NotConditionToCondition`` () =
     // Arrange
     """
