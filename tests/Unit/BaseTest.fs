@@ -1044,8 +1044,11 @@ type TestApp =
     /// Returns a function ProcessExecutionOutcome -> ProcessExecutionOutcome for pipeline chaining.
     static member Assert_ProcessOutcome_TimedOut : ProcessExecutionOutcome -> ProcessExecutionOutcome =
         fun outcome ->
-            Assert.Equal(ProcessTimedOut, outcome)
-            outcome
+            match outcome with
+            | ProcessTimedOut _ -> outcome
+            | other ->
+                Assert.Fail($"Expected a timed-out process, got {other}")
+                other
 
     /// Assert that a test process timeout becomes the timed-out runner result.
     /// Returns a function TestRunnerOutcome -> TestRunnerOutcome for pipeline chaining.

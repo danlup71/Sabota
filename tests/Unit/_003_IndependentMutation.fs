@@ -10,8 +10,10 @@ open Sabota.Workspace
 open Xunit
 open Sabota.MutationCandidates
 open Sabota.Mutator
+open Sabota.Performance
 open Sabota.MuationDefinitions
 open Sabota.Visitor
+open Sabota.CompilerDiagnostics
 open Sabota.Files
 open TestApp
 
@@ -517,9 +519,32 @@ let private createBooleanCandidate (file: string) (source: string) (id: int) (mu
       File = file
       Range = range
       InstrumentationRange = None
+      CustomMatchClauseContext = None
+      CustomUnionTypeName = None
       Original = original
       Replacement = replacement
       SurvivorInterpretation = "The tests did not detect the boolean mutation." }
+
+let private createCustomCandidate (file: string) (source: string) (id: int) (name: string) (original: string) (replacement: string) : MutationCandidate =
+    let startOffset = source.IndexOf(original, StringComparison.Ordinal)
+    if startOffset < 0 then
+        invalidArg (nameof source) $"Could not find '{original}' in the source."
+
+    let prefix = source.Substring(0, startOffset)
+    let startLine = prefix |> Seq.filter ((=) '\n') |> Seq.length |> (+) 1
+    let startColumn = startOffset - prefix.LastIndexOf('\n') - 1
+    let range = Range.mkRange file (Position.mkPos startLine startColumn) (Position.mkPos startLine (startColumn + original.Length))
+
+    { Id = id
+      Kind = MutationKind.Custom name
+      File = file
+      Range = range
+      InstrumentationRange = None
+      CustomMatchClauseContext = None
+      CustomUnionTypeName = Some "Product.Choice"
+      Original = original
+      Replacement = replacement
+      SurvivorInterpretation = "The tests did not detect the custom mutation." }
 
 let private createMutationBatchFile (file: string) (source: string) (allowedBuiltInCategories: MutationCategory list) =
     let candidates =
@@ -701,6 +726,8 @@ let ``25. overlapping equality instrumentation spans fail clearly`` () =
             Kind = BuiltIn BuiltInMutation.EqualityToInequality
             Range = comparisonRange
             InstrumentationRange = None
+            CustomMatchClauseContext = None
+            CustomUnionTypeName = None
             Original = "x = y"
             Replacement = "true" }
     let batchFile =
@@ -815,6 +842,1073 @@ let ``26. discovered candidates are partitioned by category without changing the
     candidates
     |> List.filter (fun candidate -> getCategory candidate.Kind = MutationCategory.Equality)
     |> assertOriginalCandidates equalityDiscovery
+
+[<Fact>]
+let ``custom definitions share one category batch and runtime index space`` () =
+    let file = "custom-category-batch.fs"
+    let source = "let first = alpha\nlet second = beta\nlet enabled = true"
+    let customCandidates =
+        [ createCustomCandidate file source 1 "AlphaToBeta" "alpha" "beta"
+          createCustomCandidate file source 2 "BetaToGamma" "beta" "gamma" ]
+    let builtInCandidate = createBooleanCandidate file source 1 TrueToFalse "true" "false"
+    let discoveries: MutationFileDiscovery list =
+        [ { File = file
+            Source = source
+            Candidates = customCandidates @ [ builtInCandidate ] } ]
+
+    let categoryDiscoveries = partitionMutationFilesByCategory discoveries
+    let customDiscovery = categoryDiscoveries |> List.find (fun item -> item.Category = MutationCategory.Custom "CUSTOM")
+    let booleanDiscovery = categoryDiscoveries |> List.find (fun item -> item.Category = MutationCategory.Boolean)
+    let customKinds =
+        customDiscovery.Files
+        |> List.collect _.Candidates
+        |> List.map (fun candidate ->
+            match candidate.Kind with
+            | MutationKind.Custom name -> name
+            | kind -> failwithf "Unexpected custom kind %A" kind)
+    let builtInKinds =
+        booleanDiscovery.Files
+        |> List.collect _.Candidates
+        |> List.map (fun candidate ->
+            match candidate.Kind with
+            | BuiltIn kind -> kind
+            | kind -> failwithf "Unexpected built-in kind %A" kind)
+
+    Assert.Equal(2, categoryDiscoveries.Length)
+    Assert.Equal("SABOTA_CUSTOM", getMutationSelectorEnvironmentVariable customDiscovery.Category)
+    Assert.Equal<string list>([ "AlphaToBeta"; "BetaToGamma" ], customKinds)
+    Assert.Equal<BuiltInMutation list>([ TrueToFalse ], builtInKinds)
+
+    let indexedCustomCandidates = assignRuntimeIndices customDiscovery.Files |> List.collect _.Candidates
+    Assert.Equal<int list>([ 1; 2 ], indexedCustomCandidates |> List.map _.RuntimeIndex)
+
+[<Fact>]
+let ``custom instrumentation maps generated selector ranges back to unique runtime indexes`` () =
+    let file = "custom-source-map.fs"
+    let source = "let first = alpha\nlet second = beta"
+    let candidates =
+        [ createCustomCandidate file source 1 "AlphaToBeta" "alpha" "beta"
+          createCustomCandidate file source 2 "BetaToGamma" "beta" "gamma" ]
+    let batchFile =
+        assignRuntimeIndices [ { File = file; Source = source; Candidates = candidates } ]
+        |> List.head
+    let instrumentedFile = instrumentCustomMutationFile batchFile
+    let sourceMap = { File = file; InstrumentedFile = instrumentedFile }
+
+    Assert.Equal(instrumentMutationFile batchFile, instrumentedFile.Source)
+    Assert.Equal<int list>([ 1; 2 ], instrumentedFile.CandidateLocations |> List.map _.RuntimeIndex)
+
+    for location in instrumentedFile.CandidateLocations do
+        let generatedExpression = instrumentedFile.Source.Substring(location.StartOffset, location.EndOffset - location.StartOffset)
+        Assert.Contains($"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{location.RuntimeIndex}\"", generatedExpression)
+
+        let prefix = instrumentedFile.Source.Substring(0, location.StartOffset)
+        let line = prefix |> Seq.filter ((=) '\n') |> Seq.length |> (+) 1
+        let column = location.StartOffset - prefix.LastIndexOf('\n')
+        let diagnostic: CompilerDiagnostic =
+            { FilePath = file
+              StartLine = line
+              StartColumn = column
+              EndLine = None
+              EndColumn = None
+              Severity = "error"
+              Code = "FS0001"
+              Message = "Candidate branch has an incompatible type."
+              RawText = "custom-source-map.fs(1,1): error FS0001: Candidate branch has an incompatible type." }
+
+        Assert.Equal(AttributedToCandidate location.RuntimeIndex, attributeCompilerDiagnostic Environment.CurrentDirectory [ sourceMap ] diagnostic)
+
+    let firstLocation = instrumentedFile.CandidateLocations.Head
+    let ambiguousSourceMap =
+        { sourceMap with
+            InstrumentedFile =
+                { instrumentedFile with
+                    CandidateLocations = firstLocation :: [ { firstLocation with RuntimeIndex = 99 } ] } }
+    let prefix = instrumentedFile.Source.Substring(0, firstLocation.StartOffset)
+    let ambiguousDiagnostic: CompilerDiagnostic =
+        { FilePath = file
+          StartLine = prefix |> Seq.filter ((=) '\n') |> Seq.length |> (+) 1
+          StartColumn = firstLocation.StartOffset - prefix.LastIndexOf('\n')
+          EndLine = None
+          EndColumn = None
+          Severity = "error"
+          Code = "FS0001"
+          Message = "Ambiguous generated location."
+          RawText = "custom-source-map.fs(1,1): error FS0001: Ambiguous generated location." }
+
+    Assert.Equal(AmbiguousDiagnostic "Diagnostic location overlaps runtime indexes 1, 99.", attributeCompilerDiagnostic Environment.CurrentDirectory [ ambiguousSourceMap ] ambiguousDiagnostic)
+
+[<Fact>]
+let ``custom candidates sharing a source range keep separate selector and diagnostic locations`` () =
+    let file = "custom-same-range.fs"
+    let source = "let value = alpha"
+    let candidates =
+        [ createCustomCandidate file source 1 "AlphaToBeta" "alpha" "beta"
+          createCustomCandidate file source 2 "AlphaToGamma" "alpha" "gamma" ]
+    let batchFile =
+        assignRuntimeIndices [ { File = file; Source = source; Candidates = candidates } ]
+        |> List.head
+
+    let instrumentedFile = instrumentCustomMutationFile batchFile
+    let sourceMap = { File = file; InstrumentedFile = instrumentedFile }
+
+    Assert.Contains("GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"1\" then (beta)", instrumentedFile.Source)
+    Assert.Contains("GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"2\" then (gamma)", instrumentedFile.Source)
+    Assert.Equal<int list>([ 1; 2 ], instrumentedFile.CandidateLocations |> List.map _.RuntimeIndex)
+
+    for location in instrumentedFile.CandidateLocations do
+        let generatedExpression = instrumentedFile.Source.Substring(location.StartOffset, location.EndOffset - location.StartOffset)
+        let prefix = instrumentedFile.Source.Substring(0, location.StartOffset)
+        let line = prefix |> Seq.filter ((=) '\n') |> Seq.length |> (+) 1
+        let column = location.StartOffset - prefix.LastIndexOf('\n')
+        let diagnostic: CompilerDiagnostic =
+            { FilePath = file
+              StartLine = line
+              StartColumn = column
+              EndLine = None
+              EndColumn = None
+              Severity = "error"
+              Code = "FS0001"
+              Message = "Candidate branch has an incompatible type."
+              RawText = $"custom-same-range.fs({line},{column}): error FS0001: Candidate branch has an incompatible type." }
+
+        let expectedReplacement = if location.RuntimeIndex = 1 then "beta" else "gamma"
+        Assert.Contains($"then ({expectedReplacement}", generatedExpression)
+        Assert.Equal(AttributedToCandidate location.RuntimeIndex, attributeCompilerDiagnostic Environment.CurrentDirectory [ sourceMap ] diagnostic)
+
+    let firstGuardOffset = instrumentedFile.Source.IndexOf("if System.Environment.GetEnvironmentVariable", StringComparison.Ordinal)
+    let guardPrefix = instrumentedFile.Source.Substring(0, firstGuardOffset)
+    let guardDiagnostic: CompilerDiagnostic =
+        { FilePath = file
+          StartLine = guardPrefix |> Seq.filter ((=) '\n') |> Seq.length |> (+) 1
+          StartColumn = firstGuardOffset - guardPrefix.LastIndexOf('\n')
+          EndLine = None
+          EndColumn = None
+          Severity = "error"
+          Code = "FS0010"
+          Message = "Unexpected keyword 'if' in pattern."
+          RawText = "custom-same-range.fs: error FS0010: Unexpected keyword 'if' in pattern." }
+
+    Assert.Equal(AttributedToCandidate 1, attributeCompilerDiagnostic Environment.CurrentDirectory [ sourceMap ] guardDiagnostic)
+
+    let unmatchedParenthesisOffset = firstGuardOffset - 1
+    let parenthesisPrefix = instrumentedFile.Source.Substring(0, unmatchedParenthesisOffset)
+    let parenthesisDiagnostic: CompilerDiagnostic =
+        { guardDiagnostic with
+            StartLine = parenthesisPrefix |> Seq.filter ((=) '\n') |> Seq.length |> (+) 1
+            StartColumn = unmatchedParenthesisOffset - parenthesisPrefix.LastIndexOf('\n')
+            Code = "FS0583"
+            Message = "Unmatched '('." }
+
+    Assert.Equal(AttributedToCandidate 1, attributeCompilerDiagnostic Environment.CurrentDirectory [ sourceMap ] parenthesisDiagnostic)
+
+[<Fact>]
+let ``custom batch removes an attributable compiler failure and retries from original sources`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let solutionRoot = Path.Combine(baseDir, "Product")
+    let workFolder = Path.Combine(baseDir, "CustomWork")
+    let workSolutionDir = Path.Combine(workFolder, "Product")
+    Directory.CreateDirectory(solutionRoot) |> ignore
+    Directory.CreateDirectory(workSolutionDir) |> ignore
+
+    let projectFile = Path.Combine(solutionRoot, "Product.fsproj")
+    let caseFile = Path.Combine(solutionRoot, "Choice.fs")
+    let sourceFile = Path.Combine(solutionRoot, "Use.fs")
+    let workProjectFile = Path.Combine(workSolutionDir, "Product.fsproj")
+    let source = String.concat Environment.NewLine [ "module Use"; ""; "open Product"; ""; "let first = Alpha"; "let second = Beta" ]
+
+    File.WriteAllText(projectFile, String.concat Environment.NewLine
+        [ "<Project Sdk=\"Microsoft.NET.Sdk\">"
+          "  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>"
+          "  <ItemGroup><Compile Include=\"Choice.fs\" /><Compile Include=\"Use.fs\" /></ItemGroup>"
+          "</Project>"])
+    File.WriteAllText(caseFile, "module Product\ntype Choice = | Alpha | Beta | Gamma")
+    File.WriteAllText(sourceFile, source)
+    copyDirectoryRecursive solutionRoot workSolutionDir
+
+    let candidates =
+        [ createCustomCandidate sourceFile source 1 "AlphaToMissing" "Alpha" "Missing"
+          createCustomCandidate sourceFile source 2 "BetaToGamma" "Beta" "Gamma" ]
+    let batchFiles = assignRuntimeIndices [ { File = sourceFile; Source = source; Candidates = candidates } ]
+    let originalOutput = Console.Out
+    let capturedOutput = new StringWriter()
+
+    try
+        let result =
+            try
+                Console.SetOut(capturedOutput)
+                buildCustomMutationBatchUntilCompiles solutionRoot workFolder workSolutionDir workProjectFile 60 batchFiles (createCollector ())
+            finally
+                Console.SetOut(originalOutput)
+
+        match result with
+        | Result.Error error -> Assert.Fail($"Expected the custom batch to compile after excluding one candidate: {error}")
+        | Result.Ok buildState ->
+            Assert.Equal<int list>([ 1 ], buildState.FailedRuntimeIndexes)
+            Assert.Equal<int list>([ 2 ], buildState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.RuntimeIndex)
+            Assert.Single(buildState.FailedResults) |> ignore
+
+            let failedResult = buildState.FailedResults.Head
+            Assert.Equal(MutationKind.Custom "AlphaToMissing", failedResult.MutationType)
+            Assert.Equal("Alpha", failedResult.Original)
+            Assert.Equal("Missing", failedResult.Mutated)
+            Assert.Equal(MutationStatus.BuildFailed, failedResult.Outcome.Status)
+            Assert.Contains("FS0039", failedResult.Outcome.Interpretation)
+            Assert.Equal(1, failedResult.MutationId)
+            Assert.Equal(sourceFile, failedResult.File)
+
+            let rebuiltSource = File.ReadAllText(Path.Combine(workSolutionDir, "Use.fs"))
+            Assert.DoesNotContain("Missing", rebuiltSource)
+            Assert.Contains("SABOTA_CUSTOM", rebuiltSource)
+            Assert.Contains("= \"2\"", rebuiltSource)
+
+        let buildCount = System.Text.RegularExpressions.Regex.Matches(capturedOutput.ToString(), "Building instrumented test project:").Count
+        Assert.Equal(2, buildCount)
+    finally
+        Console.SetOut(originalOutput)
+        TestApp.CleanSimulatedEnvironment baseDir
+
+type private CustomRecoveryTestWorkspace =
+    { BaseDirectory: string
+      SolutionRoot: string
+      WorkFolder: string
+      WorkSolutionDir: string
+      TestProject: string
+      SourceFile: string
+      BatchFiles: MutationBatchFile list }
+
+let private createCustomRecoveryTestWorkspace () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let solutionRoot = Path.Combine(baseDir, "Product")
+    let workFolder = Path.Combine(baseDir, "CustomWork")
+    let workSolutionDir = Path.Combine(workFolder, "Product")
+    Directory.CreateDirectory(solutionRoot) |> ignore
+    Directory.CreateDirectory(workSolutionDir) |> ignore
+
+    let projectFile = Path.Combine(solutionRoot, "Product.fsproj")
+    let caseFile = Path.Combine(solutionRoot, "Choice.fs")
+    let sourceFile = Path.Combine(solutionRoot, "Use.fs")
+    let testProject = Path.Combine(workFolder, "ProductTests.fsproj")
+    let source = String.concat Environment.NewLine [ "module Use"; ""; "open Product"; ""; "let first = Alpha"; "let second = Beta"; "let third = Gamma" ]
+
+    File.WriteAllText(projectFile, String.concat Environment.NewLine
+        [ "<Project Sdk=\"Microsoft.NET.Sdk\">"
+          "  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>"
+          "  <ItemGroup><Compile Include=\"Choice.fs\" /><Compile Include=\"Use.fs\" /></ItemGroup>"
+          "</Project>"])
+    File.WriteAllText(caseFile, "module Product\ntype Choice = | Alpha | Beta | Gamma")
+    File.WriteAllText(sourceFile, source)
+    copyDirectoryRecursive solutionRoot workSolutionDir
+
+    let candidates =
+        [ createCustomCandidate sourceFile source 1 "AlphaToMissing" "Alpha" "MissingAlpha"
+          createCustomCandidate sourceFile source 2 "BetaToMissing" "Beta" "MissingBeta"
+          createCustomCandidate sourceFile source 3 "GammaToAlpha" "Gamma" "Alpha" ]
+
+    { BaseDirectory = baseDir
+      SolutionRoot = solutionRoot
+      WorkFolder = workFolder
+      WorkSolutionDir = workSolutionDir
+      TestProject = testProject
+      SourceFile = sourceFile
+      BatchFiles = assignRuntimeIndices [ { File = sourceFile; Source = source; Candidates = candidates } ] }
+
+[<Fact>]
+let ``custom recovery attributes compiler errors on generated match-pattern guards`` () =
+    let workspace = createCustomRecoveryTestWorkspace ()
+    let source =
+        String.concat Environment.NewLine
+            [ "module Use"
+              ""
+              "open Product"
+              ""
+              "let choose value ="
+              "    match value with"
+              "    | Alpha -> 1"
+              "    | Beta -> 2"
+              "    | Gamma -> 3" ]
+    let definitions =
+        [ "AlphaToBeta", "Alpha", "Beta"
+          "BetaToGamma", "Beta", "Gamma"
+          "GammaToAlpha", "Gamma", "Alpha" ]
+        |> List.map (fun (name, original, replacement) ->
+            name,
+            { Original = original
+              Replacement = replacement
+              Description = name
+              SurvivorInterpretation = $"The tests did not detect {original} becoming {replacement}." })
+        |> Map.ofList
+    let categories = definitions |> Map.toList |> List.map (fst >> MutationCategory.Custom)
+    File.WriteAllText(workspace.SourceFile, source)
+
+    let discoveredUnionCases =
+        Sabota.UnionDiscovery.discoverUnionCases
+            [ Path.Combine(Path.GetDirectoryName workspace.SourceFile, "Choice.fs"); workspace.SourceFile ]
+    let invalidReplacements = Map.ofList [ "Alpha", "Missing.MissingAlpha"; "Beta", "Missing.MissingBeta"; "Gamma", "Missing.MissingGamma" ]
+    let candidates =
+        discoverMutationsForFileWithUnionCases definitions discoveredUnionCases workspace.SourceFile categories
+        |> List.map (fun candidate -> { candidate with Replacement = invalidReplacements[candidate.Original] })
+    let batchFiles = assignRuntimeIndices [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
+    let projectFile = Path.Combine(workspace.WorkSolutionDir, "Product.fsproj")
+
+    try
+        Assert.Equal(3, candidates.Length)
+        Assert.All(candidates, fun candidate -> Assert.Equal(Some "Product.Choice", candidate.CustomUnionTypeName))
+
+        let result =
+            buildCustomMutationBatchUntilCompilesWith
+                buildMutationBatch
+                workspace.SolutionRoot
+                workspace.WorkFolder
+                workspace.WorkSolutionDir
+                projectFile
+                60
+                batchFiles
+                (createCollector ())
+
+        match result with
+        | Result.Error error -> Assert.Fail($"Expected all three pattern-guard failures to be attributed: {error}")
+        | Result.Ok buildState ->
+            if buildState.FailedRuntimeIndexes <> [ 1; 2; 3 ] then
+                let generatedSource = File.ReadAllText(Path.Combine(workspace.WorkSolutionDir, "Use.fs"))
+                Assert.Fail($"Expected each invalid case to be attributed; generated source:{Environment.NewLine}{generatedSource}")
+
+            Assert.Equal<int list>([ 1; 2; 3 ], buildState.FailedRuntimeIndexes)
+            Assert.Empty(buildState.ActiveBatchFiles)
+            Assert.False(buildState.RequiresFinalBuild)
+            Assert.Equal<int list>([ 1; 2; 3 ], buildState.FailedResults |> List.map _.MutationId)
+            Assert.All(buildState.FailedResults, fun failedResult ->
+                Assert.Equal(MutationStatus.BuildFailed, failedResult.Outcome.Status)
+                Assert.Contains("FS0039", failedResult.Outcome.Interpretation))
+    finally
+        TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
+
+[<Fact>]
+let ``custom alternatives sharing a source range compile in one batch`` () =
+    let workspace = createCustomRecoveryTestWorkspace ()
+    let source = workspace.BatchFiles.Head.Source
+    let candidates =
+        [ createCustomCandidate workspace.SourceFile source 1 "AlphaToBeta" "Alpha" "Beta"
+          createCustomCandidate workspace.SourceFile source 2 "AlphaToGamma" "Alpha" "Gamma" ]
+    let batchFiles =
+        assignRuntimeIndices [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
+
+    try
+        let projectFile = Path.Combine(workspace.WorkSolutionDir, "Product.fsproj")
+        let result =
+            buildCustomMutationBatchUntilCompiles
+                workspace.SolutionRoot
+                workspace.WorkFolder
+                workspace.WorkSolutionDir
+                projectFile
+                60
+                batchFiles
+                (createCollector ())
+
+        match result with
+        | Result.Error error -> Assert.Fail($"Expected same-range custom alternatives to compile: {error}")
+        | Result.Ok buildState ->
+            Assert.Empty(buildState.FailedRuntimeIndexes)
+            Assert.Equal<int list>([ 1; 2 ], buildState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.RuntimeIndex)
+            let instrumentedSource = File.ReadAllText(Path.Combine(workspace.WorkSolutionDir, "Use.fs"))
+            Assert.Contains("GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"1\" then (Beta)", instrumentedSource)
+            Assert.Contains("GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"2\" then (Gamma)", instrumentedSource)
+    finally
+        TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
+
+[<Fact>]
+let ``custom alternatives in a match pattern compile as guarded patterns`` () =
+    let workspace = createCustomRecoveryTestWorkspace ()
+    let caseFile = Path.Combine(workspace.SolutionRoot, "Choice.fs")
+    let workCaseFile = Path.Combine(workspace.WorkSolutionDir, "Choice.fs")
+    let source =
+        String.concat Environment.NewLine
+            [ "module Use"
+              ""
+              "open Product"
+              ""
+              "let choose state event ="
+              "    match state, event with"
+              "    | ProfilingSessionVerified, ProfileSessionVerifiedResult when true -> 1"
+              "    | _, _ -> 0" ]
+    let caseSource =
+        String.concat Environment.NewLine
+            [ "module Product"
+              "type State = | ProfilingSessionVerified"
+              "type Event = | ValidateUsernameResponse | VerifyEmailResponse | ProfileSessionVerifiedResult" ]
+    let definitions =
+        [ "ProfileToValidate",
+          { Original = "ProfileSessionVerifiedResult"
+            Replacement = "ValidateUsernameResponse"
+            Description = "ProfileToValidate"
+            SurvivorInterpretation = "The tests did not detect the profile-to-validate mutation." }
+          "ProfileToVerify",
+          { Original = "ProfileSessionVerifiedResult"
+            Replacement = "VerifyEmailResponse"
+            Description = "ProfileToVerify"
+            SurvivorInterpretation = "The tests did not detect the profile-to-verify mutation." } ]
+        |> Map.ofList
+    let categories = definitions |> Map.toList |> List.map (fst >> MutationCategory.Custom)
+    File.WriteAllText(caseFile, caseSource)
+    File.WriteAllText(workCaseFile, caseSource)
+    File.WriteAllText(workspace.SourceFile, source)
+    File.WriteAllText(Path.Combine(workspace.WorkSolutionDir, "Use.fs"), source)
+
+    let discoveredUnionCases =
+        Sabota.UnionDiscovery.discoverUnionCases [ caseFile; workspace.SourceFile ]
+    let candidates = discoverMutationsForFileWithUnionCases definitions discoveredUnionCases workspace.SourceFile categories
+    let batchFiles = assignRuntimeIndices [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
+
+    try
+        Assert.Equal(2, candidates.Length)
+        Assert.Equal(candidates.Head.Range, candidates.Tail.Head.Range)
+
+        let projectFile = Path.Combine(workspace.WorkSolutionDir, "Product.fsproj")
+        let result =
+            buildCustomMutationBatchUntilCompilesWith
+                buildMutationBatch
+                workspace.SolutionRoot
+                workspace.WorkFolder
+                workspace.WorkSolutionDir
+                projectFile
+                60
+                batchFiles
+                (createCollector ())
+
+        match result with
+        | Result.Error error -> Assert.Fail($"Expected valid custom pattern selectors to compile: {error}")
+        | Result.Ok buildState ->
+            Assert.Empty(buildState.FailedRuntimeIndexes)
+            Assert.Equal<int list>([ 1; 2 ], buildState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.RuntimeIndex)
+
+            let instrumentedSource = File.ReadAllText(Path.Combine(workspace.WorkSolutionDir, "Use.fs"))
+            Assert.Contains("when", instrumentedSource)
+            Assert.Contains("(true) &&", instrumentedSource)
+            Assert.Contains("| ProfilingSessionVerified, ValidateUsernameResponse when (true) && (System.Environment.GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"1\")", instrumentedSource)
+            Assert.Contains("| ProfilingSessionVerified, VerifyEmailResponse when (true) && (System.Environment.GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"2\")", instrumentedSource)
+            let originalFallback =
+                "| ProfilingSessionVerified, ProfileSessionVerifiedResult when (true) && (System.Environment.GetEnvironmentVariable(\"SABOTA_CUSTOM\") <> \"1\" && System.Environment.GetEnvironmentVariable(\"SABOTA_CUSTOM\") <> \"2\") -> 1"
+            Assert.Contains(originalFallback, instrumentedSource)
+    finally
+        TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
+
+[<Fact>]
+let ``custom payload patterns preserve bindings in selected match alternatives`` () =
+    let workspace = createCustomRecoveryTestWorkspace ()
+    let caseFile = Path.Combine(workspace.SolutionRoot, "Choice.fs")
+    let workCaseFile = Path.Combine(workspace.WorkSolutionDir, "Choice.fs")
+    let source =
+        String.concat Environment.NewLine
+            [ "module Use"
+              ""
+              "open Product"
+              ""
+              "let choose state event ="
+              "    match state, event with"
+              "    | ProfilingSessionVerified, ProfileSessionVerifiedResult username -> \"original:\" + username"
+              "    | ProfilingSessionVerified, ValidateUsernameResponse username -> \"replacement:\" + username"
+              "    | ProfilingSessionVerified, VerifyEmailResponse username -> \"verify:\" + username"
+              "    | _, _ -> \"other\"" ]
+    let caseSource =
+        String.concat Environment.NewLine
+            [ "module Product"
+              "type State = | ProfilingSessionVerified"
+              "type Event = | ValidateUsernameResponse of string | VerifyEmailResponse of string | ProfileSessionVerifiedResult of string" ]
+    let definitions =
+        Map.ofList
+            [ "ProfileToValidate",
+              { Original = "ProfileSessionVerifiedResult"
+                Replacement = "ValidateUsernameResponse"
+                Description = "ProfileToValidate"
+                SurvivorInterpretation = "The tests did not detect the profile-to-validate mutation." }
+              "ProfileToVerify",
+              { Original = "ProfileSessionVerifiedResult"
+                Replacement = "VerifyEmailResponse"
+                Description = "ProfileToVerify"
+                SurvivorInterpretation = "The tests did not detect the profile-to-verify mutation." } ]
+    let categories = definitions |> Map.toList |> List.map (fst >> MutationCategory.Custom)
+    File.WriteAllText(caseFile, caseSource)
+    File.WriteAllText(workCaseFile, caseSource)
+    File.WriteAllText(workspace.SourceFile, source)
+    File.WriteAllText(Path.Combine(workspace.WorkSolutionDir, "Use.fs"), source)
+
+    let discoveredUnionCases =
+        Sabota.UnionDiscovery.discoverUnionCases [ caseFile; workspace.SourceFile ]
+    let candidates = discoverMutationsForFileWithUnionCases definitions discoveredUnionCases workspace.SourceFile categories
+    let batchFiles = assignRuntimeIndices [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
+
+    try
+        Assert.Equal(2, candidates.Length)
+
+        let projectFile = Path.Combine(workspace.WorkSolutionDir, "Product.fsproj")
+        let result =
+            buildCustomMutationBatchUntilCompilesWith
+                buildMutationBatch
+                workspace.SolutionRoot
+                workspace.WorkFolder
+                workspace.WorkSolutionDir
+                projectFile
+                60
+                batchFiles
+                (createCollector ())
+
+        match result with
+        | Result.Error error -> Assert.Fail($"Expected payload-bearing custom patterns to compile: {error}")
+        | Result.Ok buildState ->
+            Assert.Empty(buildState.FailedRuntimeIndexes)
+            let indexedCandidates = buildState.ActiveBatchFiles |> List.collect _.Candidates
+            Assert.Equal<int list>([ 1; 2 ], indexedCandidates |> List.map _.RuntimeIndex)
+
+            let instrumentedSource = File.ReadAllText(Path.Combine(workspace.WorkSolutionDir, "Use.fs"))
+            Assert.Contains("ProfilingSessionVerified, ValidateUsernameResponse username when (System.Environment.GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"1\")", instrumentedSource)
+            Assert.Contains("ProfilingSessionVerified, VerifyEmailResponse username when (System.Environment.GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"2\")", instrumentedSource)
+            Assert.Contains("ProfilingSessionVerified, ProfileSessionVerifiedResult username when (System.Environment.GetEnvironmentVariable(\"SABOTA_CUSTOM\") <> \"1\" && System.Environment.GetEnvironmentVariable(\"SABOTA_CUSTOM\") <> \"2\")", instrumentedSource)
+            Assert.Contains("| _, _ -> \"other\"", instrumentedSource)
+
+            let validateRuntimeIndex =
+                indexedCandidates
+                |> List.find (fun indexed -> indexed.Candidate.Replacement = "ValidateUsernameResponse")
+                |> _.RuntimeIndex
+            let verifyRuntimeIndex =
+                indexedCandidates
+                |> List.find (fun indexed -> indexed.Candidate.Replacement = "VerifyEmailResponse")
+                |> _.RuntimeIndex
+
+            let scriptPath = Path.Combine(workspace.WorkSolutionDir, "Run.fsx")
+            File.WriteAllText(
+                scriptPath,
+                String.concat Environment.NewLine
+                    [ "#load \"Choice.fs\""
+                      "#load \"Use.fs\""
+                      "open Product"
+                      "open Use"
+                      "printfn \"%s\" (choose ProfilingSessionVerified (ProfileSessionVerifiedResult \"alice\"))"
+                      "printfn \"%s\" (choose ProfilingSessionVerified (ValidateUsernameResponse \"bob\"))"
+                      "printfn \"%s\" (choose ProfilingSessionVerified (VerifyEmailResponse \"carol\"))" ])
+
+            let category = MutationCategory.Custom "CUSTOM"
+            let unselectedOutput = runFSharpScriptWithMutationIndex scriptPath category None
+            let validateSelectedOutput =
+                runFSharpScriptWithMutationIndex scriptPath category (Some(string validateRuntimeIndex))
+            let verifySelectedOutput =
+                runFSharpScriptWithMutationIndex scriptPath category (Some(string verifyRuntimeIndex))
+
+            Assert.Equal(
+                "original:alice" + Environment.NewLine + "replacement:bob" + Environment.NewLine + "verify:carol",
+                unselectedOutput)
+            Assert.Equal(
+                "other" + Environment.NewLine + "original:bob" + Environment.NewLine + "verify:carol",
+                validateSelectedOutput)
+            Assert.Equal(
+                "other" + Environment.NewLine + "replacement:bob" + Environment.NewLine + "original:carol",
+                verifySelectedOutput)
+    finally
+        TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
+
+[<Fact>]
+let ``custom pattern recovery reports replacement cases shadowed by earlier match clauses`` () =
+    let workspace = createCustomRecoveryTestWorkspace ()
+    let source =
+        String.concat Environment.NewLine
+            [ "module Use"
+              ""
+              "open Product"
+              ""
+              "let handle state event ="
+              "    match state, event with"
+              "    | _, VerifyEmail token -> \"verify\""
+              "    | LoginStateVerification, LoginVerificationResult sessionId -> \"login\""
+              "    | _, _ -> \"other\"" ]
+    let caseSource =
+        String.concat Environment.NewLine
+            [ "module Product"
+              "type State = | LoginStateVerification"
+              "type Event = | LoginVerificationResult of string | VerifyEmail of string | OtherEvent of string" ]
+    let mutationName = "LoginVerificationResultToVerifyEmail"
+    let definitions =
+        Map.ofList
+            [ mutationName,
+              { Original = "LoginVerificationResult"
+                Replacement = "VerifyEmail"
+                Description = mutationName
+                SurvivorInterpretation = "The tests did not detect the login-verification mutation." } ]
+    let category = MutationCategory.Custom mutationName
+    let caseFile = Path.Combine(workspace.SolutionRoot, "Choice.fs")
+    let workCaseFile = Path.Combine(workspace.WorkSolutionDir, "Choice.fs")
+    let workSourceFile = Path.Combine(workspace.WorkSolutionDir, "Use.fs")
+    let projectFile = Path.Combine(workspace.WorkSolutionDir, "Product.fsproj")
+
+    File.WriteAllText(caseFile, caseSource)
+    File.WriteAllText(workCaseFile, caseSource)
+    File.WriteAllText(workspace.SourceFile, source)
+    File.WriteAllText(workSourceFile, source)
+    let projectSource = File.ReadAllText(projectFile)
+    File.WriteAllText(
+        projectFile,
+        projectSource.Replace(
+            "<TargetFramework>net10.0</TargetFramework>",
+            "<TargetFramework>net10.0</TargetFramework><TreatWarningsAsErrors>true</TreatWarningsAsErrors>"))
+
+    let discoveredUnionCases = Sabota.UnionDiscovery.discoverUnionCases [ caseFile; workspace.SourceFile ]
+    let candidates = discoverMutationsForFileWithUnionCases definitions discoveredUnionCases workspace.SourceFile [ category ]
+    let batchFiles = assignRuntimeIndices [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
+
+    try
+        Assert.Single(candidates) |> ignore
+        Assert.Equal(Some "Product.Event", candidates.Head.CustomUnionTypeName)
+
+        let manualMutation = source.Replace("LoginVerificationResult sessionId", "VerifyEmail sessionId")
+        File.WriteAllText(workSourceFile, manualMutation)
+        let manualBuild = buildMutationBatch projectFile workspace.WorkSolutionDir 60 (createCollector ())
+        Assert.Equal(Some TestRunnerOutcome.BuildFailed, manualBuild.Failure)
+        Assert.Contains(manualBuild.Diagnostics, fun diagnostic -> diagnostic.Code = "FS0026")
+
+        File.WriteAllText(workSourceFile, source)
+        let result =
+            buildCustomMutationBatchUntilCompilesWith
+                buildMutationBatch
+                workspace.SolutionRoot
+                workspace.WorkFolder
+                workspace.WorkSolutionDir
+                projectFile
+                60
+                batchFiles
+                (createCollector ())
+
+        match result with
+        | Result.Error error -> Assert.Fail($"Expected the shadowed replacement to be reported as a candidate build failure: {error}")
+        | Result.Ok buildState ->
+            Assert.Equal<int list>([ 1 ], buildState.FailedRuntimeIndexes)
+            Assert.Empty(buildState.ActiveBatchFiles)
+            let failedResult = Assert.Single(buildState.FailedResults)
+            Assert.Equal(MutationStatus.BuildFailed, failedResult.Outcome.Status)
+            Assert.Contains("FS0026", failedResult.Outcome.Interpretation)
+    finally
+        TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
+
+[<Fact>]
+let ``custom batch returns a clear error for unsupported partial range overlaps`` () =
+    let workspace = createCustomRecoveryTestWorkspace ()
+    let source = "module Use\n\nlet value = alpha beta"
+    let candidates =
+        [ createCustomCandidate workspace.SourceFile source 1 "AlphaBetaToGamma" "alpha beta" "gamma"
+          createCustomCandidate workspace.SourceFile source 2 "AlphaToDelta" "alpha" "delta" ]
+    let batchFiles =
+        assignRuntimeIndices [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
+
+    try
+        let result =
+            buildCustomMutationBatchUntilCompilesWith
+                (fun _ _ _ _ -> failwith "The compiler must not run when instrumentation ranges overlap.")
+                workspace.SolutionRoot
+                workspace.WorkFolder
+                workspace.WorkSolutionDir
+                workspace.TestProject
+                60
+                batchFiles
+                (createCollector ())
+
+        match result with
+        | Result.Ok _ -> Assert.Fail("Expected a partial overlap error before building the custom batch.")
+        | Result.Error error ->
+            Assert.Contains("could not be instrumented safely", error)
+            Assert.Contains("overlap", error)
+    finally
+        TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
+
+let private customDiagnosticForRuntimeIndex (workspace: CustomRecoveryTestWorkspace) runtimeIndex =
+    let workFile = Path.Combine(workspace.WorkSolutionDir, "Use.fs")
+    let generatedSource = File.ReadAllText workFile
+    let marker = $"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\""
+    let offset = generatedSource.IndexOf(marker, StringComparison.Ordinal)
+    if offset < 0 then
+        failwithf "Runtime index %d was not instrumented in %s." runtimeIndex workFile
+
+    let prefix = generatedSource.Substring(0, offset)
+    let line = prefix |> Seq.filter ((=) '\n') |> Seq.length |> (+) 1
+    let column = offset - prefix.LastIndexOf('\n')
+    let rawText = $"{workFile}({line},{column}): error FS0039: Missing replacement for runtime index {runtimeIndex}."
+    parseCompilerDiagnostics rawText |> List.exactlyOne
+
+[<Fact>]
+let ``custom recovery continues through other DUs when their diagnostics surface later`` () =
+    let workspace = createCustomRecoveryTestWorkspace ()
+    let source =
+        String.concat Environment.NewLine
+            ([ "module Use"; ""; "open Product"; ""; "let first = Alpha"; "let second = Beta" ]
+             @ List.replicate 40 ""
+             @ [ "let third = Gamma" ])
+    let candidates =
+        [ createCustomCandidate workspace.SourceFile source 1 "AlphaToMissing" "Alpha" "MissingAlpha"
+          createCustomCandidate workspace.SourceFile source 2 "BetaToMissing" "Beta" "MissingBeta"
+          createCustomCandidate workspace.SourceFile source 3 "GammaToMissing" "Gamma" "MissingGamma" ]
+        |> List.map (fun candidate ->
+            let unionTypeName = if candidate.Id = 3 then "Product.SecondChoice" else "Product.Choice"
+            { candidate with CustomUnionTypeName = Some unionTypeName })
+    let batchFiles = assignRuntimeIndices [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
+    let attempts = ResizeArray<int list>()
+    let workFile = Path.Combine(workspace.WorkSolutionDir, "Use.fs")
+
+    let buildBatch _testProject _workingDirectory _timeoutSeconds _collector =
+        let generatedSource = File.ReadAllText workFile
+        let activeRuntimeIndexes =
+            [ 1; 2; 3 ]
+            |> List.filter (fun runtimeIndex ->
+                generatedSource.Contains($"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\"", StringComparison.Ordinal))
+        attempts.Add activeRuntimeIndexes
+
+        let success: MutationBatchBuildResult =
+            { Failure = None
+              StandardOutput = ""
+              StandardError = ""
+              Diagnostics = [] }
+
+        let failAt runtimeIndexes =
+            let diagnostics = runtimeIndexes |> List.map (customDiagnosticForRuntimeIndex workspace)
+            { Failure = Some TestRunnerOutcome.BuildFailed
+              StandardOutput = diagnostics |> List.map _.RawText |> String.concat Environment.NewLine
+              StandardError = ""
+              Diagnostics = diagnostics }
+
+        match activeRuntimeIndexes with
+        | [ 1; 2; 3 ] -> failAt [ 1 ]
+        | [ 1; 2 ] -> failAt [ 1 ]
+        | [ 2 ] -> failAt [ 2 ]
+        | [] -> success
+        | [ 1 ] -> success
+        | [ 1; 3 ] -> failAt [ 3 ]
+        | [ 3 ] -> failAt [ 3 ]
+        | indexes -> failwithf "Unexpected custom recovery build with active runtime indexes %A." indexes
+
+    try
+        let result =
+            buildCustomMutationBatchUntilCompilesWith
+                buildBatch
+                workspace.SolutionRoot
+                workspace.WorkFolder
+                workspace.WorkSolutionDir
+                workspace.TestProject
+                60
+                batchFiles
+                (createCollector ())
+
+        match result with
+        | Result.Error error -> Assert.Fail($"Expected independent DU recovery cycles: {error}")
+        | Result.Ok recoveryState ->
+            Assert.Equal<int list>([ 2; 3 ], recoveryState.FailedRuntimeIndexes)
+            Assert.Equal<int list>([ 1 ], recoveryState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.RuntimeIndex)
+            Assert.False(recoveryState.RequiresFinalBuild)
+
+            let finalBuild =
+                buildFinalCustomMutationBatchWith
+                    buildBatch
+                    workspace.SolutionRoot
+                    workspace.WorkFolder
+                    workspace.WorkSolutionDir
+                    workspace.TestProject
+                    60
+                    batchFiles
+                    (createCollector ())
+                    recoveryState
+
+            match finalBuild with
+            | Result.Error error -> Assert.Fail($"Expected final survivor build to succeed: {error}")
+            | Result.Ok buildState ->
+                Assert.Equal<int list>([ 2; 3 ], buildState.FailedRuntimeIndexes)
+                Assert.Equal<int list>([ 1 ], buildState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.RuntimeIndex)
+                Assert.Equal<int list>([ 2; 3 ], buildState.FailedResults |> List.map _.MutationId)
+                Assert.Contains("let second = Beta", buildState.FailedResults.Head.PreviewOriginal)
+                Assert.Contains("let third = Gamma", buildState.FailedResults[1].PreviewOriginal)
+
+            Assert.Equal<int list list>([ [ 1; 2; 3 ]; [ 1; 2 ]; [ 2 ]; []; [ 1 ]; [ 1; 3 ]; [ 3 ]; []; [ 1 ] ], List.ofSeq attempts)
+    finally
+        TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
+
+[<Fact>]
+let ``custom recovery keeps unrelated candidates with unresolved DU identity active`` () =
+    let workspace = createCustomRecoveryTestWorkspace ()
+    let batchFiles =
+        workspace.BatchFiles
+        |> List.map (fun batchFile ->
+            { batchFile with
+                Candidates =
+                    batchFile.Candidates
+                    |> List.map (fun indexed ->
+                        if indexed.RuntimeIndex = 3 then
+                            { indexed with
+                                Candidate = { indexed.Candidate with CustomUnionTypeName = None } }
+                        else
+                            indexed) })
+    let attempts = ResizeArray<int list>()
+    let workFile = Path.Combine(workspace.WorkSolutionDir, "Use.fs")
+
+    let buildBatch _testProject _workingDirectory _timeoutSeconds _collector =
+        let generatedSource = File.ReadAllText workFile
+        let activeRuntimeIndexes =
+            [ 1; 2; 3 ]
+            |> List.filter (fun runtimeIndex ->
+                generatedSource.Contains($"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\"", StringComparison.Ordinal))
+        attempts.Add activeRuntimeIndexes
+
+        let success: MutationBatchBuildResult =
+            { Failure = None
+              StandardOutput = ""
+              StandardError = ""
+              Diagnostics = [] }
+
+        match activeRuntimeIndexes with
+        | [ 1; 2; 3 ]
+        | [ 1; 2 ] ->
+            let diagnostic = customDiagnosticForRuntimeIndex workspace 1
+            { Failure = Some TestRunnerOutcome.BuildFailed
+              StandardOutput = diagnostic.RawText
+              StandardError = ""
+              Diagnostics = [ diagnostic ] }
+        | [ 2 ]
+        | [ 2; 3 ] -> success
+        | indexes -> failwithf "Unexpected custom recovery build with active runtime indexes %A." indexes
+
+    try
+        let result =
+            buildCustomMutationBatchUntilCompilesWith
+                buildBatch
+                workspace.SolutionRoot
+                workspace.WorkFolder
+                workspace.WorkSolutionDir
+                workspace.TestProject
+                60
+                batchFiles
+                (createCollector ())
+
+        match result with
+        | Result.Error error -> Assert.Fail($"Expected recovery to ignore the unrelated unresolved DU identity: {error}")
+        | Result.Ok recoveryState ->
+            Assert.Equal<int list>([ 1 ], recoveryState.FailedRuntimeIndexes)
+            Assert.Equal<int list>([ 2; 3 ], recoveryState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.RuntimeIndex)
+            Assert.False(recoveryState.RequiresFinalBuild)
+            Assert.Equal<int list list>([ [ 1; 2; 3 ]; [ 1; 2 ]; [ 2 ]; [ 2; 3 ] ], List.ofSeq attempts)
+    finally
+        TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
+
+[<Fact>]
+let ``custom recovery reports three same-DU failures without cycling unrelated DUs`` () =
+    let workspace = createCustomRecoveryTestWorkspace ()
+    let source =
+        String.concat Environment.NewLine
+            [ "module Use"
+              ""
+              "open Product"
+              ""
+              "let first = Alpha"
+              "let second = Beta"
+              "let third = Gamma"
+              "let fourth = Delta"
+              "let fifth = Epsilon" ]
+    let candidates =
+        [ "AlphaToMissing", "Alpha", "MissingAlpha"
+          "BetaToMissing", "Beta", "MissingBeta"
+          "GammaToMissing", "Gamma", "MissingGamma"
+          "DeltaToMissing", "Delta", "MissingDelta"
+          "EpsilonToMissing", "Epsilon", "MissingEpsilon" ]
+        |> List.mapi (fun index (name, original, replacement) ->
+            createCustomCandidate workspace.SourceFile source (index + 1) name original replacement)
+    let batchFiles =
+        candidates
+        |> List.map (fun candidate ->
+            let unionTypeName =
+                match candidate.Id with
+                | 1
+                | 2
+                | 3 -> "Product.FailingChoice"
+                | 4 -> "Product.UnrelatedChoice"
+                | _ -> "Product.AnotherUnrelatedChoice"
+            { candidate with CustomUnionTypeName = Some unionTypeName })
+        |> fun candidates -> assignRuntimeIndices [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
+    let attempts = ResizeArray<int list>()
+    let workFile = Path.Combine(workspace.WorkSolutionDir, "Use.fs")
+
+    let buildBatch _testProject _workingDirectory _timeoutSeconds _collector =
+        let generatedSource = File.ReadAllText workFile
+        let activeRuntimeIndexes =
+            [ 1; 2; 3; 4; 5 ]
+            |> List.filter (fun runtimeIndex ->
+                generatedSource.Contains($"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\"", StringComparison.Ordinal))
+        attempts.Add activeRuntimeIndexes
+
+        let success: MutationBatchBuildResult =
+            { Failure = None
+              StandardOutput = ""
+              StandardError = ""
+              Diagnostics = [] }
+
+        let failAt runtimeIndexes =
+            let diagnostics = runtimeIndexes |> List.map (customDiagnosticForRuntimeIndex workspace)
+            { Failure = Some TestRunnerOutcome.BuildFailed
+              StandardOutput = diagnostics |> List.map _.RawText |> String.concat Environment.NewLine
+              StandardError = ""
+              Diagnostics = diagnostics }
+
+        match activeRuntimeIndexes with
+        | [ 1; 2; 3; 4; 5 ]
+        | [ 1; 2; 3 ] -> failAt [ 1; 2; 3 ]
+        | [ 2; 3 ] -> failAt [ 2; 3 ]
+        | [ 3 ] -> failAt [ 3 ]
+        | [ 2 ] -> failAt [ 2 ]
+        | [ 1 ] -> failAt [ 1 ]
+        | []
+        | [ 4; 5 ] -> success
+        | indexes -> failwithf "Unexpected custom recovery build with active runtime indexes %A." indexes
+
+    try
+        let result =
+            buildCustomMutationBatchUntilCompilesWith
+                buildBatch
+                workspace.SolutionRoot
+                workspace.WorkFolder
+                workspace.WorkSolutionDir
+                workspace.TestProject
+                60
+                batchFiles
+                (createCollector ())
+
+        match result with
+        | Result.Error error -> Assert.Fail($"Expected recovery to isolate the three implicated candidates: {error}")
+        | Result.Ok recoveryState ->
+            Assert.Equal<int list>([ 1; 2; 3 ], recoveryState.FailedRuntimeIndexes)
+            Assert.Equal<int list>([ 4; 5 ], recoveryState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.RuntimeIndex)
+            Assert.Equal<int list>([ 1; 2; 3 ], recoveryState.FailedResults |> List.map _.MutationId)
+            Assert.All(recoveryState.FailedResults, fun result -> Assert.Equal(MutationStatus.BuildFailed, result.Outcome.Status))
+            Assert.False(recoveryState.RequiresFinalBuild)
+            Assert.Equal<int list list>([ [ 1; 2; 3; 4; 5 ]; [ 1; 2; 3 ]; [ 2; 3 ]; [ 3 ]; []; [ 2 ]; [ 1 ]; [ 4; 5 ] ], List.ofSeq attempts)
+    finally
+        TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
+
+let private runScriptedCustomRecovery (workspace: CustomRecoveryTestWorkspace) (restorationFails: bool) =
+    let attempts = ResizeArray<int list>()
+    let workFile = Path.Combine(workspace.WorkSolutionDir, "Use.fs")
+
+    let buildBatch _testProject _workingDirectory _timeoutSeconds _collector =
+        let generatedSource = File.ReadAllText workFile
+        let activeRuntimeIndexes =
+            [ 1; 2; 3 ]
+            |> List.filter (fun runtimeIndex ->
+                generatedSource.Contains($"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\"", StringComparison.Ordinal))
+        attempts.Add activeRuntimeIndexes
+
+        let success: MutationBatchBuildResult =
+            { Failure = None
+              StandardOutput = ""
+              StandardError = ""
+              Diagnostics = [] }
+
+        let failAt runtimeIndex =
+            let diagnostic = customDiagnosticForRuntimeIndex workspace runtimeIndex
+            { Failure = Some TestRunnerOutcome.BuildFailed
+              StandardOutput = diagnostic.RawText
+              StandardError = ""
+              Diagnostics = [ diagnostic ] }
+
+        match activeRuntimeIndexes with
+        | [ 1; 2; 3 ] -> failAt 1
+        | [ 2; 3 ] -> failAt 2
+        | [ 3 ] -> success
+        | [ 1; 3 ] when restorationFails -> failAt 1
+        | [ 1; 3 ] -> success
+        | indexes -> failwithf "Unexpected custom recovery build with active runtime indexes %A." indexes
+
+    let result =
+        buildCustomMutationBatchUntilCompilesWith buildBatch workspace.SolutionRoot workspace.WorkFolder workspace.WorkSolutionDir workspace.TestProject 60 workspace.BatchFiles (createCollector ())
+
+    result, attempts, workFile, buildBatch
+
+[<Fact>]
+let ``custom recovery removes one failure at a time and reintroduces earlier exclusions`` () =
+    let successfulRestoreWorkspace = createCustomRecoveryTestWorkspace ()
+    try
+        let successfulRestoreResult, successfulRestoreAttempts, successfulRestoreFile, successfulRestoreBuilder =
+            runScriptedCustomRecovery successfulRestoreWorkspace false
+
+        let finalBuildResult =
+            successfulRestoreResult
+            |> Result.bind (buildFinalCustomMutationBatchWith successfulRestoreBuilder successfulRestoreWorkspace.SolutionRoot successfulRestoreWorkspace.WorkFolder successfulRestoreWorkspace.WorkSolutionDir successfulRestoreWorkspace.TestProject 60 successfulRestoreWorkspace.BatchFiles (createCollector ()))
+
+        match finalBuildResult with
+        | Result.Error error -> Assert.Fail($"Expected a successful restore of candidate 1: {error}")
+        | Result.Ok buildState ->
+            Assert.Equal<int list>([ 2 ], buildState.FailedRuntimeIndexes)
+            Assert.Equal<int list>([ 1; 3 ], buildState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.RuntimeIndex)
+            Assert.False(buildState.RequiresFinalBuild)
+            Assert.Equal<int list list>([ [ 1; 2; 3 ]; [ 2; 3 ]; [ 3 ]; [ 1; 3 ] ], List.ofSeq successfulRestoreAttempts)
+            Assert.Single(buildState.FailedResults) |> ignore
+            let failedResult = buildState.FailedResults.Head
+            Assert.Equal(2, failedResult.MutationId)
+            Assert.Equal(MutationKind.Custom "BetaToMissing", failedResult.MutationType)
+            Assert.Equal("Beta", failedResult.Original)
+            Assert.Equal("MissingBeta", failedResult.Mutated)
+            Assert.Equal(MutationStatus.BuildFailed, failedResult.Outcome.Status)
+            Assert.Contains("FS0039", failedResult.Outcome.Interpretation)
+            Assert.Contains("let second = Beta", failedResult.PreviewOriginal)
+            Assert.Contains("MissingBeta", failedResult.PreviewMutated)
+            let restoredSource = File.ReadAllText successfulRestoreFile
+            Assert.Contains("= \"1\"", restoredSource)
+            Assert.DoesNotContain("= \"2\"", restoredSource)
+            Assert.Contains("= \"3\"", restoredSource)
+    finally
+        TestApp.CleanSimulatedEnvironment successfulRestoreWorkspace.BaseDirectory
+
+    let failedRestoreWorkspace = createCustomRecoveryTestWorkspace ()
+    try
+        let failedRestoreResult, failedRestoreAttempts, _, failedRestoreBuilder = runScriptedCustomRecovery failedRestoreWorkspace true
+
+        match failedRestoreResult with
+        | Result.Error error -> Assert.Fail($"Expected the failed restoration to be classified: {error}")
+        | Result.Ok recoveredBuildState ->
+            Assert.True(recoveredBuildState.RequiresFinalBuild)
+
+            let finalBuildResult =
+                buildFinalCustomMutationBatchWith failedRestoreBuilder failedRestoreWorkspace.SolutionRoot failedRestoreWorkspace.WorkFolder failedRestoreWorkspace.WorkSolutionDir failedRestoreWorkspace.TestProject 60 failedRestoreWorkspace.BatchFiles (createCollector ()) recoveredBuildState
+
+            match finalBuildResult with
+            | Result.Error error -> Assert.Fail($"Expected the final survivor build to succeed: {error}")
+            | Result.Ok buildState ->
+                Assert.False(buildState.RequiresFinalBuild)
+                Assert.Equal<int list>([ 1; 2 ], buildState.FailedRuntimeIndexes)
+                Assert.Equal<int list>([ 3 ], buildState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.RuntimeIndex)
+                Assert.Equal<int list>([ 1; 2 ], buildState.FailedResults |> List.map _.MutationId)
+                Assert.All(buildState.FailedResults, fun result -> Assert.Contains("FS0039", result.Outcome.Interpretation))
+                Assert.Equal("Alpha", buildState.FailedResults.Head.Original)
+                Assert.Equal("MissingAlpha", buildState.FailedResults.Head.Mutated)
+                Assert.Contains("let first = Alpha", buildState.FailedResults.Head.PreviewOriginal)
+
+            Assert.Equal<int list list>([ [ 1; 2; 3 ]; [ 2; 3 ]; [ 3 ]; [ 1; 3 ]; [ 3 ] ], List.ofSeq failedRestoreAttempts)
+    finally
+        TestApp.CleanSimulatedEnvironment failedRestoreWorkspace.BaseDirectory
+
+[<Fact>]
+let ``custom recovery stops when a compiler diagnostic cannot be mapped`` () =
+    let workspace = createCustomRecoveryTestWorkspace ()
+    try
+        let mutable buildCount = 0
+        let buildBatch _testProject _workingDirectory _timeoutSeconds _collector =
+            buildCount <- buildCount + 1
+            let rawText = "Outside.fs(1,1): error FS0001: Unmapped compiler failure."
+            let diagnostic = parseCompilerDiagnostics rawText |> List.exactlyOne
+            { Failure = Some TestRunnerOutcome.BuildFailed
+              StandardOutput = rawText
+              StandardError = ""
+              Diagnostics = [ diagnostic ] }
+
+        let result =
+            buildCustomMutationBatchUntilCompilesWith buildBatch workspace.SolutionRoot workspace.WorkFolder workspace.WorkSolutionDir workspace.TestProject 60 workspace.BatchFiles (createCollector ())
+
+        match result with
+        | Result.Ok _ -> Assert.Fail("Expected an unmapped diagnostic to stop custom recovery.")
+        | Result.Error error ->
+            Assert.Contains("could not be attributed safely", error)
+            Assert.Contains("Outside.fs(1,1): error FS0001", error)
+            Assert.Equal(1, buildCount)
+    finally
+        TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
 [<Fact>]
 let ``27. categories build in isolated batches and select their own runtime indices`` () =

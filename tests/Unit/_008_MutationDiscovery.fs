@@ -1,5 +1,6 @@
 module Tests._008_MutationDiscovery
 
+open System
 open System.IO
 open Sabota.MutationTypes
 open Sabota.Mutator
@@ -701,7 +702,9 @@ let ``25. when a custom union case appears in a match pattern, the case label is
         |> TestApp.Assert_Candidates_Count 1
         |> TestApp.Assert_CustomMutationKind_Has mutationName
         |> List.head
-        |> Sabota.Files.applyMutation
+        |> fun candidate ->
+            Assert.Equal(Some "PayloadResult", candidate.CustomUnionTypeName)
+            Sabota.Files.applyMutation candidate
         |> ignore
 
         filePath
@@ -912,5 +915,44 @@ let ``30. a qualified custom case replacement is shortened inside an Ok expressi
                 "Ok VerifyEmailResponse",
                 "Ok IdentificationEvent.LogoutRequested"))
         |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``custom candidate resolves its DU identity when configured case names are ambiguous`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let source =
+        String.concat Environment.NewLine
+            [ "module Root"
+              ""
+              "module First ="
+              "    type Choice = | Alpha | Beta"
+              ""
+              "module Second ="
+              "    type Choice = | Alpha | Beta"
+              ""
+              "module Use ="
+              "    open First"
+              "    let selected: First.Choice = Alpha" ]
+    let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, source)
+    let mutationName = "AlphaToBeta"
+    let mutationDefinition =
+        { Original = "Alpha"
+          Replacement = "Beta"
+          Description = mutationName
+          SurvivorInterpretation = "The tests did not detect Alpha becoming Beta." }
+    let mutations = Map.ofList [ mutationName, mutationDefinition ]
+
+    try
+        let discoveredUnionCases = Sabota.UnionDiscovery.discoverUnionCases [ filePath ]
+        let candidates =
+            Sabota.Mutator.discoverMutationsForFileWithUnionCases
+                mutations
+                discoveredUnionCases
+                filePath
+                [ MutationCategory.Custom mutationName ]
+
+        Assert.Single(candidates) |> ignore
+        Assert.Equal(Some "Root.First.Choice", candidates.Head.CustomUnionTypeName)
     finally
         TestApp.CleanSimulatedEnvironment baseDir

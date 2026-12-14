@@ -43,6 +43,7 @@
         <Compile Include="ConfigJson.fs" />
         <Compile Include="Config.fs" />
         <Compile Include="Args.fs" />
+        <Compile Include="CompilerDiagnostics.fs" />
         <Compile Include="Files.fs" />
         <Compile Include="UnionDiscovery.fs" />
         <Compile Include="SyntaxOperator.fs" />

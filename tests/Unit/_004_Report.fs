@@ -598,3 +598,42 @@ let ``21. html report groups results by original file and source location`` () =
         Assert.Contains("mutated-preview-3", report)
     finally
         TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``25. custom build failures render original previews and compiler diagnostics`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let reportDir = System.IO.Path.Combine(baseDir, "CustomReport")
+    let file = "Use.fs"
+    let source = "let selected = Alpha"
+    let startColumn = source.IndexOf("Alpha", StringComparison.Ordinal)
+    let candidate: MutationCandidate =
+        { Id = 7
+          Kind = MutationKind.Custom "AlphaToMissing"
+          File = file
+          Range = Range.mkRange file (Position.mkPos 1 startColumn) (Position.mkPos 1 (startColumn + "Alpha".Length))
+          InstrumentationRange = None
+          CustomMatchClauseContext = None
+          CustomUnionTypeName = Some "Product.Choice"
+          Original = "Alpha"
+          Replacement = "Missing"
+          SurvivorInterpretation = "The tests did not detect the custom mutation." }
+
+    try
+        let result =
+            createMutationResult candidate source
+                { Status = BuildFailed
+                  Interpretation = "Custom mutation failed to compile: Use.fs(1,20): error FS0039: Missing is not defined." }
+        let reportPath = generateHtmlReportToDirectory reportDir [ result ] TimeSpan.Zero
+        let report = System.IO.File.ReadAllText reportPath
+
+        Assert.Contains("build-failed", report)
+        Assert.Contains("Custom: AlphaToMissing", report)
+        Assert.Contains("FS0039", report)
+        Assert.Contains("let selected = Alpha", report)
+        Assert.Contains("<span class=\"mutation-highlight\">Missing</span>", report)
+        Assert.Equal(7, result.MutationId)
+        Assert.Equal(file, result.File)
+        Assert.Equal("Alpha", result.Original)
+        Assert.Equal("Missing", result.Mutated)
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir

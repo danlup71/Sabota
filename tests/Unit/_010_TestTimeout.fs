@@ -96,7 +96,47 @@ let ``05. when an instrumented project fails to build, the batch build returns a
 
         // Assert
         match result with
-        | Result.Error TestRunnerOutcome.BuildFailed -> ()
+        | { Failure = Some TestRunnerOutcome.BuildFailed; StandardOutput = output; StandardError = error } ->
+            Assert.False(String.IsNullOrWhiteSpace(output + error))
         | other -> Assert.Fail($"Expected a failed batch build, got {other}.")
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``06. compiler diagnostics retain generated source coordinates and message`` () =
+    let output =
+        "C:\\work space\\src\\Case.fs(12,7)-(12,14): error FS0001: This expression was expected to have type 'A' but here has type 'B'."
+        + Environment.NewLine
+        + "C:\\work space\\src\\Case.fs(15,3): warning FS0020: This expression should have type 'unit'."
+        + Environment.NewLine
+        + "Case.fs(1,1): error FS1A: Invalid diagnostic code."
+        + Environment.NewLine
+        + "Case.fs(1,1)-(2,): error FS0001: Invalid source range."
+
+    let diagnostics = parseCompilerDiagnostics output
+
+    Assert.Equal(2, diagnostics.Length)
+    Assert.Equal("C:\\work space\\src\\Case.fs", diagnostics[0].FilePath)
+    Assert.Equal(12, diagnostics[0].StartLine)
+    Assert.Equal(7, diagnostics[0].StartColumn)
+    Assert.Equal(Some 12, diagnostics[0].EndLine)
+    Assert.Equal(Some 14, diagnostics[0].EndColumn)
+    Assert.Equal("FS0001", diagnostics[0].Code)
+    Assert.Contains("expected to have type", diagnostics[0].Message)
+    Assert.Equal("warning", diagnostics[1].Severity)
+
+[<Fact>]
+let ``07. no-build mutation test failures are never classified as build failures`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let projectPath = Path.Combine(baseDir, "Unit.fsproj")
+    File.WriteAllText(projectPath, "<Project />")
+
+    try
+        let classifyOutput output =
+            let runProcess _ _ _ _ = ProcessExited(1, output, "")
+            testMutationWithoutBuildWith runProcess projectPath baseDir 30 "SABOTA_CUSTOM" 43 (createCollector ())
+
+        Assert.Equal(TestRunnerOutcome.TestsFailed, classifyOutput "Failed: 1 test; error in assertion output")
+        Assert.Equal(TestRunnerOutcome.TestsFailed, classifyOutput ("Build FAILED" + Environment.NewLine + "error FS0001: incompatible replacement"))
     finally
         TestApp.CleanSimulatedEnvironment baseDir
