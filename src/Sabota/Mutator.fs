@@ -40,9 +40,12 @@ let generateLink (file: string) (range: FSharp.Compiler.Text.Range) : string =
     let line = range.StartLine
     $"file://{file}#L{line}"
 
+let private splitLines (source: string) : string array =
+    source.Replace("\r\n", "\n").Split('\n')
+
 /// Extract a line from source text by 1-based line number; returns empty string if out of bounds
 let getLine (source: string) (lineNumber: int) : string =
-    let lines = source.Split('\n')
+    let lines = splitLines source
     if lineNumber >= 1 && lineNumber <= lines.Length then
         lines[lineNumber - 1]
     else
@@ -90,7 +93,7 @@ let stripNotForPreview (text: string) : string =
 /// The mutated token is wrapped in <span class="mutation-highlight"> for red bold styling in the HTML report
 /// Uses the Range to extract the actual original text from the source and replace it with the mutation.
 let generatePreviewMutated (source: string) (range: FSharp.Compiler.Text.Range) (original: string) (mutated: string) : string =
-    let lines = source.Split('\n')
+    let lines = splitLines source
     let redBold = "<span class=\"mutation-highlight\">"
     let reset = "</span>"
 

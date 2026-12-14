@@ -258,6 +258,13 @@ line3
     Assert.Equal("line2", getLine source 3)
     Assert.Equal("line3", getLine source 4)
 
+[<Fact>]
+let ``getLine handles CRLF line endings`` () =
+    let source = "line1\r\nline2\r\n"
+
+    Assert.Equal("line1", getLine source 1)
+    Assert.Equal("line2", getLine source 2)
+
 // --- ControlFlow preview tests ---
 
 [<Fact>]
@@ -328,8 +335,7 @@ let check x =
     Assert.Equal(4, range.StartLine)
     
     // Extract the line text
-    let lines = source.Split('\n')
-    let line = lines[range.StartLine - 1]
+    let line = getLine source range.StartLine
     Assert.Equal("    if x > 0 then", line)
     
     // The F# parser includes the leading space in the condition's range
