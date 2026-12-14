@@ -37,9 +37,18 @@ type CustomMutationBuildState =
       FailedResults: MutationResult list
       RequiresFinalBuild: bool }
 
-type private TentativeCustomFailure =
+type private CustomMutationBuildFailure =
     { RuntimeIndex: int
       DiagnosticText: string }
+
+type private CustomFailureTriage =
+    { ExcludedRuntimeIndexes: int list
+      Failures: CustomMutationBuildFailure list }
+
+type private CustomRecoveryProgress =
+    { ActiveRuntimeIndexes: int list
+      FailedRuntimeIndexes: int list
+      FailedResults: MutationResult list }
 
 let partitionMutationFilesByCategory (discoveries: MutationFileDiscovery list) : MutationCategoryDiscovery list =
     let categories =
@@ -368,7 +377,7 @@ let private validateCustomCompilerFailure workFolder activeRuntimeIndexes source
             else
                 Result.Ok attributions
 
-let private buildCustomMutationAttemptWith (buildBatch: string -> string -> int -> TimingCollector -> MutationBatchBuildResult) (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (originalBatchFiles: MutationBatchFile list) (activeBatchFiles: MutationBatchFile list) (collector: TimingCollector) =
+let private buildCustomMutationAttemptWith (buildBatch: string -> string -> int -> TimingCollector -> MutationBatchBuildResult) (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (originalBatchFiles: MutationBatchFile list) (activeBatchFiles: MutationBatchFile list) (buildReason: string) (collector: TimingCollector) =
     let instrumentSw = Stopwatch.StartNew()
 
     // Restore every original source first so excluded candidates cannot linger from an earlier attempt.
@@ -390,296 +399,169 @@ let private buildCustomMutationAttemptWith (buildBatch: string -> string -> int 
               InstrumentedFile = instrumentedFile })
     stopAndRecord collector "instrument custom mutation batch" instrumentSw |> ignore
 
+    printfn $"Custom build purpose: {buildReason}"
     activeBatchFiles, sourceMaps, buildBatch testProject workFolder timeoutSeconds collector
 
-let private buildCustomMutationBatchUntilCompilesForBatchWith (buildBatch: string -> string -> int -> TimingCollector -> MutationBatchBuildResult) (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (batchFiles: MutationBatchFile list) (collector: TimingCollector) : Result<CustomMutationBuildState, string> =
-    let activeBatchFiles activeRuntimeIndexes =
-        batchFiles
-        |> List.choose (fun batchFile ->
-            let activeCandidates =
-                batchFile.Candidates
-                |> List.filter (fun indexed -> List.contains indexed.RuntimeIndex activeRuntimeIndexes)
-            if List.isEmpty activeCandidates then None
-            else Some { batchFile with Candidates = activeCandidates })
+let buildCustomMutationBatchUntilCompilesWith (buildBatch: string -> string -> int -> TimingCollector -> MutationBatchBuildResult) (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (batchFiles: MutationBatchFile list) (collector: TimingCollector) : Result<CustomMutationBuildState, string> =
+    let indexedCandidates = batchFiles |> List.collect _.Candidates
 
-    let buildActiveBatch activeRuntimeIndexes =
-        let currentBatchFiles = activeBatchFiles activeRuntimeIndexes
-        buildCustomMutationAttemptWith buildBatch solutionRoot workFolder solutionDir testProject timeoutSeconds batchFiles currentBatchFiles collector
+    if List.isEmpty indexedCandidates then
+        Result.Ok
+            { ActiveBatchFiles = []
+              FailedRuntimeIndexes = []
+              FailedResults = []
+              RequiresFinalBuild = false }
+    else
+        try
+            let allRuntimeIndexes = indexedCandidates |> List.map _.RuntimeIndex
+            let formatRuntimeIndexes (runtimeIndexes: int list) = String.Join(", ", runtimeIndexes)
 
-    let diagnosticTextForIndex runtimeIndex attributions =
-        attributions
-        |> List.choose (fun (diagnostic, attribution) ->
-            match attribution with
-            | AttributedToCandidate mappedIndex when mappedIndex = runtimeIndex -> Some diagnostic.RawText
-            | _ -> None)
-        |> List.distinct
-        |> String.concat Environment.NewLine
+            let activeBatchFiles activeRuntimeIndexes =
+                batchFiles
+                |> List.choose (fun batchFile ->
+                    let activeCandidates =
+                        batchFile.Candidates
+                        |> List.filter (fun indexed -> List.contains indexed.RuntimeIndex activeRuntimeIndexes)
+                    if List.isEmpty activeCandidates then None
+                    else Some { batchFile with Candidates = activeCandidates })
 
-    let mutationFailureResult (failure: TentativeCustomFailure) extraDiagnosticText =
-        let diagnosticText =
-            [ failure.DiagnosticText; extraDiagnosticText ]
-            |> List.filter (String.IsNullOrWhiteSpace >> not)
-            |> List.distinct
-            |> String.concat Environment.NewLine
+            let makeBuildState failedRuntimeIndexes failedResults =
+                let failedRuntimeIndexes = failedRuntimeIndexes |> List.distinct |> List.sort
+                { ActiveBatchFiles = activeBatchFiles (allRuntimeIndexes |> List.filter (fun index -> not (List.contains index failedRuntimeIndexes)))
+                  FailedRuntimeIndexes = failedRuntimeIndexes
+                  FailedResults = failedResults |> List.sortBy _.MutationId
+                  RequiresFinalBuild = false }
 
-        batchFiles
-        |> List.tryPick (fun batchFile ->
-            batchFile.Candidates
-            |> List.tryPick (fun indexedCandidate ->
-                if indexedCandidate.RuntimeIndex <> failure.RuntimeIndex then None
-                else
-                    let outcome: MutationOutcome =
-                        { Status = MutationStatus.BuildFailed
-                          Interpretation = $"Custom mutation failed to compile:{Environment.NewLine}{diagnosticText}" }
-                    Some(createMutationResult indexedCandidate.Candidate batchFile.Source outcome)))
-
-    let makeBuildState activeRuntimeIndexes confirmedFailures requiresFinalBuild =
-        let failedRuntimeIndexes = confirmedFailures |> List.map _.RuntimeIndex |> List.distinct |> List.sort
-        let failedResults =
-            confirmedFailures
-            |> List.sortBy _.RuntimeIndex
-            |> List.choose (fun failure -> mutationFailureResult failure "")
-
-        { ActiveBatchFiles = activeBatchFiles activeRuntimeIndexes
-          FailedRuntimeIndexes = failedRuntimeIndexes
-          FailedResults = failedResults
-          RequiresFinalBuild = requiresFinalBuild && not (List.isEmpty (activeBatchFiles activeRuntimeIndexes)) }
-
-    let rec restoreEarlierExclusions activeRuntimeIndexes pendingFailures confirmedFailures requiresFinalBuild =
-        match pendingFailures with
-        | [] -> Result.Ok(makeBuildState activeRuntimeIndexes confirmedFailures requiresFinalBuild)
-        | failure :: remainingFailures ->
-            let restoredRuntimeIndexes =
-                activeRuntimeIndexes
-                |> List.append [ failure.RuntimeIndex ]
+            let diagnosticTextForIndex runtimeIndex attributions =
+                attributions
+                |> List.choose (fun (diagnostic, attribution) ->
+                    match attribution with
+                    | AttributedToCandidate mappedIndex when mappedIndex = runtimeIndex -> Some diagnostic.RawText
+                    | _ -> None)
                 |> List.distinct
-                |> List.sort
-            let _, sourceMaps, buildResult = buildActiveBatch restoredRuntimeIndexes
+                |> String.concat Environment.NewLine
 
-            match buildResult.Failure with
-            | None ->
-                restoreEarlierExclusions restoredRuntimeIndexes remainingFailures confirmedFailures requiresFinalBuild
-            | Some TestRunnerOutcome.BuildTimedOut ->
-                let output = capturedBuildOutput buildResult
-                Result.Error $"Custom mutation batch build timed out while restoring runtime index {failure.RuntimeIndex}; no candidates were tested.{Environment.NewLine}{output}"
-            | Some TestRunnerOutcome.BuildFailed ->
-                match validateCustomCompilerFailure workFolder restoredRuntimeIndexes sourceMaps buildResult with
-                | Result.Error error -> Result.Error error
-                | Result.Ok attributions ->
-                    let restorationDiagnostics = diagnosticTextForIndex failure.RuntimeIndex attributions
-                    let failedOnRestore =
-                        { failure with
-                            DiagnosticText =
-                                [ failure.DiagnosticText; restorationDiagnostics ]
-                                |> List.filter (String.IsNullOrWhiteSpace >> not)
-                                |> List.distinct
-                                |> String.concat Environment.NewLine }
-                    restoreEarlierExclusions activeRuntimeIndexes remainingFailures (failedOnRestore :: confirmedFailures) true
-            | Some otherOutcome ->
-                let output = capturedBuildOutput buildResult
-                Result.Error $"Custom mutation batch build stopped with outcome {otherOutcome} while restoring runtime index {failure.RuntimeIndex}.{Environment.NewLine}{output}"
+            let mutationFailureResult (failure: CustomMutationBuildFailure) =
+                let outcome: MutationOutcome =
+                    { Status = MutationStatus.BuildFailed
+                      Interpretation = $"Custom mutation failed to compile:{Environment.NewLine}{failure.DiagnosticText}" }
 
-    let rec excludeUntilCompiles activeRuntimeIndexes tentativeFailures confirmedFailures =
-        let currentBatchFiles, sourceMaps, buildResult = buildActiveBatch activeRuntimeIndexes
+                batchFiles
+                |> List.tryPick (fun batchFile ->
+                    batchFile.Candidates
+                    |> List.tryPick (fun indexed ->
+                        if indexed.RuntimeIndex = failure.RuntimeIndex then
+                            Some(createMutationResult indexed.Candidate batchFile.Source outcome)
+                        else
+                            None))
 
-        match buildResult.Failure with
-        | None ->
-            match List.rev tentativeFailures with
-            | [] -> Result.Ok(makeBuildState activeRuntimeIndexes confirmedFailures false)
-            | lastFailure :: earlierFailures ->
-                let confirmedFailures = lastFailure :: confirmedFailures
-                match earlierFailures with
-                | [] -> Result.Ok(makeBuildState activeRuntimeIndexes confirmedFailures false)
-                | _ -> restoreEarlierExclusions activeRuntimeIndexes earlierFailures confirmedFailures false
-        | Some TestRunnerOutcome.BuildTimedOut ->
-            let output = capturedBuildOutput buildResult
-            Result.Error $"Custom mutation batch build timed out; no candidates were attributed or tested.{Environment.NewLine}{output}"
-        | Some TestRunnerOutcome.BuildFailed ->
-            match validateCustomCompilerFailure workFolder activeRuntimeIndexes sourceMaps buildResult with
-            | Result.Error error -> Result.Error error
-            | Result.Ok attributions ->
-                let attributedRuntimeIndexes =
+            let makeTriage activeRuntimeIndexes attributions : Result<CustomFailureTriage, string> =
+                let mappedRuntimeIndexes =
                     attributions
                     |> List.choose (fun (_, attribution) ->
                         match attribution with
                         | AttributedToCandidate runtimeIndex -> Some runtimeIndex
                         | _ -> None)
                     |> List.distinct
-                let implicatedRuntimeIndex =
-                    currentBatchFiles
-                    |> List.collect (fun batchFile -> batchFile.Candidates |> List.map _.RuntimeIndex)
-                    |> List.tryFind (fun runtimeIndex -> List.contains runtimeIndex attributedRuntimeIndexes)
 
-                match implicatedRuntimeIndex with
-                | None ->
+                let mappedCandidates =
+                    indexedCandidates
+                    |> List.filter (fun indexed -> List.contains indexed.RuntimeIndex mappedRuntimeIndexes)
+
+                let unresolvedRuntimeIndexes =
+                    mappedRuntimeIndexes
+                    |> List.filter (fun runtimeIndex ->
+                        not (mappedCandidates |> List.exists (fun indexed -> indexed.RuntimeIndex = runtimeIndex)))
+
+                let inactiveRuntimeIndexes =
+                    mappedRuntimeIndexes
+                    |> List.filter (fun runtimeIndex -> not (List.contains runtimeIndex activeRuntimeIndexes))
+
+                if List.isEmpty mappedRuntimeIndexes then
+                    Result.Error "No compiler diagnostic mapped to a candidate."
+                elif not (List.isEmpty unresolvedRuntimeIndexes) then
+                    let runtimeIndexes = String.Join(", ", unresolvedRuntimeIndexes)
+                    Result.Error $"Custom mutation build failures mapped to unknown runtime indexes {runtimeIndexes}."
+                elif not (List.isEmpty inactiveRuntimeIndexes) then
+                    let runtimeIndexes = String.Join(", ", inactiveRuntimeIndexes)
+                    Result.Error $"Custom mutation build failures mapped to runtime indexes that were already excluded [{runtimeIndexes}]."
+                else
+                    let failures =
+                        mappedRuntimeIndexes
+                        |> List.map (fun runtimeIndex ->
+                            { RuntimeIndex = runtimeIndex
+                              DiagnosticText = diagnosticTextForIndex runtimeIndex attributions })
+
+                    Result.Ok
+                        { ExcludedRuntimeIndexes = mappedRuntimeIndexes
+                          Failures = failures }
+
+            let addTriage (progress: CustomRecoveryProgress) (triage: CustomFailureTriage) =
+                let failures =
+                    triage.Failures
+                    |> List.filter (fun failure -> not (List.contains failure.RuntimeIndex progress.FailedRuntimeIndexes))
+                let newFailedResults = failures |> List.choose mutationFailureResult
+
+                { progress with
+                    ActiveRuntimeIndexes =
+                        progress.ActiveRuntimeIndexes
+                        |> List.filter (fun index -> not (List.contains index triage.ExcludedRuntimeIndexes))
+                    FailedRuntimeIndexes = progress.FailedRuntimeIndexes @ (failures |> List.map _.RuntimeIndex)
+                    FailedResults = progress.FailedResults @ newFailedResults }
+
+            let initialProgress =
+                { ActiveRuntimeIndexes = allRuntimeIndexes
+                  FailedRuntimeIndexes = []
+                  FailedResults = [] }
+
+            let rec compileRegularValues (progress: CustomRecoveryProgress) =
+                let currentBatchFiles = activeBatchFiles progress.ActiveRuntimeIndexes
+                let excludedRuntimeIndexes =
+                    allRuntimeIndexes
+                    |> List.filter (fun index -> not (List.contains index progress.ActiveRuntimeIndexes))
+                let buildReason =
+                    $"Combined custom rebuild after excluding diagnostic-mapped runtime indexes [{formatRuntimeIndexes excludedRuntimeIndexes}], which now use their original source values; active candidates: {progress.ActiveRuntimeIndexes.Length}."
+                let _, sourceMaps, buildResult =
+                    buildCustomMutationAttemptWith buildBatch solutionRoot workFolder solutionDir testProject timeoutSeconds batchFiles currentBatchFiles buildReason collector
+
+                match buildResult.Failure with
+                | None -> Result.Ok(makeBuildState progress.FailedRuntimeIndexes progress.FailedResults)
+                | Some TestRunnerOutcome.BuildTimedOut ->
                     let output = capturedBuildOutput buildResult
-                    Result.Error $"Custom mutation batch build failed, but no active candidate was uniquely implicated.{Environment.NewLine}{output}"
-                | Some runtimeIndex ->
-                    let failure =
-                        { RuntimeIndex = runtimeIndex
-                          DiagnosticText = diagnosticTextForIndex runtimeIndex attributions }
-                    let remainingRuntimeIndexes = activeRuntimeIndexes |> List.filter ((<>) runtimeIndex)
-                    excludeUntilCompiles remainingRuntimeIndexes (tentativeFailures @ [ failure ]) confirmedFailures
-        | Some otherOutcome ->
-            let output = capturedBuildOutput buildResult
-            Result.Error $"Custom mutation batch build stopped with outcome {otherOutcome}.{Environment.NewLine}{output}"
+                    Result.Error $"Custom mutation batch build timed out; no candidates were attributed or tested.{Environment.NewLine}{output}"
+                | Some TestRunnerOutcome.BuildFailed ->
+                    handleFailedBuild progress sourceMaps buildResult
+                | Some otherOutcome ->
+                    let output = capturedBuildOutput buildResult
+                    Result.Error $"Custom mutation batch stopped with outcome {otherOutcome}.{Environment.NewLine}{output}"
 
-    let allRuntimeIndexes =
-        batchFiles
-        |> List.collect (fun batchFile -> batchFile.Candidates |> List.map _.RuntimeIndex)
+            and handleFailedBuild (progress: CustomRecoveryProgress) sourceMaps buildResult =
+                match validateCustomCompilerFailure workFolder progress.ActiveRuntimeIndexes sourceMaps buildResult with
+                | Result.Error error -> Result.Error error
+                | Result.Ok attributions ->
+                    match makeTriage progress.ActiveRuntimeIndexes attributions with
+                    | Result.Error reason ->
+                        let output = capturedBuildOutput buildResult
+                        Result.Error $"Custom mutation build failures could not be safely triaged: {reason}{Environment.NewLine}{output}"
+                    | Result.Ok triage ->
+                        let nextProgress = addTriage progress triage
+                        if nextProgress.ActiveRuntimeIndexes = progress.ActiveRuntimeIndexes then
+                            Result.Error "Custom mutation diagnostic triage did not exclude any active candidate; stopping to avoid a repeated build."
+                        else
+                            compileRegularValues nextProgress
 
-    try
-        excludeUntilCompiles allRuntimeIndexes [] []
-    with
-    | :? ArgumentException as error ->
-        Result.Error $"Custom mutation batch could not be instrumented safely: {error.Message}"
-
-let buildCustomMutationBatchUntilCompilesWith (buildBatch: string -> string -> int -> TimingCollector -> MutationBatchBuildResult) (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (batchFiles: MutationBatchFile list) (collector: TimingCollector) : Result<CustomMutationBuildState, string> =
-    let indexedCandidates = batchFiles |> List.collect _.Candidates
-    let unionIdentities = indexedCandidates |> List.map _.Candidate.CustomUnionTypeName |> List.distinct
-
-    if List.length unionIdentities <= 1 then
-        buildCustomMutationBatchUntilCompilesForBatchWith buildBatch solutionRoot workFolder solutionDir testProject timeoutSeconds batchFiles collector
-    else
-        try
-            let allRuntimeIndexes = indexedCandidates |> List.map _.RuntimeIndex
-
-            let activeBatchFiles failedRuntimeIndexes =
-                batchFiles
-                |> List.choose (fun batchFile ->
-                    let activeCandidates =
-                        batchFile.Candidates
-                        |> List.filter (fun indexed -> not (List.contains indexed.RuntimeIndex failedRuntimeIndexes))
-                    if List.isEmpty activeCandidates then None
-                    else Some { batchFile with Candidates = activeCandidates })
-
-            let makeBuildState failedRuntimeIndexes failedResults =
-                let failedRuntimeIndexes = failedRuntimeIndexes |> List.distinct |> List.sort
-                { ActiveBatchFiles = activeBatchFiles failedRuntimeIndexes
-                  FailedRuntimeIndexes = failedRuntimeIndexes
-                  FailedResults = failedResults |> List.sortBy _.MutationId
-                  RequiresFinalBuild = false }
-
-            let unionNamesForRuntimeIndexes runtimeIndexes =
-                indexedCandidates
-                |> List.choose (fun indexed ->
-                    if List.contains indexed.RuntimeIndex runtimeIndexes then
-                        indexed.Candidate.CustomUnionTypeName
-                    else
-                        None)
-                |> List.distinct
-
-            let unresolvedUnionIndexes runtimeIndexes =
-                indexedCandidates
-                |> List.choose (fun indexed ->
-                    if List.contains indexed.RuntimeIndex runtimeIndexes
-                       && Option.isNone indexed.Candidate.CustomUnionTypeName then
-                        Some indexed.RuntimeIndex
-                    else
-                        None)
-
-            let _, sourceMaps, initialBuild =
-                buildCustomMutationAttemptWith buildBatch solutionRoot workFolder solutionDir testProject timeoutSeconds batchFiles batchFiles collector
+            let _, initialSourceMaps, initialBuild =
+                let buildReason =
+                    $"Initial custom batch with {allRuntimeIndexes.Length} runtime-selected candidates."
+                buildCustomMutationAttemptWith buildBatch solutionRoot workFolder solutionDir testProject timeoutSeconds batchFiles batchFiles buildReason collector
 
             match initialBuild.Failure with
-            | None ->
-                Result.Ok(makeBuildState [] [])
+            | None -> Result.Ok(makeBuildState [] [])
             | Some TestRunnerOutcome.BuildTimedOut ->
                 let output = capturedBuildOutput initialBuild
                 Result.Error $"Custom mutation batch build timed out; no candidates were attributed or tested.{Environment.NewLine}{output}"
             | Some TestRunnerOutcome.BuildFailed ->
-                match validateCustomCompilerFailure workFolder allRuntimeIndexes sourceMaps initialBuild with
-                | Result.Error error -> Result.Error error
-                | Result.Ok initialAttributions ->
-                    let initiallyAttributedRuntimeIndexes =
-                        initialAttributions
-                        |> List.choose (fun (_, attribution) ->
-                            match attribution with
-                            | AttributedToCandidate runtimeIndex -> Some runtimeIndex
-                            | _ -> None)
-                        |> List.distinct
-
-                    let unresolvedIndexes = unresolvedUnionIndexes initiallyAttributedRuntimeIndexes
-
-                    if List.isEmpty initiallyAttributedRuntimeIndexes then
-                        let output = capturedBuildOutput initialBuild
-                        Result.Error $"Custom mutation build failures could not be safely separated into DU cycles because no diagnostic mapped to a candidate.{Environment.NewLine}{output}"
-                    elif not (List.isEmpty unresolvedIndexes) then
-                        let runtimeIndexes = String.Join(", ", unresolvedIndexes)
-                        let output = capturedBuildOutput initialBuild
-                        Result.Error $"Custom mutation build failures mapped to runtime indexes {runtimeIndexes}, but their DU identity could not be resolved safely.{Environment.NewLine}{output}"
-                    else
-                        let rec recoverUnionCycles pendingUnionNames completedUnionNames failedRuntimeIndexes failedResults =
-                            match pendingUnionNames with
-                            | unionTypeName :: remainingUnionNames ->
-                                let unionBatchFiles =
-                                    batchFiles
-                                    |> List.choose (fun batchFile ->
-                                        let unionCandidates =
-                                            batchFile.Candidates
-                                            |> List.filter (fun indexed ->
-                                                indexed.Candidate.CustomUnionTypeName = Some unionTypeName
-                                                && not (List.contains indexed.RuntimeIndex failedRuntimeIndexes))
-                                        if List.isEmpty unionCandidates then None
-                                        else Some { batchFile with Candidates = unionCandidates })
-
-                                match buildCustomMutationBatchUntilCompilesForBatchWith buildBatch solutionRoot workFolder solutionDir testProject timeoutSeconds unionBatchFiles collector with
-                                | Result.Error error -> Result.Error error
-                                | Result.Ok unionBuildState ->
-                                    recoverUnionCycles
-                                        remainingUnionNames
-                                        (unionTypeName :: completedUnionNames)
-                                        (failedRuntimeIndexes @ unionBuildState.FailedRuntimeIndexes)
-                                        (failedResults @ unionBuildState.FailedResults)
-                            | [] ->
-                                let survivorBatchFiles = activeBatchFiles failedRuntimeIndexes
-
-                                if List.isEmpty survivorBatchFiles then
-                                    Result.Ok(makeBuildState failedRuntimeIndexes failedResults)
-                                else
-                                    let activeRuntimeIndexes =
-                                        survivorBatchFiles
-                                        |> List.collect (fun batchFile -> batchFile.Candidates |> List.map _.RuntimeIndex)
-                                    let _, survivorSourceMaps, survivorBuild =
-                                        buildCustomMutationAttemptWith buildBatch solutionRoot workFolder solutionDir testProject timeoutSeconds batchFiles survivorBatchFiles collector
-
-                                    match survivorBuild.Failure with
-                                    | None -> Result.Ok(makeBuildState failedRuntimeIndexes failedResults)
-                                    | Some TestRunnerOutcome.BuildTimedOut ->
-                                        let output = capturedBuildOutput survivorBuild
-                                        Result.Error $"Custom mutation survivor build timed out; no candidates were tested.{Environment.NewLine}{output}"
-                                    | Some TestRunnerOutcome.BuildFailed ->
-                                        match validateCustomCompilerFailure workFolder activeRuntimeIndexes survivorSourceMaps survivorBuild with
-                                        | Result.Error error -> Result.Error error
-                                        | Result.Ok survivorAttributions ->
-                                            let newlyAttributedRuntimeIndexes =
-                                                survivorAttributions
-                                                |> List.choose (fun (_, attribution) ->
-                                                    match attribution with
-                                                    | AttributedToCandidate runtimeIndex -> Some runtimeIndex
-                                                    | _ -> None)
-                                                |> List.distinct
-                                            let unresolvedIndexes = unresolvedUnionIndexes newlyAttributedRuntimeIndexes
-                                            let newlyImplicatedUnionNames = unionNamesForRuntimeIndexes newlyAttributedRuntimeIndexes
-                                            let nextUnionNames =
-                                                newlyImplicatedUnionNames
-                                                |> List.filter (fun unionTypeName -> not (List.contains unionTypeName completedUnionNames))
-
-                                            if not (List.isEmpty unresolvedIndexes) then
-                                                let runtimeIndexes = String.Join(", ", unresolvedIndexes)
-                                                let output = capturedBuildOutput survivorBuild
-                                                Result.Error $"Custom mutation build failures mapped to runtime indexes {runtimeIndexes}, but their DU identity could not be resolved safely.{Environment.NewLine}{output}"
-                                            elif List.isEmpty nextUnionNames then
-                                                let output = capturedBuildOutput survivorBuild
-                                                Result.Error $"Custom mutation survivor build still fails in DU cycles already processed; refusing to repeat those cycles.{Environment.NewLine}{output}"
-                                            else
-                                                recoverUnionCycles nextUnionNames completedUnionNames failedRuntimeIndexes failedResults
-                                    | Some otherOutcome ->
-                                        let output = capturedBuildOutput survivorBuild
-                                        Result.Error $"Custom mutation survivor build stopped with outcome {otherOutcome}.{Environment.NewLine}{output}"
-
-                        let initialUnionNames = unionNamesForRuntimeIndexes initiallyAttributedRuntimeIndexes
-                        recoverUnionCycles initialUnionNames [] [] []
+                handleFailedBuild initialProgress initialSourceMaps initialBuild
             | Some otherOutcome ->
                 let output = capturedBuildOutput initialBuild
                 Result.Error $"Custom mutation batch stopped with outcome {otherOutcome}.{Environment.NewLine}{output}"
@@ -695,7 +577,11 @@ let buildFinalCustomMutationBatchWith (buildBatch: string -> string -> int -> Ti
         Result.Ok { buildState with RequiresFinalBuild = false }
     else
         let _, _, buildResult =
-            buildCustomMutationAttemptWith buildBatch solutionRoot workFolder solutionDir testProject timeoutSeconds originalBatchFiles buildState.ActiveBatchFiles collector
+            let runtimeIndexes = buildState.ActiveBatchFiles |> List.collect (fun batchFile -> batchFile.Candidates |> List.map _.RuntimeIndex)
+            let failedRuntimeIndexes = String.Join(", ", buildState.FailedRuntimeIndexes)
+            let buildReason =
+                $"Final custom survivor build before mutation tests; compiling {runtimeIndexes.Length} active candidates and excluding confirmed failures [{failedRuntimeIndexes}]."
+            buildCustomMutationAttemptWith buildBatch solutionRoot workFolder solutionDir testProject timeoutSeconds originalBatchFiles buildState.ActiveBatchFiles buildReason collector
 
         match buildResult.Failure with
         | None -> Result.Ok { buildState with RequiresFinalBuild = false }
