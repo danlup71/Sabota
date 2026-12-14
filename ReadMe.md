@@ -3,6 +3,16 @@ Mutation testing for F#.
 It is currently in its prototyping phase but already working and usable on real code.
 Suggestions welcome.
 
+### What's New in 0.5.0
+
+- Significant performance improvements.
+- Mutation execution time greatly reduced on large projects.
+- Improved handling of custom mutations.
+- Reduced duplicate mutation candidates.
+- Foundation for future parallel execution.
+
+Sabota now executes mutations using a more efficient category-based execution strategy, resulting in substantially faster runs on large codebases.
+
 ### Features
 - AST-based discovery
 - Source-text mutation
