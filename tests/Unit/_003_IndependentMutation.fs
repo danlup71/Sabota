@@ -857,7 +857,7 @@ let ``custom definitions share one category batch and runtime index space`` () =
             Candidates = customCandidates @ [ builtInCandidate ] } ]
 
     let categoryDiscoveries = partitionMutationFilesByCategory discoveries
-    let customDiscovery = categoryDiscoveries |> List.find (fun item -> item.Category = MutationCategory.Custom "CUSTOM")
+    let customDiscovery = categoryDiscoveries |> List.find (fun item -> item.Category = MutationCategory.Custom)
     let booleanDiscovery = categoryDiscoveries |> List.find (fun item -> item.Category = MutationCategory.Boolean)
     let customKinds =
         customDiscovery.Files
@@ -1138,7 +1138,7 @@ let ``custom recovery attributes compiler errors on generated match-pattern guar
               Description = name
               SurvivorInterpretation = $"The tests did not detect {original} becoming {replacement}." })
         |> Map.ofList
-    let categories = definitions |> Map.toList |> List.map (fst >> MutationCategory.Custom)
+    let categories = [ MutationCategory.Custom ]
     File.WriteAllText(workspace.SourceFile, source)
 
     let discoveredUnionCases =
@@ -1248,7 +1248,7 @@ let ``custom alternatives in a match pattern compile as guarded patterns`` () =
             Description = "ProfileToVerify"
             SurvivorInterpretation = "The tests did not detect the profile-to-verify mutation." } ]
         |> Map.ofList
-    let categories = definitions |> Map.toList |> List.map (fst >> MutationCategory.Custom)
+    let categories = [ MutationCategory.Custom ]
     File.WriteAllText(caseFile, caseSource)
     File.WriteAllText(workCaseFile, caseSource)
     File.WriteAllText(workspace.SourceFile, source)
@@ -1326,7 +1326,7 @@ let ``custom payload patterns preserve bindings in selected match alternatives``
                 Replacement = "VerifyEmailResponse"
                 Description = "ProfileToVerify"
                 SurvivorInterpretation = "The tests did not detect the profile-to-verify mutation." } ]
-    let categories = definitions |> Map.toList |> List.map (fst >> MutationCategory.Custom)
+    let categories = [ MutationCategory.Custom ]
     File.WriteAllText(caseFile, caseSource)
     File.WriteAllText(workCaseFile, caseSource)
     File.WriteAllText(workspace.SourceFile, source)
@@ -1386,7 +1386,7 @@ let ``custom payload patterns preserve bindings in selected match alternatives``
                       "printfn \"%s\" (choose ProfilingSessionVerified (ValidateUsernameResponse \"bob\"))"
                       "printfn \"%s\" (choose ProfilingSessionVerified (VerifyEmailResponse \"carol\"))" ])
 
-            let category = MutationCategory.Custom "CUSTOM"
+            let category = MutationCategory.Custom
             let unselectedOutput = runFSharpScriptWithMutationIndex scriptPath category None
             let validateSelectedOutput =
                 runFSharpScriptWithMutationIndex scriptPath category (Some(string validateRuntimeIndex))
@@ -1432,7 +1432,7 @@ let ``custom pattern recovery reports replacement cases shadowed by earlier matc
                 Replacement = "VerifyEmail"
                 Description = mutationName
                 SurvivorInterpretation = "The tests did not detect the login-verification mutation." } ]
-    let category = MutationCategory.Custom mutationName
+    let category = MutationCategory.Custom
     let caseFile = Path.Combine(workspace.SolutionRoot, "Choice.fs")
     let workCaseFile = Path.Combine(workspace.WorkSolutionDir, "Choice.fs")
     let workSourceFile = Path.Combine(workspace.WorkSolutionDir, "Use.fs")

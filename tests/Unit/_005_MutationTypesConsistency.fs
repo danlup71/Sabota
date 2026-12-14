@@ -31,7 +31,7 @@ let ``02. all mutation categories have at least one kind`` () =
         |> ignore)
 
 [<Fact>]
-let ``built-in categories have distinct selector variables and custom categories share one`` () =
+let ``built-in categories have distinct selector variables and custom mutations share one`` () =
     let builtInMappings: (MutationCategory * string) list =
         [ Equality, "SABOTA_EQUALITY"
           RelationalBoundary, "SABOTA_RELATIONAL_BOUNDARY"
@@ -43,9 +43,9 @@ let ``built-in categories have distinct selector variables and custom categories
           ReturnListValue, "SABOTA_RETURN_LIST_VALUE"
           ControlFlow, "SABOTA_CONTROL_FLOW" ]
 
-    let customCategories: MutationCategory list =
-        [ MutationCategory.Custom "custom-name"
-          MutationCategory.Custom "custom_name" ]
+    let customKinds =
+        [ MutationKind.Custom "custom-name"
+          MutationKind.Custom "custom_name" ]
 
     for category, expectedName in builtInMappings do
         Assert.Equal(expectedName, getMutationSelectorEnvironmentVariable category)
@@ -53,9 +53,11 @@ let ``built-in categories have distinct selector variables and custom categories
     let builtInSelectorNames = builtInMappings |> List.map snd
     Assert.Equal(builtInSelectorNames.Length, builtInSelectorNames |> List.distinct |> List.length)
 
+    let customCategories = customKinds |> List.map getCategory
+    Assert.Equal<MutationCategory list>([ MutationCategory.Custom; MutationCategory.Custom ], customCategories)
+    Assert.Equal(1, customCategories |> List.distinct |> List.length)
     let customSelectorNames = customCategories |> List.map getMutationSelectorEnvironmentVariable
     Assert.All(customSelectorNames, fun name -> Assert.Equal("SABOTA_CUSTOM", name))
-    Assert.Equal(1, customSelectorNames |> List.distinct |> List.length)
     Assert.DoesNotContain("SABOTA_CUSTOM", builtInSelectorNames)
 
 [<Fact>]
@@ -103,15 +105,18 @@ let ``06. mutation category constructors include one custom category beyond buil
     Assert.Equal(duCount, categories.Length + 1)
 
 [<Fact>]
-let ``07. when a custom mutation kind is categorized, its name identifies the category`` () =
+let ``07. custom mutation names map to the single custom category`` () =
     // Arrange
-    let kind = MutationKind.Custom Stub.CustomMutationKindName
+    let kinds =
+        [ MutationKind.Custom Stub.CustomMutationKindName
+          MutationKind.Custom "AnotherCustomMutation" ]
 
     // Act
-    getCategory kind
+    let categories = kinds |> List.map getCategory
+
     // Assert
-    |> TestApp.Assert_Category_Equal (MutationCategory.Custom Stub.CustomMutationKindName)
-    |> ignore
+    Assert.Equal<MutationCategory list>([ MutationCategory.Custom; MutationCategory.Custom ], categories)
+    Assert.Equal(1, categories |> List.distinct |> List.length)
 
 [<Fact>]
 let ``08. when a custom mutation kind is displayed, its name is used as the label`` () =

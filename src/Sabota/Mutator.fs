@@ -633,7 +633,7 @@ let private instrumentMutationFileWithoutArithmeticWithLocations (selectorEnviro
             let operatorStart = sourceOffset batchFile.Source candidate.Range.StartLine candidate.Range.StartColumn
             let operatorEnd = sourceOffset batchFile.Source candidate.Range.EndLine candidate.Range.EndColumn
             locatedCandidate.StartOffset, locatedCandidate.EndOffset, operatorStart, operatorEnd, 0
-        | MutationCategory.Custom _ ->
+        | MutationCategory.Custom ->
             match candidate.CustomMatchClauseContext with
             | Some _ ->
                 locatedCandidate.StartOffset, locatedCandidate.EndOffset, 0, 0, 1
@@ -952,9 +952,7 @@ let private instrumentMutationFileWithoutArithmetic (selectorEnvironmentVariable
     (instrumentMutationFileWithoutArithmeticWithLocations selectorEnvironmentVariable batchFile).Source
 
 let private sameMutationCategory firstKind secondKind =
-    match getCategory firstKind, getCategory secondKind with
-    | MutationCategory.Custom _, MutationCategory.Custom _ -> true
-    | firstCategory, secondCategory -> firstCategory = secondCategory
+    getCategory firstKind = getCategory secondKind
 
 let instrumentMutationFile (batchFile: MutationBatchFile) : string =
     match batchFile.Candidates with
@@ -980,7 +978,7 @@ let instrumentMutationFile (batchFile: MutationBatchFile) : string =
         | RelationalBoundary
         | RelationalReversal
         | Boolean
-        | MutationCategory.Custom _ -> instrumentMutationFileWithoutArithmetic selectorEnvironmentVariable batchFile
+        | MutationCategory.Custom -> instrumentMutationFileWithoutArithmetic selectorEnvironmentVariable batchFile
 
 let instrumentCustomMutationFile (batchFile: MutationBatchFile) : InstrumentedMutationFile =
     match batchFile.Candidates with
@@ -988,12 +986,12 @@ let instrumentCustomMutationFile (batchFile: MutationBatchFile) : InstrumentedMu
         { Source = batchFile.Source
           CandidateLocations = [] }
     | first :: _ ->
-        if batchFile.Candidates |> List.exists (fun indexed -> match getCategory indexed.Candidate.Kind with | MutationCategory.Custom _ -> false | _ -> true) then
+        if batchFile.Candidates |> List.exists (fun indexed -> getCategory indexed.Candidate.Kind <> MutationCategory.Custom) then
             invalidArg (nameof batchFile) "A custom runtime mutation batch cannot contain built-in candidates."
 
         let category = getCategory first.Candidate.Kind
         match category with
-        | MutationCategory.Custom _ ->
+        | MutationCategory.Custom ->
             let selectorEnvironmentVariable = getMutationSelectorEnvironmentVariable category
             instrumentMutationFileWithoutArithmeticWithLocations selectorEnvironmentVariable batchFile
         | _ -> invalidArg (nameof batchFile) "A custom runtime mutation batch must contain only custom candidates."

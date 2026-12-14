@@ -408,7 +408,7 @@ let ``19. when a union case mutation is previewed, surrounding parentheses and p
                 Stub.CustomExternalPayloadUnionMutationDefinitions
                 discoveredUnionCases
                 filePath
-                [ MutationCategory.Custom Stub.CustomExternalPayloadUnionMutationName ]
+                [ MutationCategory.Custom ]
             |> TestApp.Assert_Candidates_Count 1
             |> List.head
 

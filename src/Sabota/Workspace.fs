@@ -41,17 +41,12 @@ type private TentativeCustomFailure =
     { RuntimeIndex: int
       DiagnosticText: string }
 
-let private categoryBatchKey kind =
-    match getCategory kind with
-    | MutationCategory.Custom _ -> MutationCategory.Custom "CUSTOM"
-    | category -> category
-
 let partitionMutationFilesByCategory (discoveries: MutationFileDiscovery list) : MutationCategoryDiscovery list =
     let categories =
         discoveries
         |> List.collect (fun discovery ->
             discovery.Candidates
-            |> List.map (fun candidate -> categoryBatchKey candidate.Kind))
+            |> List.map (fun candidate -> getCategory candidate.Kind))
         |> List.distinct
 
     categories
@@ -61,7 +56,7 @@ let partitionMutationFilesByCategory (discoveries: MutationFileDiscovery list) :
             |> List.choose (fun discovery ->
                 let candidates =
                     discovery.Candidates
-                    |> List.filter (fun candidate -> categoryBatchKey candidate.Kind = category)
+                    |> List.filter (fun candidate -> getCategory candidate.Kind = category)
 
                 if List.isEmpty candidates then
                     None
@@ -803,7 +798,7 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
 
             let buildStateResult =
                 match categoryDiscovery.Category with
-                | MutationCategory.Custom _ ->
+                | MutationCategory.Custom ->
                     buildCustomMutationBatchUntilCompiles workspace.Config.SolutionRoot categoryWorktree.Folder categoryWorktree.SolutionDir categoryWorktree.TestProject workspace.Config.TimeoutSeconds batchFiles collector
                     |> Result.bind (buildFinalCustomMutationBatch workspace.Config.SolutionRoot categoryWorktree.Folder categoryWorktree.SolutionDir categoryWorktree.TestProject workspace.Config.TimeoutSeconds batchFiles collector)
                     |> Result.mapError GenericError

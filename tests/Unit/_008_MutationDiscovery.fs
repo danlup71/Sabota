@@ -400,7 +400,7 @@ let ``16. when a custom union case appears in code and text, only the syntax exp
             Sabota.Mutator.discoverMutationsForFile
                 Stub.CustomUnionCaseMutationDefinitions
                 filePath
-                [ MutationCategory.Custom Stub.CustomUnionCaseMutationName ]
+                [ MutationCategory.Custom ]
 
         // Assert
         candidates
@@ -431,7 +431,7 @@ let ``17. when a method and a union case share a name, only the union case is mu
             Sabota.Mutator.discoverMutationsForFile
                 Stub.CustomUnionCaseMethodCollisionMutationDefinitions
                 filePath
-                [ MutationCategory.Custom Stub.CustomUnionCaseMethodCollisionMutationName ]
+                [ MutationCategory.Custom ]
 
         // Assert
         candidates
@@ -460,7 +460,7 @@ let ``18. when a case label is shared across union types, only the qualified uni
             Sabota.Mutator.discoverMutationsForFile
                 Stub.CustomDuplicateUnionCaseMutationDefinitions
                 filePath
-                [ MutationCategory.Custom Stub.CustomDuplicateUnionCaseMutationName ]
+                [ MutationCategory.Custom ]
 
         // Assert
         candidates
@@ -489,7 +489,7 @@ let ``19. when a payload-bearing union case is replaced by a compatible case, it
             Sabota.Mutator.discoverMutationsForFile
                 Stub.CustomPayloadUnionMutationDefinitions
                 filePath
-                [ MutationCategory.Custom Stub.CustomPayloadUnionMutationName ]
+                [ MutationCategory.Custom ]
 
         // Assert
         candidates
@@ -523,7 +523,7 @@ let ``20. when a generated union mutation is applied at an external use site, tu
             Sabota.Mutator.discoverAllMutations
                 Stub.CustomExternalPayloadUnionMutationDefinitions
                 [ filePath; declarationFilePath ]
-                [ MutationCategory.Custom Stub.CustomExternalPayloadUnionMutationName ]
+                [ MutationCategory.Custom ]
         Assert.Equal(1, summary.TotalMutations)
         Assert.Equal(
             1,
@@ -539,7 +539,7 @@ let ``20. when a generated union mutation is applied at an external use site, tu
                 Stub.CustomExternalPayloadUnionMutationDefinitions
                 discoveredUnionCases
                 filePath
-                [ MutationCategory.Custom Stub.CustomExternalPayloadUnionMutationName ]
+                [ MutationCategory.Custom ]
 
         // Assert
         candidates
@@ -568,7 +568,7 @@ let ``21. when a generated mutation matches a DU declaration, only executable us
             Sabota.Mutator.discoverMutationsForFile
                 Stub.CustomNoOpUnionMutationDefinitions
                 filePath
-                [ MutationCategory.Custom Stub.CustomNoOpUnionMutationName ]
+                [ MutationCategory.Custom ]
 
         // Assert
         candidates
@@ -601,7 +601,7 @@ let ``22. when a generated replacement belongs to another union, the original ca
                 Stub.CustomNoOpUnionMutationDefinitions
                 discoveredUnionCases
                 filePath
-                [ MutationCategory.Custom Stub.CustomNoOpUnionMutationName ]
+                [ MutationCategory.Custom ]
 
         // Assert
         candidates
@@ -631,7 +631,7 @@ let ``23. when a custom label does not follow the generated convention, a cross-
                 customMutations
                 discoveredUnionCases
                 filePath
-                [ MutationCategory.Custom "Manual label" ]
+                [ MutationCategory.Custom ]
 
         // Assert
         candidates
@@ -653,7 +653,7 @@ let ``24. when generated mutation names repeat across modules, the scoped mutati
             Sabota.Mutator.discoverMutationsForFile
                 Stub.CustomScopedUnionMutationDefinitions
                 filePath
-                [ MutationCategory.Custom Stub.CustomScopedUnionMutationName ]
+                [ MutationCategory.Custom ]
 
         // Assert
         candidates
@@ -695,7 +695,7 @@ let ``25. when a custom union case appears in a match pattern, the case label is
             Sabota.Mutator.discoverMutationsForFile
                 mutations
                 filePath
-                [ MutationCategory.Custom mutationName ]
+                [ MutationCategory.Custom ]
 
         // Assert
         candidates
@@ -738,7 +738,7 @@ let ``26. when a legacy unqualified case name is ambiguous, compatible same-unio
             Sabota.Mutator.discoverMutationsForFile
                 mutations
                 filePath
-                [ MutationCategory.Custom mutationName ]
+                [ MutationCategory.Custom ]
 
         // Assert
         candidates
@@ -782,7 +782,7 @@ let ``27. when a qualified custom case name is used unqualified, only its module
             Sabota.Mutator.discoverMutationsForFile
                 mutations
                 filePath
-                [ MutationCategory.Custom mutationName ]
+                [ MutationCategory.Custom ]
 
         // Assert
         candidates
@@ -828,7 +828,7 @@ let ``28. a qualified case from another union is not a custom mutation candidate
             Sabota.Mutator.discoverMutationsForFile
                 mutations
                 filePath
-                [ MutationCategory.Custom mutationName ]
+                [ MutationCategory.Custom ]
 
         // Assert
         candidates
@@ -864,7 +864,7 @@ let ``29. an ambiguous unqualified case in another union's match is not a custom
             Sabota.Mutator.discoverMutationsForFile
                 mutations
                 filePath
-                [ MutationCategory.Custom mutationName ]
+                [ MutationCategory.Custom ]
 
         // Assert
         candidates
@@ -900,7 +900,7 @@ let ``30. a qualified custom case replacement is shortened inside an Ok expressi
             Sabota.Mutator.discoverMutationsForFile
                 mutations
                 filePath
-                [ MutationCategory.Custom mutationName ]
+                [ MutationCategory.Custom ]
 
         // Assert
         candidates
@@ -950,7 +950,7 @@ let ``custom candidate resolves its DU identity when configured case names are a
                 mutations
                 discoveredUnionCases
                 filePath
-                [ MutationCategory.Custom mutationName ]
+                [ MutationCategory.Custom ]
 
         Assert.Single(candidates) |> ignore
         Assert.Equal(Some "Root.First.Choice", candidates.Head.CustomUnionTypeName)

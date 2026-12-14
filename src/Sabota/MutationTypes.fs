@@ -14,7 +14,7 @@ type MutationCategory =
     | Option
     | ReturnListValue
     | ControlFlow
-    | Custom of string
+    | Custom
 
 type BuiltInMutation =
 
@@ -108,7 +108,7 @@ let private getBuiltInCategory = function
 
 let getCategory = function
     | BuiltIn kind -> getBuiltInCategory kind
-    | MutationKind.Custom name -> MutationCategory.Custom name
+    | MutationKind.Custom _ -> MutationCategory.Custom
 
 let getMutationSelectorEnvironmentVariable (category: MutationCategory) =
     match category with
@@ -121,7 +121,7 @@ let getMutationSelectorEnvironmentVariable (category: MutationCategory) =
     | Option -> "SABOTA_OPTION"
     | ReturnListValue -> "SABOTA_RETURN_LIST_VALUE"
     | ControlFlow -> "SABOTA_CONTROL_FLOW"
-    | MutationCategory.Custom _ -> "SABOTA_CUSTOM"
+    | MutationCategory.Custom -> "SABOTA_CUSTOM"
 
 type MutationStatus =
 | Killed
