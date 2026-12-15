@@ -1032,6 +1032,7 @@ let discoverAllMutations (allowedCustomMutations: Map<string, MutationDefinition
     discoverAllMutationsWithUnionCases allowedCustomMutations discoveredUnionCases files allowedBuiltInCategories
 
 
+(* Legacy per-file apply/test/restore flow, retained but not used by the category-batched workspace flow.
 let processFile (file : string) (workFolder : string) (workTestPrj : string) (allowedBuiltInCategories : MutationCategory list) (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) solutionRoot timeoutSeconds (collector : TimingCollector) (splitMode : bool) (testArtifactCache : string option) (solutionArtifactCache : string option) (onTestPrefix : int * string -> unit) (onTestSuffix : TestRunnerOutcome * Stopwatch -> unit) : list<MutationResult> =
     // Restore build artifacts at file boundary so each file starts from a clean baseline
     // Within a file, obj/bin persist to enable incremental compilation
@@ -1110,4 +1111,5 @@ let processFile (file : string) (workFolder : string) (workTestPrj : string) (al
         )
 
     results
+*)
     
