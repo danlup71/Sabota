@@ -858,7 +858,7 @@ let ``26. discovered candidates are partitioned by category without changing the
         categoryDiscoveries
         |> List.find (fun categoryDiscovery -> categoryDiscovery.Category = MutationCategory.Equality)
 
-    let assertOriginalCandidates (categoryDiscovery: MutationCategoryDiscovery) (expectedCandidates: MutationCandidate list) =
+    let assertOriginalCandidates (categoryDiscovery: Sabota.WorkspaceTypes.MutationCategoryDiscovery) (expectedCandidates: MutationCandidate list) =
         Assert.Equal(1, categoryDiscovery.Files.Length)
         let fileDiscovery = List.head categoryDiscovery.Files
         Assert.Equal(file, fileDiscovery.File)

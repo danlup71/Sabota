@@ -7,11 +7,13 @@ open System.Xml.Linq
 open Sabota.Args
 open Sabota.CompilerDiagnostics
 open Sabota.MutationCandidates
+open Sabota.MutatorTypes
 open Sabota.MutationTypes
 open Sabota.Performance
 open Sabota.FilesTypes
 open Sabota.KernelFunctions
 open Sabota.PerformanceTypes
+open Sabota.WorkspaceTypes
 
 let outputBuildError = false
 
@@ -68,6 +70,26 @@ let mapFileToWorkFolder (originalFile: string) (sourceDir: string) (workDir: str
     let relativePath = Path.GetRelativePath(sourceDir, originalFile)
     Path.Combine(workDir, relativePath)
 
+/// Write generated text to the work folder, preserving the file's relative path.
+let writeTextToWorkFolder (originalFile: string) (sourceDir: string) (workDir: string) (content: string) : string =
+    let workFile = mapFileToWorkFolder originalFile sourceDir workDir
+    let workFileDirectory = Path.GetDirectoryName workFile
+    if not (String.IsNullOrEmpty workFileDirectory) then
+        Directory.CreateDirectory(workFileDirectory) |> ignore
+    File.WriteAllText(workFile, content)
+    workFile
+
+/// Generate and write each built-in mutation batch file to the work folder.
+let writeBuiltInMutationBatchToWorkFolder (batchFiles: MutationBatchFile list) (sourceDir: string) (workDir: string) (contentForBatchFile: MutationBatchFile -> string) collector : unit =
+    let instrumentSw = instrumentStartTracking()
+    
+    batchFiles
+    |> List.iter (fun batchFile ->
+        let content = contentForBatchFile batchFile
+        writeTextToWorkFolder batchFile.File sourceDir workDir content |> ignore)
+    
+    instrumentStopAndRecord collector "instrument mutation batch" instrumentSw |> ignore
+
 /// Check if a file path contains an excluded build directory name (debug, release, bin, obj).
 let isExcludedFile (file: string) : bool =
     let excludedBuildDirs = Set.ofList ["debug"; "release"; "bin"; "obj"]
@@ -100,6 +122,13 @@ let discoverFiles (target: FileTarget) : string list =
             |> Array.filter (fun f -> not (isExcludedFile f))
             |> Array.toList
         )
+
+let discoverFilesWithInstrumentation target collector : string list =
+    let timer = instrumentStartTracking()
+    let files = discoverFiles target |> List.sort
+    instrumentStopAndRecord collector "file discovery" timer |> ignore
+    files
+
 
 /// Discover the source files selected by an init command's explicit paths.
 /// When no file or directory target is specified, the solution root is used; with no paths, no files are returned.
@@ -231,7 +260,7 @@ let applyMutation (mutation: MutationCandidate) : unit =
         // before the '[' (e.g., in "returnCollection[0]", the range may start at 'n' instead of '[').
         // Find the actual '[' within the innerText and adjust the leading text accordingly.
         let leadingExtra, actualInner =
-            if mutation.Kind = BuiltIn (BuiltInMutation.ReturnListValueToEmpty) && innerText <> "" then
+            if mutation.Kind = BuiltIn BuiltInMutation.ReturnListValueToEmpty && innerText <> "" then
                 let bracketIndex = innerText.IndexOf('[')
                 if bracketIndex > 0 then
                     let extra = innerText.Substring(0, bracketIndex)
@@ -245,9 +274,9 @@ let applyMutation (mutation: MutationCandidate) : unit =
         // For ControlFlow mutations, construct the replacement from the actual source text
         if actualInner <> "" then
             match mutation.Kind with
-            | BuiltIn (BuiltInMutation.ConditionToNotCondition) ->
+            | BuiltIn BuiltInMutation.ConditionToNotCondition ->
                 replacement <- $"not ({actualInner})"
-            | BuiltIn (BuiltInMutation.NotConditionToCondition) ->
+            | BuiltIn BuiltInMutation.NotConditionToCondition ->
                 replacement <- stripNot actualInner
             | _ -> ()
 
@@ -267,7 +296,7 @@ let applyMutation (mutation: MutationCandidate) : unit =
         
         // For ReturnListValueToEmpty, preserve leading characters before '[' in multi-line case too
         let multiLineLeadingExtra =
-            if mutation.Kind = BuiltIn (BuiltInMutation.ReturnListValueToEmpty) then
+            if mutation.Kind = BuiltIn BuiltInMutation.ReturnListValueToEmpty then
                 let rangeText =
                     let rangeLen = min (endCol - startCol) (startLineText.Length - startCol)
                     if startCol < startLineText.Length && rangeLen > 0 then
@@ -302,7 +331,7 @@ let applyMutation (mutation: MutationCandidate) : unit =
         else
             result
 
-    //printfn $"\n{finalText}\n"
+    // printfn $"\n{finalText}\n"
     File.WriteAllText(filePath, finalText)
 
 
@@ -394,13 +423,13 @@ let buildMutationBatch (filePath: string) (workingDirectory: string) (timeoutSec
             None, output, error
         | ProcessTimedOut(output, error) ->
             printColor ConsoleColor.Yellow $"  -> Instrumented build timed out {timestamp ()}"
-            if not (String.IsNullOrWhiteSpace output) then printfn "%s" output
-            if not (String.IsNullOrWhiteSpace error) then printfn "%s" error
+            if not (String.IsNullOrWhiteSpace output) then printfn $"%s{output}"
+            if not (String.IsNullOrWhiteSpace error) then printfn $"%s{error}"
             Some BuildTimedOut, output, error
         | ProcessExited(_, output, error) ->
             printColor ConsoleColor.Red $"  -> Instrumented build failed {timestamp ()}"
-            if not (String.IsNullOrWhiteSpace output) then printfn "%s" output
-            if not (String.IsNullOrWhiteSpace error) then printfn "%s" error
+            if not (String.IsNullOrWhiteSpace output) then printfn $"%s{output}"
+            if not (String.IsNullOrWhiteSpace error) then printfn $"%s{error}"
             Some BuildFailed, output, error
 
     { Failure = failure
@@ -527,7 +556,7 @@ let copyGlobalJson (solutionRoot: string) (workFolder: string) : unit =
         let json : string =
             match sdkConfig with
             | Some sdk ->
-                sprintf "{\"sdk\":%s,\"test\":{\"runner\":\"Microsoft.Testing.Platform\"}}" sdk
+                $"{{\"sdk\":%s{sdk},\"test\":{{\"runner\":\"Microsoft.Testing.Platform\"}}}}"
             | None ->
                 "{\"test\":{\"runner\":\"Microsoft.Testing.Platform\"}}"
         
@@ -596,3 +625,52 @@ let fixProjectReferences (originalTestPrj: string) (workTestPrj: string) (soluti
 
     doc.Save(workTestPrj)
         
+/// Create the parent folder for this analysis run's isolated category worktrees.
+let createWorkFolder () : string =
+    let tempDir = Path.GetTempPath()
+    let sabotaDir = Path.Combine(tempDir, "sabota")
+    Directory.CreateDirectory(sabotaDir) |> ignore
+
+    let timestamp = DateTime.Now.ToString("yyyyMMdd-HHmmss-ff")
+    let workFolder = Path.Combine(sabotaDir, $"run-{timestamp}")
+    Directory.CreateDirectory(workFolder) |> ignore
+
+    printColor ConsoleColor.Cyan $"Work folder created: {workFolder}"
+    workFolder
+
+let copySolutionToWorkFolder (solutionRoot: string) (workFolder: string) : string =
+    let solutionDirName = Path.GetFileName solutionRoot
+
+    let targetSolutionDir = Path.Combine(workFolder, solutionDirName)
+    copyDirectoryRecursive solutionRoot targetSolutionDir
+
+    printColor ConsoleColor.Cyan $"Solution copied to work folder: {targetSolutionDir}"
+    targetSolutionDir
+
+/// Copy the test project's directory tree to the work folder (it may be outside the solution root)
+let copyProjectToWorkFolder (sourceProjectPath: string) (workFolder: string) : string =
+    let sourceDir =
+        match Path.GetDirectoryName sourceProjectPath with
+        | null -> Environment.CurrentDirectory
+        | dir -> dir
+    let sourceDirName = Path.GetFileName sourceDir
+
+    let targetDir = Path.Combine(workFolder, sourceDirName)
+    copyDirectoryRecursive sourceDir targetDir
+
+    let targetProjectPath = Path.Combine(targetDir, Path.GetFileName sourceProjectPath)
+    printColor ConsoleColor.Cyan $"Project copied to work folder: {targetProjectPath}"
+    targetProjectPath
+
+let prepareCategoryWorktree (workspace: Workspace) (workFolder: string) : CategoryWorktree =
+    Directory.CreateDirectory(workFolder) |> ignore
+
+    let workSolutionDir = copySolutionToWorkFolder workspace.Config.SolutionRoot workFolder
+    let workTestProject = copyProjectToWorkFolder workspace.Config.TestProject workFolder
+
+    fixProjectReferences workspace.Config.TestProject workTestProject workspace.Config.SolutionRoot workFolder
+    copyGlobalJson workspace.Config.SolutionRoot workFolder
+
+    { Folder = workFolder
+      SolutionDir = workSolutionDir
+      TestProject = workTestProject }        
