@@ -15,6 +15,8 @@ open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.Text
 open FSharp.Compiler.Syntax
 
+let private sourceParser = FSharpChecker.Create()
+
 /// A record holding the paths of a simulated project environment.
 type SimulatedEnvironment = {
     BaseDir : string
@@ -723,14 +725,13 @@ type TestApp =
     /// Example:
     ///   let parsed = TestApp.parseSource "let x = 1"
     static member parseSource (source: string) : ParsedInput =
-        let checker = FSharpChecker.Create()
         let tempDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString())
         Directory.CreateDirectory(tempDir) |> ignore
         let tempFile = TestApp.CreateFileWithContent(tempDir, "temp.fs", source)
         try
             let parsingOptions = { FSharpParsingOptions.Default with SourceFiles = [| tempFile |] }
             let parseResult =
-                checker.ParseFile(
+                sourceParser.ParseFile(
                     tempFile,
                     SourceText.ofString source,
                     parsingOptions)

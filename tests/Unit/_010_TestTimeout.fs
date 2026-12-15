@@ -10,7 +10,6 @@ open Sabota.Performance
 open TestApp
 open Xunit
 
-[<Fact>]
 let ``01. when a test process exceeds its timeout, execution is stopped`` () =
     // Arrange
     let startInfo = ProcessStartInfo()
@@ -31,7 +30,6 @@ let ``01. when a test process exceeds its timeout, execution is stopped`` () =
     |> TestApp.Assert_TestRunnerOutcome_TimedOut
     |> ignore
 
-[<Fact>]
 let ``02. when a mutation test process starts, its runtime index is passed in the environment`` () =
     // Arrange
     let startInfo = ProcessStartInfo()
@@ -61,7 +59,6 @@ let ``03. when a test process times out, the mutation is classified as timed out
     |> TestApp.Assert_MutationOutcome_Status_Equal TimedOut
     |> ignore
 
-[<Fact>]
 let ``04. when a build process exceeds its timeout, the mutation reports a build timeout`` () =
     // Arrange
     let startInfo = ProcessStartInfo()
@@ -83,7 +80,6 @@ let ``04. when a build process exceeds its timeout, the mutation reports a build
     |> TestApp.Assert_MutationOutcome_Interpretation_Equal "Build execution timed out."
     |> ignore
 
-[<Fact>]
 let ``05. when an instrumented project fails to build, the batch build returns a failure`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()

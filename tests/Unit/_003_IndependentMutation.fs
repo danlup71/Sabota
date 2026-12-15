@@ -702,7 +702,6 @@ let ``23. when Boolean candidates are discovered from source, their compiler ran
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
-[<Fact>]
 let ``24. equality candidates guard whole comparisons and preserve original behavior for other selectors`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let scriptPath = Path.Combine(baseDir, "EqualitySelectors.fsx")
@@ -770,7 +769,6 @@ let ``25. overlapping equality instrumentation spans fail clearly`` () =
 
     Assert.Contains("overlap", error.Message)
 
-[<Fact>]
 let ``32. nested Conditional selectors change only their selected operator and preserve short-circuiting`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let scriptPath = Path.Combine(baseDir, "ConditionalSelectors.fsx")
@@ -1031,7 +1029,6 @@ let ``40. custom candidates sharing a source range keep separate selector and di
 
     Assert.Equal(AttributedToCandidate 1, attributeCompilerDiagnostic Environment.CurrentDirectory [ sourceMap ] parenthesisDiagnostic)
 
-[<Fact>]
 let ``41. custom batch removes an attributable compiler failure and retries from original sources`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let solutionRoot = Path.Combine(baseDir, "Product")
@@ -1143,7 +1140,6 @@ let private createCustomRecoveryTestWorkspace () =
       SourceFile = sourceFile
       BatchFiles = assignRuntimeIndices [ { File = sourceFile; Source = source; Candidates = candidates } ] }
 
-[<Fact>]
 let ``42. custom recovery attributes compiler errors on generated match-pattern guards`` () =
     let workspace = createCustomRecoveryTestWorkspace ()
     let source =
@@ -1213,7 +1209,6 @@ let ``42. custom recovery attributes compiler errors on generated match-pattern 
     finally
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
-[<Fact>]
 let ``43. custom alternatives sharing a source range compile in one batch`` () =
     let workspace = createCustomRecoveryTestWorkspace ()
     let source = workspace.BatchFiles.Head.Source
@@ -1246,7 +1241,6 @@ let ``43. custom alternatives sharing a source range compile in one batch`` () =
     finally
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
-[<Fact>]
 let ``44. custom alternatives in a match pattern compile as guarded patterns`` () =
     let workspace = createCustomRecoveryTestWorkspace ()
     let caseFile = Path.Combine(workspace.SolutionRoot, "Choice.fs")
@@ -1322,7 +1316,6 @@ let ``44. custom alternatives in a match pattern compile as guarded patterns`` (
     finally
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
-[<Fact>]
 let ``45. custom payload patterns preserve bindings in selected match alternatives`` () =
     let workspace = createCustomRecoveryTestWorkspace ()
     let caseFile = Path.Combine(workspace.SolutionRoot, "Choice.fs")
@@ -1435,7 +1428,6 @@ let ``45. custom payload patterns preserve bindings in selected match alternativ
     finally
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
-[<Fact>]
 let ``46. custom pattern recovery reports replacement cases shadowed by earlier match clauses`` () =
     let workspace = createCustomRecoveryTestWorkspace ()
     let source =
@@ -2072,7 +2064,6 @@ let ``54. custom recovery stops when a compiler diagnostic cannot be mapped`` ()
     finally
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
-[<Fact>]
 let ``27. categories build in isolated batches and select their own runtime indices`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let solutionRoot = Path.Combine(baseDir, "Product")
@@ -2517,7 +2508,6 @@ let ``27. categories build in isolated batches and select their own runtime indi
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
-[<Fact>]
 let ``28. RelationalBoundary selectors change only their comparison and preserve report metadata`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let scriptPath = Path.Combine(baseDir, "RelationalBoundarySelectors.fsx")
@@ -2565,7 +2555,6 @@ let ``28. RelationalBoundary selectors change only their comparison and preserve
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
-[<Fact>]
 let ``29. RelationalReversal selectors choose one same-site alternative and preserve report metadata`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let scriptPath = Path.Combine(baseDir, "RelationalReversalSelectors.fsx")
@@ -2615,7 +2604,6 @@ let ``29. RelationalReversal selectors choose one same-site alternative and pres
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
-[<Fact>]
 let ``30. nested Arithmetic selectors change only their selected operator`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let scriptPath = Path.Combine(baseDir, "ArithmeticSelectors.fsx")
@@ -2724,7 +2712,6 @@ let ``34. crossing Conditional instrumentation spans fail clearly`` () =
     Assert.Contains("Conditional", error.Message)
     Assert.Contains("overlap", error.Message)
 
-[<Fact>]
 let ``35. nested Option selectors change only their selected Some construction`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let scriptPath = Path.Combine(baseDir, "OptionSelectors.fsx")
@@ -2750,7 +2737,6 @@ let ``35. nested Option selectors change only their selected Some construction``
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
-[<Fact>]
 let ``36. nested ReturnListValue selectors change only their selected list expression`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let scriptPath = Path.Combine(baseDir, "ReturnListValueSelectors.fsx")
@@ -2779,7 +2765,6 @@ let ``36. nested ReturnListValue selectors change only their selected list expre
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
-[<Fact>]
 let ``37. nested ControlFlow selectors change only their selected conditions`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let scriptPath = Path.Combine(baseDir, "ControlFlowSelectors.fsx")

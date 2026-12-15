@@ -34,6 +34,7 @@ type InstrumentedMutationFile =
     { Source: string
       CandidateLocations: MutationGeneratedLocation list }
 
+let private mutationChecker = FSharpChecker.Create()
 
 /// Generate a link to the file at the given line number
 let generateLink (file: string) (range: FSharp.Compiler.Text.Range) : string =
@@ -276,46 +277,57 @@ let private typeCheckFile (checker: FSharpChecker) (file: string) (source: strin
         eprintfn "Unable to type-check %s: %s; arithmetic mutation candidates are excluded." file error.Message
         None
 
-/// Parse a single file and retain its original source with the enriched candidates.
-let discoverMutationFileWithUnionCases (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (file : string) (allowedBuiltInCategories: MutationCategory list) : MutationFileDiscovery =
-    let source = File.ReadAllText(file)
-
+let private parseFile (file: string) (source: string) =
     let parsingOptions =
         { FSharpParsingOptions.Default with
             SourceFiles = [| file |] }
 
-    let checker = FSharpChecker.Create()
-    
-    let parseResult =
-        checker.ParseFile(
-            file,
-            FSharp.Compiler.Text.SourceText.ofString source,
-            parsingOptions)
-        |> Async.RunSynchronously
+    mutationChecker.ParseFile(
+        file,
+        FSharp.Compiler.Text.SourceText.ofString source,
+        parsingOptions)
+    |> Async.RunSynchronously
 
-    let checkResults = typeCheckFile checker file source
+let private discoverMutationFileFromParsedInput (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (file: string) (allowedBuiltInCategories: MutationCategory list) (source: string) parsedInput : MutationFileDiscovery =
+    let checkResults = typeCheckFile mutationChecker file source
 
     let candidates =
-        findMutationCandidatesWithSemanticCheck discoveredUnionCases allowedCustomMutations allowedBuiltInCategories file source parseResult.ParseTree checkResults
+        findMutationCandidatesWithSemanticCheck discoveredUnionCases allowedCustomMutations allowedBuiltInCategories file source parsedInput checkResults
         |> List.map (enrich allowedCustomMutations)
 
     { File = file
       Source = source
       Candidates = candidates }
 
+/// Parse a single file and retain its original source with the enriched candidates.
+let discoverMutationFileWithUnionCases (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (file : string) (allowedBuiltInCategories: MutationCategory list) : MutationFileDiscovery =
+    let source = File.ReadAllText(file)
+    let parseResult = parseFile file source
+    discoverMutationFileFromParsedInput allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories source parseResult.ParseTree
+
 /// Parse a single file and return all mutation candidates enriched with definitions.
 let discoverMutationsForFileWithUnionCases (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (file : string) (allowedBuiltInCategories: MutationCategory list) : MutationCandidate list =
     (discoverMutationFileWithUnionCases allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories).Candidates
-
-let discoverMutationsForFile (allowedCustomMutations: Map<string, MutationDefinition>) (file : string) (allowedBuiltInCategories : MutationCategory list) : MutationCandidate list =
-    let discoveredUnionCases = UnionDiscovery.discoverUnionCases [ file ]
-    discoverMutationsForFileWithUnionCases allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories
 
 /// Discover candidates from all target files while retaining source for later reporting.
 let discoverMutationFilesWithUnionCases (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (files: string list) (allowedBuiltInCategories: MutationCategory list) : MutationFileDiscovery list =
     files
     |> List.map (fun file ->
         discoverMutationFileWithUnionCases allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories)
+
+let discoverMutationsForFile (allowedCustomMutations: Map<string, MutationDefinition>) (file : string) (allowedBuiltInCategories : MutationCategory list) : MutationCandidate list =
+    let source = File.ReadAllText file
+    let parseResult = parseFile file source
+    let discoveredUnionCases = UnionDiscovery.discoverUnionCasesInParsedInput source parseResult.ParseTree
+
+    (discoverMutationFileFromParsedInput
+        allowedCustomMutations
+        discoveredUnionCases
+        file
+        allowedBuiltInCategories
+        source
+        parseResult.ParseTree)
+        .Candidates
 
 /// Assign one-based runtime indices in file discovery order and candidate source order.
 let assignRuntimeIndices (discoveries: MutationFileDiscovery list) : MutationBatchFile list =
@@ -1028,8 +1040,24 @@ let discoverAllMutationsWithUnionCases (allowedCustomMutations: Map<string, Muta
     |> summarizeMutationFiles files
 
 let discoverAllMutations (allowedCustomMutations: Map<string, MutationDefinition>) (files : string list) (allowedBuiltInCategories : MutationCategory list) : MutationDiscoverySummary =
-    let discoveredUnionCases = UnionDiscovery.discoverUnionCases files
-    discoverAllMutationsWithUnionCases allowedCustomMutations discoveredUnionCases files allowedBuiltInCategories
+    let parsedFiles =
+        files
+        |> List.map (fun file ->
+            let source = File.ReadAllText file
+            let parseResult = parseFile file source
+            file, source, parseResult.ParseTree)
+
+    let discoveredUnionCases =
+        parsedFiles
+        |> List.collect (fun (_, source, parsedInput) -> UnionDiscovery.discoverUnionCasesInParsedInput source parsedInput)
+        |> List.distinctBy _.Name
+
+    let discoveries =
+        parsedFiles
+        |> List.map (fun (file, source, parsedInput) ->
+            discoverMutationFileFromParsedInput allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories source parsedInput)
+
+    summarizeMutationFiles files discoveries
 
 
 (* Legacy per-file apply/test/restore flow, retained but not used by the category-batched workspace flow.
