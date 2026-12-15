@@ -4,6 +4,7 @@ open System
 open System.IO
 open FSharp.Compiler.CodeAnalysis
 open Sabota.Files
+open Sabota.FilesTypes
 open Sabota.MuationDefinitions
 open Sabota.MutationCandidates
 open Sabota.MutationTypes

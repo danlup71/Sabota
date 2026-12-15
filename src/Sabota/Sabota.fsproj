@@ -47,7 +47,6 @@
         <Compile Include="Args.fs" />
         <Compile Include="CompilerDiagnostics.fs" />
         <Compile Include="Files.fs" />
-        <Compile Include="Console.fs" />
         <Compile Include="UnionDiscovery.fs" />
         <Compile Include="SyntaxOperator.fs" />
         <Compile Include="Visitor.fs" />

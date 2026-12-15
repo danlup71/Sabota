@@ -2,8 +2,11 @@ module Sabota.Performance
 
 open System
 open System.Diagnostics
+open Sabota.FilesTypes
 open Sabota.KernelFunctions
+open Sabota.MutationTypes
 open Sabota.PerformanceTypes
+open Sabota.WorkspaceTypes
 
 type TimingEntry = Sabota.PerformanceTypes.TimingEntry
 type TimingCollector = Sabota.PerformanceTypes.TimingCollector
@@ -47,7 +50,7 @@ let private formatTime (ts : TimeSpan) : string =
         $"%.0f{ts.TotalMilliseconds}ms"
 
 /// Print the timing summary to the console
-let printSummary (collector : TimingCollector) (overallElapsed : TimeSpan) : unit =
+let printTimingSummary (collector : TimingCollector) (overallElapsed : TimeSpan) : unit =
     let entries = collector.entries |> Seq.toList
 
     let printfnColor (color: ConsoleColor) text : unit =
@@ -87,3 +90,43 @@ let printSummary (collector : TimingCollector) (overallElapsed : TimeSpan) : uni
             printfn "  %-25s %12s" "Unmeasured overhead" "0ms"
 
         printfnColor ConsoleColor.Cyan "==============================="
+
+let printMutationDiscoverySummary (summary: MutationDiscoverySummary) (categoryDiscoveries: MutationCategoryDiscovery list) =
+    printColor ConsoleColor.Gray "**************************************************"
+    printColor ConsoleColor.Cyan $"  Discovered {summary.TotalMutations} candidates across {summary.TotalFiles} files..."
+    categoryDiscoveries
+    |> List.iter (fun categoryDiscovery ->
+        let candidateCount = categoryDiscovery.Files |> List.sumBy (fun file -> file.Candidates.Length)
+        printColor ConsoleColor.Gray $"    {string categoryDiscovery.Category,-20} {candidateCount}"
+    )
+    printColor ConsoleColor.Gray "**************************************************"
+
+let private outcomeLabel (outcome: TestRunnerOutcome) : string * ConsoleColor =
+    match outcome with
+    | TestRunnerOutcome.BuildFailed -> "BUILD FAILED", ConsoleColor.DarkGray
+    | TestRunnerOutcome.BuildTimedOut -> "BUILD TIMED OUT", ConsoleColor.Yellow
+    | TestRunnerOutcome.TestsFailed -> "KILLED", ConsoleColor.DarkGreen
+    | TestRunnerOutcome.TestsPassed -> "SURVIVED", ConsoleColor.Red
+    | TestRunnerOutcome.TestsTimedOut -> "TIMED OUT", ConsoleColor.Yellow
+
+let internal printProgressPrefix (progress: MutationAnalysisProgress) (line: int, kind: string) =
+    progress.TestsCompleted <- progress.TestsCompleted + 1
+    let prefix = $"  [{progress.TestsCompleted}/{progress.TotalTests}] ln. {line,-3} testing {kind,-20} -> "
+    System.Console.Write prefix
+
+let internal printProgressSuffix (progress: MutationAnalysisProgress) (outcome: TestRunnerOutcome, testSw: Stopwatch) =
+    progress.TotalTestTime <- progress.TotalTestTime + testSw.Elapsed
+    let label, color = outcomeLabel outcome
+    let avgSeconds = progress.TotalTestTime.TotalSeconds / double progress.TestsCompleted
+    let remaining = progress.TotalTests - progress.TestsCompleted
+
+    let etaSeconds =
+        if remaining > 0 then
+            avgSeconds * double remaining
+        else
+            0.0
+    let lastSeconds = testSw.Elapsed.TotalSeconds
+    System.Console.ForegroundColor <- color
+    System.Console.Write label
+    System.Console.ResetColor()
+    printfn $" | Last: {formatSecondsToTime lastSeconds} | Avg: {formatSecondsToTime avgSeconds} | ETA: {formatSecondsToTime etaSeconds}"

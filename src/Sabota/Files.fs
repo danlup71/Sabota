@@ -10,23 +10,9 @@ open Sabota.MutationCandidates
 open Sabota.MutationTypes
 open Sabota.Performance
 open Sabota.FilesTypes
-
-type TestRunnerOutcome = Sabota.FilesTypes.TestRunnerOutcome
-type ProcessExecutionOutcome = Sabota.FilesTypes.ProcessExecutionOutcome
-type MutationBatchBuildResult = Sabota.FilesTypes.MutationBatchBuildResult
-
-let printColor (color: ConsoleColor) text : 'a =
-    Console.ForegroundColor <- color
-    let result = printfn text
-    Console.ResetColor()
-    result
-
-let timestamp () : string =
-    let now = DateTime.Now
-    sprintf "[%02d:%02d:%02d.%03d]" now.Hour now.Minute now.Second (now.Millisecond / 10)
+open Sabota.KernelFunctions
 
 let outputBuildError = false
-
 
 /// Copy all files from a source directory to a target directory, overwriting existing files.
 let copyFiles (sourceDir: string) (targetDir: string) : unit =

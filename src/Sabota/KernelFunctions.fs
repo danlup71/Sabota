@@ -41,4 +41,14 @@ let formatSecondsToTime (totalSeconds : double) : string =
     match h, m, s with
     | 0L, 0L, _ -> $"{s}s"
     | 0L, _, _ -> $"{m}m {s}s"
-    | _, _, _ -> $"{h}h {m}m {s}s"    
+    | _, _, _ -> $"{h}h {m}m {s}s"
+    
+let printColor (color: ConsoleColor) text : 'a =
+    Console.ForegroundColor <- color
+    let result = printfn text
+    Console.ResetColor()
+    result
+
+let timestamp () : string =
+    let now = DateTime.Now
+    sprintf "[%02d:%02d:%02d.%03d]" now.Hour now.Minute now.Second (now.Millisecond / 10)    

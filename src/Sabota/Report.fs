@@ -3,6 +3,7 @@
 open System
 open System.IO
 open Sabota.Files
+open Sabota.KernelFunctions
 open Sabota.MultiError
 open Sabota.MutationTypes
 

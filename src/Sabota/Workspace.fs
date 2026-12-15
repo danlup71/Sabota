@@ -17,7 +17,6 @@ open Sabota.Mutator
 open Sabota.MutatorTypes
 open Sabota.Performance
 open Sabota.UnionDiscovery
-open Sabota.Console
 open Sabota.WorkspaceTypes
 
 type MutationCategoryDiscovery = Sabota.WorkspaceTypes.MutationCategoryDiscovery
@@ -455,6 +454,26 @@ let private runCategoryBatch (workspace: Workspace) (collector: TimingCollector)
     finally
         deleteWorkFolder categoryFolder
 
+let private discoverUnionCasesForWorkspace (workspace: Workspace) (files: string list) =
+    let solutionSourceFiles = discoverFiles (Directories [ workspace.Config.SolutionRoot ])
+    let unionCaseFiles = List.append files solutionSourceFiles |> List.distinct
+    discoverUnionCases unionCaseFiles
+
+let private runCategoryBatches (workspace: Workspace) (collector: TimingCollector) (progress: MutationAnalysisProgress) (categoryDiscoveries: MutationCategoryDiscovery list) =
+    categoryDiscoveries
+    |> List.fold (fun accumulatedResults categoryDiscovery ->
+        match accumulatedResults with
+        | Result.Error _ -> accumulatedResults
+        | Result.Ok priorResults ->
+            runCategoryBatch workspace collector progress categoryDiscovery
+            |> Result.map (fun categoryResults -> List.append priorResults categoryResults)
+    ) (Result.Ok [])
+
+let private initializeMutationsTrackingProcess summary =
+    { TotalTests = summary.TotalMutations
+      TestsCompleted = 0
+      TotalTestTime = TimeSpan.Zero }
+
 let runMutationAnalysis workspace :Result<RunResult,MultiError> =
     let collector = createTimeCollector ()
     let overallSw = Stopwatch.StartNew()
@@ -463,53 +482,30 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
     let discoverSw = Stopwatch.StartNew()
     let files = discoverFiles workspace.Target |> List.sort
     stopAndRecord collector "file discovery" discoverSw |> ignore
-    let allowedBuiltInCategories = workspace.Config.Categories
-    let allowedCustomMutations = workspace.Config.CustomMutations
-    let solutionSourceFiles = discoverFiles (Directories [ workspace.Config.SolutionRoot ])
-    let unionCaseFiles = List.append files solutionSourceFiles |> List.distinct
-    let discoveredUnionCases = discoverUnionCases unionCaseFiles
+    
+    let discoveredUnionCases = discoverUnionCasesForWorkspace workspace files
 
     // Discover candidates once and retain their original source for instrumentation and reporting.
     let mutationScanSw = Stopwatch.StartNew()
-    let discoveries = discoverMutationFilesWithUnionCases allowedCustomMutations discoveredUnionCases files allowedBuiltInCategories
+    let discoveries = discoverMutationFilesWithUnionCases workspace.Config.CustomMutations discoveredUnionCases files workspace.Config.Categories
     let summary = summarizeMutationFiles files discoveries
     let categoryDiscoveries = partitionMutationFilesByCategory discoveries
     stopAndRecord collector "mutation discovery" mutationScanSw |> ignore
 
-    printColor ConsoleColor.Gray "**************************************************"
-    printColor ConsoleColor.Cyan $"  Discovered {summary.TotalMutations} candidates across {summary.TotalFiles} files..."
-    categoryDiscoveries
-    |> List.iter (fun categoryDiscovery ->
-        let candidateCount = categoryDiscovery.Files |> List.sumBy (fun file -> file.Candidates.Length)
-        printColor ConsoleColor.Gray $"    {string categoryDiscovery.Category,-20} {candidateCount}"
-    )
-    printColor ConsoleColor.Gray "**************************************************"
+    printMutationDiscoverySummary summary categoryDiscoveries
 
-    // Progress tracking across all mutations
-    let progress =
-        { TotalTests = summary.TotalMutations
-          TestsCompleted = 0
-          TotalTestTime = TimeSpan.Zero }
+    let progress = initializeMutationsTrackingProcess summary
 
-    let mutationResults =
-        categoryDiscoveries
-        |> List.fold (fun accumulatedResults categoryDiscovery ->
-            match accumulatedResults with
-            | Result.Error _ -> accumulatedResults
-            | Result.Ok priorResults ->
-                runCategoryBatch workspace collector progress categoryDiscovery
-                |> Result.map (fun categoryResults -> List.append priorResults categoryResults)
-        ) (Result.Ok [])
+    let mutationResults = runCategoryBatches workspace collector progress categoryDiscoveries
 
-    let executionTime = stopAndRecord collector "overall" overallSw
+    let overallExecutionTime = stopAndRecord collector "overall" overallSw
 
     deleteWorkFolder workspace.Folder
 
-    // Print timing summary to console
-    printSummary collector executionTime
+    printTimingSummary collector overallExecutionTime
 
     mutationResults
     |> Result.map (fun results ->
         { runResult = results
-          executionTime = executionTime })
+          executionTime = overallExecutionTime })
     
