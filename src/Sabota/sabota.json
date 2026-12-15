@@ -17,7 +17,7 @@
     },
     "customMutations": [
         {
-            "enabled": false,
+            "enabled": true,
 
             "original": "Yes",
             "replacement": "No",

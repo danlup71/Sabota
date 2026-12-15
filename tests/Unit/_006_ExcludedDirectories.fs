@@ -4,6 +4,7 @@ open System
 open System.IO
 open Xunit
 open Sabota.Files
+open Sabota.Workspace
 open TestApp
 
 // --- Tests for isExcludedFile logic (mirrors Program.fs behavior) ---
@@ -210,5 +211,27 @@ let ``15. when copying directory tree, sabota and CoverageResults are skipped`` 
         // Assert
         TestApp.Assert_Directory_NotExists(Path.Combine(tgtDir, "sabota")) |> ignore
         TestApp.Assert_Directory_NotExists(Path.Combine(tgtDir, "CoverageResults")) |> ignore
+    finally
+        TestApp.CleanSimulatedEnvironment tempRoot
+
+[<Fact>]
+let ``16. when copying a test project, nested subdirectories are included`` () =
+    let tempRoot = TestApp.CreateSimulatedBaseDir()
+    try
+        // Arrange
+        let sourceDir = Path.Combine(tempRoot, "test-project")
+        let nestedDir = Path.Combine(sourceDir, "src", "deep")
+        Directory.CreateDirectory(nestedDir) |> ignore
+        let sourceProject = Path.Combine(sourceDir, "Tests.fsproj")
+        File.WriteAllText(sourceProject, "<Project />")
+        File.WriteAllText(Path.Combine(nestedDir, "Module.fs"), "module Module")
+        let workFolder = Path.Combine(tempRoot, "work")
+
+        // Act
+        let copiedProject = copyProjectToWorkFolder sourceProject workFolder
+        let copiedNestedFile = Path.Combine(Path.GetDirectoryName copiedProject, "src", "deep", "Module.fs")
+
+        // Assert
+        TestApp.Assert_File_Exists(copiedNestedFile) |> ignore
     finally
         TestApp.CleanSimulatedEnvironment tempRoot

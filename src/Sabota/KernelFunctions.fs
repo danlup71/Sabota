@@ -32,3 +32,13 @@ let resolvePathRelativeToConfig (configPath : string) (path : string) : string =
                 Path.GetFullPath (Path.Combine(configDir, p))
     )
     |> String.concat ","
+    
+let formatTime (totalSeconds : double) : string =
+    let secs = int64 totalSeconds
+    let h = secs / 3600L
+    let m = (secs % 3600L) / 60L
+    let s = secs % 60L
+    match h, m, s with
+    | 0L, 0L, _ -> $"{s}s"
+    | 0L, _, _ -> $"{m}m {s}s"
+    | _, _, _ -> $"{h}h {m}m {s}s"    

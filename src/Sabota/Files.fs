@@ -3,6 +3,7 @@ module Sabota.Files
 open System
 open System.Diagnostics
 open System.IO
+open System.Xml.Linq
 open Sabota.Args
 open Sabota.CompilerDiagnostics
 open Sabota.MutationCandidates
@@ -22,16 +23,22 @@ let timestamp () : string =
 let outputBuildError = false
 
 
-let rec copyDirectoryRecursive (sourceDir: string) (targetDir: string) : unit =
-    Directory.CreateDirectory(targetDir) |> ignore
-
-    // Copy all files from source directory to target
+/// Copy all files from a source directory to a target directory, overwriting existing files.
+let copyFiles (sourceDir: string) (targetDir: string) : unit =
     Directory.GetFiles(sourceDir)
     |> Array.iter (fun file ->
         let fileName = Path.GetFileName file
         let targetFile = Path.Combine(targetDir, fileName)
         File.Copy(file, targetFile, overwrite = true)
     )
+
+
+/// Recursively copy a directory tree, skipping build artifacts, IDE metadata, and other excluded directories.
+let rec copyDirectoryRecursive (sourceDir: string) (targetDir: string) : unit =
+    Directory.CreateDirectory(targetDir) |> ignore
+
+    // Copy all files from source directory to target
+    copyFiles sourceDir targetDir
 
     // Recursively copy subdirectories, excluding build artifacts and IDE folders
     let excludedDirs = Set.ofList ["bin"; "obj"; ".git"; ".vs"; "sabota"; "CoverageResults"; "docs"; "legacy"; "debug"; "release"]
@@ -133,12 +140,7 @@ let rec copyArtifactDirectory (source: string) (target: string) : unit =
         ()
     else
         Directory.CreateDirectory(target) |> ignore
-        Directory.GetFiles(source)
-        |> Array.iter (fun file ->
-            let fileName = Path.GetFileName file
-            let targetFile = Path.Combine(target, fileName)
-            File.Copy(file, targetFile, overwrite = true)
-        )
+        copyFiles source target
         Directory.GetDirectories(source)
         |> Array.iter (fun dir ->
             let dirName = Path.GetFileName dir
@@ -486,7 +488,7 @@ let test (filePath: string) (solutionRoot: string) (timeoutSeconds: int) (splitM
         invalidArg (nameof filePath) $"File not found: {filePath}"
 
     if splitMode && collector.IsSome then
-        let col = Option.defaultValue (createCollector ()) collector
+        let col = Option.defaultValue (createTimeCollector ()) collector
         // Split mode: run build and test separately
         let buildSw = Stopwatch.StartNew()
         let startInfo = ProcessStartInfo()
@@ -523,4 +525,99 @@ let test (filePath: string) (solutionRoot: string) (timeoutSeconds: int) (splitM
         | Some col -> record col "test" sw.Elapsed
         | None -> ()
         classifyTestProcessOutcome outcome
+        
+/// Create a global.json in the work folder with the Microsoft.Testing.Platform test runner opt-in.
+/// This is required for .NET 10 SDK where VSTest target is no longer supported by MTP.
+/// We also merge any SDK settings from the solution's global.json if it exists.
+let copyGlobalJson (solutionRoot: string) (workFolder: string) : unit =
+    let targetGlobalJson = Path.Combine(workFolder, "global.json")
+    let sourceGlobalJson = Path.Combine(solutionRoot, "global.json")
+    
+    if not (File.Exists targetGlobalJson) then
+    
+        let sdkConfig =
+            if File.Exists sourceGlobalJson then
+                let sourceContent = File.ReadAllText(sourceGlobalJson)
+                // Try to parse and extract SDK settings from the source global.json
+                try
+                    let parsed = System.Text.Json.JsonDocument.Parse(sourceContent)
+                    let sdkElement = parsed.RootElement.GetProperty("sdk")
+                    Some (System.Text.Json.JsonSerializer.Serialize(sdkElement))
+                with
+                | :? System.Text.Json.JsonException -> None
+                | _ -> None
+            else
+                None
+        
+        let json : string =
+            match sdkConfig with
+            | Some sdk ->
+                sprintf "{\"sdk\":%s,\"test\":{\"runner\":\"Microsoft.Testing.Platform\"}}" sdk
+            | None ->
+                "{\"test\":{\"runner\":\"Microsoft.Testing.Platform\"}}"
+        
+        File.WriteAllText(targetGlobalJson, json)
+        printColor ConsoleColor.Cyan $"global.json created in work folder: {targetGlobalJson}"
+        
+        
+let normalizePath (workingDirectory: string) (path: string) =
+    try
+        let fullPath =
+            if Path.IsPathRooted path then path
+            else Path.Combine(workingDirectory, path)
+        Path.GetFullPath fullPath
+    with
+    | :? ArgumentException
+    | :? NotSupportedException -> ""
+        
+        
+/// Fix ProjectReference paths in a copied .fsproj file so they point to the correct
+/// locations inside the work folder's solution directory.
+/// The test project is copied to workFolder/<testDirName>/ but the solution is at
+/// workFolder/<solutionDirName>/. We need to rewrite relative ProjectReference paths
+/// so they resolve correctly from the test project's new location.
+let fixProjectReferences (originalTestPrj: string) (workTestPrj: string) (solutionRoot: string) (workFolder: string) : unit =
+    let solutionDirName = Path.GetFileName solutionRoot
+    let workSolutionDir = Path.Combine(workFolder, solutionDirName)
+    
+    if not (File.Exists workTestPrj) then
+        invalidArg (nameof workTestPrj) $"Project file not found: {workTestPrj}"
+
+    let originalTestDir =
+        match Path.GetDirectoryName originalTestPrj with
+        | null -> Environment.CurrentDirectory
+        | dir -> dir
+    let doc = XDocument.Load(workTestPrj)
+    
+    // SDK-style .fsproj files don't use the MSBuild XML namespace
+    let references = doc.Descendants(XName.Get("ProjectReference"))
+    
+    references
+    |> Seq.iter (fun refElem ->
+        let includeAttr = refElem.Attribute "Include"
+        match includeAttr with
+        | null -> ()
+        | attr ->
+            let originalRelativePath = attr.Value
+            // The original path is relative to the original test project's directory.
+            // Resolve it to an absolute path in the original solution.
+            let originalProjectPath = Path.GetFullPath(Path.Combine(originalTestDir, originalRelativePath))
+            
+            // Now find where this project should be in the work folder.
+            // The project is inside the solution, so we compute its path relative to the solution root
+            // and then place it under workSolutionDir.
+            let relativeToSolution = Path.GetRelativePath(solutionRoot, originalProjectPath)
+            let workProjectPath = Path.Combine(workSolutionDir, relativeToSolution)
+            
+            // Finally, compute the new relative path from the copied test project to the work project.
+            let copiedTestDir =
+                match Path.GetDirectoryName workTestPrj with
+                | null -> Environment.CurrentDirectory
+                | dir -> dir
+            let newRelativePath = Path.GetRelativePath(copiedTestDir, workProjectPath)
+            
+            attr.Value <- newRelativePath
+    )
+
+    doc.Save(workTestPrj)
         

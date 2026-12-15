@@ -3,9 +3,10 @@
 open System
 open System.Diagnostics
 open System.IO
-open System.Xml.Linq
 open Sabota.Args
 open Sabota.CompilerDiagnostics
+open Sabota.Diagnostic
+open Sabota.KernelFunctions
 open Sabota.Files
 open Sabota.MultiError
 open Sabota.MutationTypes
@@ -17,19 +18,10 @@ type MutationCategoryDiscovery =
     { Category: MutationCategory
       Files: MutationFileDiscovery list }
 
-type private CategoryWorktree =
+type CategoryWorktree =
     { Folder: string
       SolutionDir: string
       TestProject: string }
-
-type GeneratedMutationSourceMap =
-    { File: string
-      InstrumentedFile: InstrumentedMutationFile }
-
-type CompilerDiagnosticAttribution =
-    | AttributedToCandidate of int
-    | UnmappedDiagnostic
-    | AmbiguousDiagnostic of string
 
 type CustomMutationBuildState =
     { ActiveBatchFiles: MutationBatchFile list
@@ -98,7 +90,7 @@ let copySolutionToWorkFolder (solutionRoot: string) (workFolder: string) : strin
     printColor ConsoleColor.Cyan $"Solution copied to work folder: {targetSolutionDir}"
     targetSolutionDir
 
-/// Copy the test project to the work folder (it may be outside the solution root)
+/// Copy the test project's directory tree to the work folder (it may be outside the solution root)
 let copyProjectToWorkFolder (sourceProjectPath: string) (workFolder: string) : string =
     let sourceDir =
         match Path.GetDirectoryName sourceProjectPath with
@@ -107,116 +99,11 @@ let copyProjectToWorkFolder (sourceProjectPath: string) (workFolder: string) : s
     let sourceDirName = Path.GetFileName sourceDir
 
     let targetDir = Path.Combine(workFolder, sourceDirName)
-    Directory.CreateDirectory(targetDir) |> ignore
-
-    // Copy all files from source directory to work folder
-    Directory.GetFiles(sourceDir)
-    |> Array.iter (fun file ->
-        let fileName = Path.GetFileName file
-        let targetFile = Path.Combine(targetDir, fileName)
-        File.Copy(file, targetFile, overwrite = true)
-    )
-
-    // Copy subdirectories recursively
-    Directory.GetDirectories(sourceDir)
-    |> Array.iter (fun dir ->
-        let dirName = Path.GetFileName dir
-        let targetSubDir = Path.Combine(targetDir, dirName)
-        Directory.CreateDirectory(targetSubDir) |> ignore
-        Directory.GetFiles(dir)
-        |> Array.iter (fun file ->
-            let fileName = Path.GetFileName file
-            let targetFile = Path.Combine(targetSubDir, fileName)
-            File.Copy(file, targetFile, overwrite = true)
-        )
-    )
+    copyDirectoryRecursive sourceDir targetDir
 
     let targetProjectPath = Path.Combine(targetDir, Path.GetFileName sourceProjectPath)
     printColor ConsoleColor.Cyan $"Project copied to work folder: {targetProjectPath}"
     targetProjectPath
-
-/// Fix ProjectReference paths in a copied .fsproj file so they point to the correct
-/// locations inside the work folder's solution directory.
-/// The test project is copied to workFolder/<testDirName>/ but the solution is at
-/// workFolder/<solutionDirName>/. We need to rewrite relative ProjectReference paths
-/// so they resolve correctly from the test project's new location.
-let fixProjectReferences (originalTestPrj: string) (workTestPrj: string) (solutionRoot: string) (workFolder: string) : unit =
-    let solutionDirName = Path.GetFileName solutionRoot
-    let workSolutionDir = Path.Combine(workFolder, solutionDirName)
-    
-    if not (File.Exists workTestPrj) then
-        invalidArg (nameof workTestPrj) $"Project file not found: {workTestPrj}"
-
-    let originalTestDir =
-        match Path.GetDirectoryName originalTestPrj with
-        | null -> Environment.CurrentDirectory
-        | dir -> dir
-    let doc = XDocument.Load(workTestPrj)
-    
-    // SDK-style .fsproj files don't use the MSBuild XML namespace
-    let references = doc.Descendants(XName.Get("ProjectReference"))
-    
-    references
-    |> Seq.iter (fun refElem ->
-        let includeAttr = refElem.Attribute "Include"
-        match includeAttr with
-        | null -> ()
-        | attr ->
-            let originalRelativePath = attr.Value
-            // The original path is relative to the original test project's directory.
-            // Resolve it to an absolute path in the original solution.
-            let originalProjectPath = Path.GetFullPath(Path.Combine(originalTestDir, originalRelativePath))
-            
-            // Now find where this project should be in the work folder.
-            // The project is inside the solution, so we compute its path relative to the solution root
-            // and then place it under workSolutionDir.
-            let relativeToSolution = Path.GetRelativePath(solutionRoot, originalProjectPath)
-            let workProjectPath = Path.Combine(workSolutionDir, relativeToSolution)
-            
-            // Finally, compute the new relative path from the copied test project to the work project.
-            let copiedTestDir =
-                match Path.GetDirectoryName workTestPrj with
-                | null -> Environment.CurrentDirectory
-                | dir -> dir
-            let newRelativePath = Path.GetRelativePath(copiedTestDir, workProjectPath)
-            
-            attr.Value <- newRelativePath
-    )
-
-    doc.Save(workTestPrj)
-
-/// Create a global.json in the work folder with the Microsoft.Testing.Platform test runner opt-in.
-/// This is required for .NET 10 SDK where VSTest target is no longer supported by MTP.
-/// We also merge any SDK settings from the solution's global.json if it exists.
-let copyGlobalJson (solutionRoot: string) (workFolder: string) : unit =
-    let targetGlobalJson = Path.Combine(workFolder, "global.json")
-    let sourceGlobalJson = Path.Combine(solutionRoot, "global.json")
-    
-    if not (File.Exists targetGlobalJson) then
-    
-        let sdkConfig =
-            if File.Exists sourceGlobalJson then
-                let sourceContent = File.ReadAllText(sourceGlobalJson)
-                // Try to parse and extract SDK settings from the source global.json
-                try
-                    let parsed = System.Text.Json.JsonDocument.Parse(sourceContent)
-                    let sdkElement = parsed.RootElement.GetProperty("sdk")
-                    Some (System.Text.Json.JsonSerializer.Serialize(sdkElement))
-                with
-                | :? System.Text.Json.JsonException -> None
-                | _ -> None
-            else
-                None
-        
-        let json : string =
-            match sdkConfig with
-            | Some sdk ->
-                sprintf "{\"sdk\":%s,\"test\":{\"runner\":\"Microsoft.Testing.Platform\"}}" sdk
-            | None ->
-                "{\"test\":{\"runner\":\"Microsoft.Testing.Platform\"}}"
-        
-        File.WriteAllText(targetGlobalJson, json)
-        printColor ConsoleColor.Cyan $"global.json created in work folder: {targetGlobalJson}"
 
 
 let createWorkspace (config:ConfigDefaults) =
@@ -239,83 +126,6 @@ let private prepareCategoryWorktree (workspace: Workspace) (workFolder: string) 
     { Folder = workFolder
       SolutionDir = workSolutionDir
       TestProject = workTestProject }
-
-let private normalizePath (workingDirectory: string) (path: string) =
-    try
-        let fullPath =
-            if Path.IsPathRooted path then path
-            else Path.Combine(workingDirectory, path)
-        Path.GetFullPath fullPath
-    with
-    | :? ArgumentException
-    | :? NotSupportedException -> ""
-
-let private diagnosticPathMatches (workingDirectory: string) (diagnosticPath: string) (mappedPath: string) =
-    let diagnosticFullPath = normalizePath workingDirectory diagnosticPath
-    let mappedFullPath = normalizePath workingDirectory mappedPath
-    not (String.IsNullOrEmpty diagnosticFullPath)
-    && String.Equals(diagnosticFullPath, mappedFullPath, StringComparison.OrdinalIgnoreCase)
-
-let private sourceOffsetForDiagnostic (source: string) (line: int) (column: int) =
-    let lines = source.Split('\n')
-    if line < 1 || line > lines.Length then
-        None
-    else
-        let lineIndex = line - 1
-        let lineText = lines[lineIndex]
-        let lineLength = if lineText.EndsWith('\r') then lineText.Length - 1 else lineText.Length
-        if column < 0 || column > lineLength then
-            None
-        else
-            let precedingLength =
-                lines
-                |> Array.take lineIndex
-                |> Array.sumBy (fun text -> text.Length + 1)
-            Some(precedingLength + column)
-
-let attributeCompilerDiagnostic (workingDirectory: string) (sourceMaps: GeneratedMutationSourceMap list) (diagnostic: CompilerDiagnostic) : CompilerDiagnosticAttribution =
-    let exactPathMatches =
-        sourceMaps
-        |> List.filter (fun sourceMap -> diagnosticPathMatches workingDirectory diagnostic.FilePath sourceMap.File)
-
-    let candidateFileMaps =
-        match exactPathMatches with
-        | [] ->
-            let diagnosticFileName = Path.GetFileName diagnostic.FilePath
-            sourceMaps
-            |> List.filter (fun sourceMap ->
-                String.Equals(Path.GetFileName sourceMap.File, diagnosticFileName, StringComparison.OrdinalIgnoreCase))
-        | matches -> matches
-
-    match candidateFileMaps with
-    | [] -> UnmappedDiagnostic
-    | [ sourceMap ] ->
-        let possibleColumns =
-            [ diagnostic.StartColumn - 1; diagnostic.StartColumn ]
-            |> List.filter (fun column -> column >= 0)
-            |> List.distinct
-
-        let diagnosticOffsets =
-            possibleColumns
-            |> List.choose (sourceOffsetForDiagnostic sourceMap.InstrumentedFile.Source diagnostic.StartLine)
-
-        let matchingIndexes =
-            sourceMap.InstrumentedFile.CandidateLocations
-            |> List.filter (fun location ->
-                diagnosticOffsets
-                |> List.exists (fun offset -> offset >= location.StartOffset && offset < location.EndOffset))
-            |> List.map _.RuntimeIndex
-            |> List.distinct
-
-        match matchingIndexes with
-        | [ runtimeIndex ] -> AttributedToCandidate runtimeIndex
-        | [] -> UnmappedDiagnostic
-        | indexes ->
-            let runtimeIndexes = String.Join(", ", indexes)
-            AmbiguousDiagnostic $"Diagnostic location overlaps runtime indexes {runtimeIndexes}."
-    | matches ->
-        let matchedFiles = matches |> List.map _.File |> String.concat ", "
-        AmbiguousDiagnostic $"Diagnostic file '{diagnostic.FilePath}' matches multiple instrumented files: {matchedFiles}."
 
 let private capturedBuildOutput (buildResult: MutationBatchBuildResult) =
     [ buildResult.StandardOutput; buildResult.StandardError ]
@@ -598,7 +408,7 @@ let private categoryWorkspaceFolderName category =
     $"category-{categoryName}"
             
 let runMutationAnalysis workspace :Result<RunResult,MultiError> =
-    let collector = createCollector ()
+    let collector = createTimeCollector ()
     let overallSw = Stopwatch.StartNew()
 
     // Time file discovery
@@ -639,16 +449,6 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
         | TestRunnerOutcome.TestsFailed -> "KILLED", ConsoleColor.DarkGreen
         | TestRunnerOutcome.TestsPassed -> "SURVIVED", ConsoleColor.Red
         | TestRunnerOutcome.TestsTimedOut -> "TIMED OUT", ConsoleColor.Yellow
-
-    let formatTime (totalSeconds : double) : string =
-        let secs = int64 totalSeconds
-        let h = secs / 3600L
-        let m = (secs % 3600L) / 60L
-        let s = secs % 60L
-        match h, m, s with
-        | 0L, 0L, _ -> $"{s}s"
-        | 0L, _, _ -> $"{m}m {s}s"
-        | _, _, _ -> $"{h}h {m}m {s}s"
 
     let printProgressPrefix (line : int, kind : string) =
         testsCompleted <- testsCompleted + 1

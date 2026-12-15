@@ -49,6 +49,7 @@
         <Compile Include="SyntaxOperator.fs" />
         <Compile Include="Visitor.fs" />
         <Compile Include="Mutator.fs" />
+        <Compile Include="Diagnostic.fs" />
         <Compile Include="Workspace.fs" />
         <Compile Include="Report.fs" />
         <Compile Include="Program.fs" />

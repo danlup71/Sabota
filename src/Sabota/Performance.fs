@@ -15,7 +15,7 @@ type TimingCollector = {
 }
 
 /// Create a new empty timing collector
-let createCollector () : TimingCollector =
+let createTimeCollector () : TimingCollector =
     { entries = ResizeArray() }
 
 /// Record a completed phase with its elapsed time
