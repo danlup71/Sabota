@@ -335,7 +335,7 @@ let runProcessWithTimeout (timeoutSeconds: int) (startInfo: ProcessStartInfo) : 
         ProcessTimedOut(output, error)
 
 let parseCompilerDiagnostics (output: string) : CompilerDiagnostic list =
-    Sabota.CompilerDiagnostics.parseCompilerDiagnostics output
+    parseCompilerDiagnostics output
 
 let classifyTestProcessOutcome (processOutcome: ProcessExecutionOutcome) : TestRunnerOutcome =
     match processOutcome with

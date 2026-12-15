@@ -4,12 +4,10 @@ open System
 open System.IO
 open Sabota.CompilerDiagnostics
 open Sabota.Files
-open Sabota.MutationTypes
-open Sabota.Mutator
 open Sabota.DiagnosticTypes
 
-type GeneratedMutationSourceMap = Sabota.DiagnosticTypes.GeneratedMutationSourceMap
-type CompilerDiagnosticAttribution = Sabota.DiagnosticTypes.CompilerDiagnosticAttribution
+type GeneratedMutationSourceMap = DiagnosticTypes.GeneratedMutationSourceMap
+type CompilerDiagnosticAttribution = DiagnosticTypes.CompilerDiagnosticAttribution
 
 let diagnosticPathMatches (workingDirectory: string) (diagnosticPath: string) (mappedPath: string) =
     let diagnosticFullPath = normalizePath workingDirectory diagnosticPath

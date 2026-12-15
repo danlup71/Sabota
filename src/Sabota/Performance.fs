@@ -8,8 +8,8 @@ open Sabota.MutationTypes
 open Sabota.PerformanceTypes
 open Sabota.WorkspaceTypes
 
-type TimingEntry = Sabota.PerformanceTypes.TimingEntry
-type TimingCollector = Sabota.PerformanceTypes.TimingCollector
+type TimingEntry = PerformanceTypes.TimingEntry
+type TimingCollector = PerformanceTypes.TimingCollector
 
 /// Create a new empty timing collector
 let createTimeCollector () : TimingCollector =
@@ -112,7 +112,7 @@ let private outcomeLabel (outcome: TestRunnerOutcome) : string * ConsoleColor =
 let internal printProgressPrefix (progress: MutationAnalysisProgress) (line: int, kind: string) =
     progress.TestsCompleted <- progress.TestsCompleted + 1
     let prefix = $"  [{progress.TestsCompleted}/{progress.TotalTests}] ln. {line,-3} testing {kind,-20} -> "
-    System.Console.Write prefix
+    Console.Write prefix
 
 let internal printProgressSuffix (progress: MutationAnalysisProgress) (outcome: TestRunnerOutcome, testSw: Stopwatch) =
     progress.TotalTestTime <- progress.TotalTestTime + testSw.Elapsed
@@ -126,7 +126,7 @@ let internal printProgressSuffix (progress: MutationAnalysisProgress) (outcome: 
         else
             0.0
     let lastSeconds = testSw.Elapsed.TotalSeconds
-    System.Console.ForegroundColor <- color
-    System.Console.Write label
-    System.Console.ResetColor()
+    Console.ForegroundColor <- color
+    Console.Write label
+    Console.ResetColor()
     printfn $" | Last: {formatSecondsToTime lastSeconds} | Avg: {formatSecondsToTime avgSeconds} | ETA: {formatSecondsToTime etaSeconds}"

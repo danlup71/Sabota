@@ -3,7 +3,6 @@
 open System
 open System.IO
 open FSharp.Compiler.CodeAnalysis
-open Sabota.Files
 open Sabota.FilesTypes
 open Sabota.MuationDefinitions
 open Sabota.MutationCandidates
@@ -11,14 +10,14 @@ open Sabota.MutationTypes
 open Sabota.MutatorTypes
 open Sabota.Visitor
 
-type MutationFileDiscovery = Sabota.MutatorTypes.MutationFileDiscovery
-type IndexedMutationCandidate = Sabota.MutatorTypes.IndexedMutationCandidate
-type MutationBatchFile = Sabota.MutatorTypes.MutationBatchFile
-type MutationGeneratedLocation = Sabota.MutatorTypes.MutationGeneratedLocation
-type InstrumentedMutationFile = Sabota.MutatorTypes.InstrumentedMutationFile
-type private MutationSourceEdit = Sabota.MutatorTypes.MutationSourceEdit
-type private LocatedMutationCandidate = Sabota.MutatorTypes.LocatedMutationCandidate
-type private LocatedMutationGroup = Sabota.MutatorTypes.LocatedMutationGroup
+type MutationFileDiscovery = MutatorTypes.MutationFileDiscovery
+type IndexedMutationCandidate = MutatorTypes.IndexedMutationCandidate
+type MutationBatchFile = MutatorTypes.MutationBatchFile
+type MutationGeneratedLocation = MutatorTypes.MutationGeneratedLocation
+type InstrumentedMutationFile = MutatorTypes.InstrumentedMutationFile
+type private MutationSourceEdit = MutatorTypes.MutationSourceEdit
+type private LocatedMutationCandidate = MutatorTypes.LocatedMutationCandidate
+type private LocatedMutationGroup = MutatorTypes.LocatedMutationGroup
 
 let private mutationChecker = FSharpChecker.Create()
 

@@ -4,7 +4,6 @@ open System
 open System.Diagnostics
 open System.IO
 open Sabota.Args
-open Sabota.CompilerDiagnostics
 open Sabota.CompilerDiagnosticsTypes
 open Sabota.Diagnostic
 open Sabota.DiagnosticTypes
@@ -19,12 +18,12 @@ open Sabota.Performance
 open Sabota.UnionDiscovery
 open Sabota.WorkspaceTypes
 
-type MutationCategoryDiscovery = Sabota.WorkspaceTypes.MutationCategoryDiscovery
-type CategoryWorktree = Sabota.WorkspaceTypes.CategoryWorktree
-type CustomMutationBuildState = Sabota.WorkspaceTypes.CustomMutationBuildState
-type private CustomMutationBuildFailure = Sabota.WorkspaceTypes.CustomMutationBuildFailure
-type private CustomFailureTriage = Sabota.WorkspaceTypes.CustomFailureTriage
-type private CustomRecoveryProgress = Sabota.WorkspaceTypes.CustomRecoveryProgress
+type MutationCategoryDiscovery = WorkspaceTypes.MutationCategoryDiscovery
+type CategoryWorktree = WorkspaceTypes.CategoryWorktree
+type CustomMutationBuildState = WorkspaceTypes.CustomMutationBuildState
+type private CustomMutationBuildFailure = WorkspaceTypes.CustomMutationBuildFailure
+type private CustomFailureTriage = WorkspaceTypes.CustomFailureTriage
+type private CustomRecoveryProgress = WorkspaceTypes.CustomRecoveryProgress
 
 let partitionMutationFilesByCategory (discoveries: MutationFileDiscovery list) : MutationCategoryDiscovery list =
     let categories =

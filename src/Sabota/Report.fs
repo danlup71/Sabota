@@ -2,7 +2,6 @@
 
 open System
 open System.IO
-open Sabota.Files
 open Sabota.KernelFunctions
 open Sabota.MultiError
 open Sabota.MutationTypes
@@ -61,7 +60,7 @@ let htmlEscape (s: string) : string =
 
 /// Strip ANSI SGR escape sequences (\x1b[...m) without System.Text.RegularExpressions
 let stripAnsi (s: string) : string =
-    if System.String.IsNullOrEmpty s then s
+    if String.IsNullOrEmpty s then s
     else
         let sb = System.Text.StringBuilder(s.Length)
         let mutable i = 0

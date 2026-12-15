@@ -13,9 +13,9 @@ open Sabota.VisitorTypes
 // TODO danlup after prototyping refactor out with a proper algorithm. On top of that is getting worst after unionDiscovery
 // for DU custom mutation support is missing the real AST checked-symbol filtering so at the end of this we need a proper refactor no question
 // 
-type private SourceRangeKey = Sabota.VisitorTypes.SourceRangeKey
-type private CandidateForExpressionResult = Sabota.VisitorTypes.CandidateForExpressionResult
-type private CandidateDiscoveryContext = Sabota.VisitorTypes.CandidateDiscoveryContext
+type private SourceRangeKey = VisitorTypes.SourceRangeKey
+type private CandidateForExpressionResult = VisitorTypes.CandidateForExpressionResult
+type private CandidateDiscoveryContext = VisitorTypes.CandidateDiscoveryContext
 
 let private rangeKey (r: range) =
     { StartLine = r.StartLine

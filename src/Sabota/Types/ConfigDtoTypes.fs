@@ -1,7 +1,6 @@
 module Sabota.ConfigDtoTypes
 
 open System.Collections.Generic
-open Sabota.MutationTypes
 
 [<CLIMutable>]
 type CustomMutationDto = {

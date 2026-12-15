@@ -4,7 +4,7 @@ open System
 open System.Globalization
 open Sabota.CompilerDiagnosticsTypes
 
-type CompilerDiagnostic = Sabota.CompilerDiagnosticsTypes.CompilerDiagnostic
+type CompilerDiagnostic = CompilerDiagnosticsTypes.CompilerDiagnostic
 
 type private CompilerDiagnosticParser =
     static member private TryParseInteger(value: string) =
