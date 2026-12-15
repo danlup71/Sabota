@@ -9,6 +9,11 @@ open Sabota.CompilerDiagnostics
 open Sabota.MutationCandidates
 open Sabota.MutationTypes
 open Sabota.Performance
+open Sabota.FilesTypes
+
+type TestRunnerOutcome = Sabota.FilesTypes.TestRunnerOutcome
+type ProcessExecutionOutcome = Sabota.FilesTypes.ProcessExecutionOutcome
+type MutationBatchBuildResult = Sabota.FilesTypes.MutationBatchBuildResult
 
 let printColor (color: ConsoleColor) text : 'a =
     Console.ForegroundColor <- color
@@ -313,23 +318,6 @@ let applyMutation (mutation: MutationCandidate) : unit =
     //printfn $"\n{finalText}\n"
     File.WriteAllText(filePath, finalText)
 
-
-type TestRunnerOutcome =
-    | TestsPassed
-    | TestsFailed
-    | BuildFailed
-    | TestsTimedOut
-    | BuildTimedOut
-
-type ProcessExecutionOutcome =
-    | ProcessExited of int * string * string
-    | ProcessTimedOut of string * string
-
-type MutationBatchBuildResult =
-    { Failure: TestRunnerOutcome option
-      StandardOutput: string
-      StandardError: string
-      Diagnostics: CompilerDiagnostic list }
 
 let runProcessWithTimeout (timeoutSeconds: int) (startInfo: ProcessStartInfo) : ProcessExecutionOutcome =
     if timeoutSeconds <= 0 then

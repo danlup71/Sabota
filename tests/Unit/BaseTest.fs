@@ -6,10 +6,12 @@ open System.Text.Json
 open System.Text.Json.Nodes
 open Xunit
 open Sabota.Args
+open Sabota.ArgsTypes
 open Sabota.MultiError
 open Sabota.MutationTypes
 open Sabota.MutationCandidates
 open Sabota.Files
+open Sabota.FilesTypes
 open Sabota.UnionDiscovery
 open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.Text

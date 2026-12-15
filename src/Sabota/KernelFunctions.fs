@@ -33,7 +33,7 @@ let resolvePathRelativeToConfig (configPath : string) (path : string) : string =
     )
     |> String.concat ","
     
-let formatTime (totalSeconds : double) : string =
+let formatSecondsToTime (totalSeconds : double) : string =
     let secs = int64 totalSeconds
     let h = secs / 3600L
     let m = (secs % 3600L) / 60L

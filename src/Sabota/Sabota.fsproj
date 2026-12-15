@@ -24,27 +24,30 @@
         <Company>Daniele Luppi</Company>
         <AssemblyVersion>0.5.2</AssemblyVersion>
     </PropertyGroup>
-    
-    <ItemGroup>
-        <Content Include="sabota.json">
-            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-            <CopyToPublishDirectory>Always</CopyToPublishDirectory>
-        </Content>
-    </ItemGroup>
 
     <ItemGroup>
-        <Compile Include="Performance.fs" />
+        <Compile Include="Types\MutationTypes.fs" />
+        <Compile Include="Types\MutationCandidates.fs" />
+        <Compile Include="Types\MutationDefinitions.fs" />
+        <Compile Include="Types\MultiError.fs" />
+        <Compile Include="Types\MutatorTypes.fs" />
+        <Compile Include="Types\ArgsTypes.fs" />
+        <Compile Include="Types\CompilerDiagnosticsTypes.fs" />
+        <Compile Include="Types\ConfigDtoTypes.fs" />
+        <Compile Include="Types\DiagnosticTypes.fs" />
+        <Compile Include="Types\FilesTypes.fs" />
+        <Compile Include="Types\PerformanceTypes.fs" />
+        <Compile Include="Types\VisitorTypes.fs" />
+        <Compile Include="Types\WorkspaceTypes.fs" />
         <Compile Include="KernelFunctions.fs" />
-        <Compile Include="MutationTypes.fs" />
-        <Compile Include="MutationCandidates.fs" />
-        <Compile Include="MutationDefinitions.fs" />
-        <Compile Include="MultiError.fs" />
+        <Compile Include="Performance.fs" />
         <Compile Include="ConfigDto.fs" />
         <Compile Include="ConfigJson.fs" />
         <Compile Include="Config.fs" />
         <Compile Include="Args.fs" />
         <Compile Include="CompilerDiagnostics.fs" />
         <Compile Include="Files.fs" />
+        <Compile Include="Console.fs" />
         <Compile Include="UnionDiscovery.fs" />
         <Compile Include="SyntaxOperator.fs" />
         <Compile Include="Visitor.fs" />
@@ -53,6 +56,10 @@
         <Compile Include="Workspace.fs" />
         <Compile Include="Report.fs" />
         <Compile Include="Program.fs" />
+        <Content Include="sabota.json">
+          <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+          <CopyToPublishDirectory>Always</CopyToPublishDirectory>
+        </Content>
     </ItemGroup>
     
     

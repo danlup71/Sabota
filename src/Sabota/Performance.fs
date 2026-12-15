@@ -2,17 +2,11 @@ module Sabota.Performance
 
 open System
 open System.Diagnostics
+open Sabota.KernelFunctions
+open Sabota.PerformanceTypes
 
-/// A single timed phase entry
-type TimingEntry = {
-    Phase : string
-    Elapsed : TimeSpan
-}
-
-/// Collects timing entries for a single run of mutation analysis
-type TimingCollector = {
-    entries : ResizeArray<TimingEntry>
-}
+type TimingEntry = Sabota.PerformanceTypes.TimingEntry
+type TimingCollector = Sabota.PerformanceTypes.TimingCollector
 
 /// Create a new empty timing collector
 let createTimeCollector () : TimingCollector =
@@ -48,7 +42,7 @@ let private groupByPhase (entries : TimingEntry list) : (string * int * TimeSpan
 /// Format a TimeSpan as a human-readable string
 let private formatTime (ts : TimeSpan) : string =
     if ts.TotalSeconds >= 1.0 then
-        $"%.2f{ts.TotalSeconds}s"
+        formatSecondsToTime ts.TotalSeconds
     else
         $"%.0f{ts.TotalMilliseconds}ms"
 

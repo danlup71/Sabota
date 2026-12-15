@@ -8,31 +8,14 @@ open FSharp.Compiler.Text
 open Sabota.MutationCandidates
 open Sabota.MutationTypes
 open Sabota.SyntaxOperator
+open Sabota.VisitorTypes
 
 // TODO danlup after prototyping refactor out with a proper algorithm. On top of that is getting worst after unionDiscovery
 // for DU custom mutation support is missing the real AST checked-symbol filtering so at the end of this we need a proper refactor no question
 // 
-type private SourceRangeKey =
-    { StartLine: int
-      StartColumn: int
-      EndLine: int
-      EndColumn: int }
-
-type private CandidateForExpressionResult =
-    { CandidateRange: range option
-      ProcessedFunctionRanges: Set<SourceRangeKey> }
-
-type private CandidateDiscoveryContext =
-    { DiscoveredUnionCases: DiscoveredUnionCase list
-      AllowedCustomMutations: Map<string, MutationDefinition>
-      AllowedBuiltInCategories: MutationCategory list
-      SemanticCheckResults: FSharpCheckFileResults option
-      SourceLines: string array
-      File: string
-      UnionCaseDeclarationRanges: range list
-      mutable NextId: MutationId
-      mutable Candidates: MutationCandidate list
-      mutable ProcessedFunctionRanges: Set<SourceRangeKey> }
+type private SourceRangeKey = Sabota.VisitorTypes.SourceRangeKey
+type private CandidateForExpressionResult = Sabota.VisitorTypes.CandidateForExpressionResult
+type private CandidateDiscoveryContext = Sabota.VisitorTypes.CandidateDiscoveryContext
 
 let private rangeKey (r: range) =
     { StartLine = r.StartLine

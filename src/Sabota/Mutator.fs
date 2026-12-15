@@ -1,38 +1,23 @@
 ﻿module Sabota.Mutator
 
 open System
-open System.Diagnostics
 open System.IO
 open FSharp.Compiler.CodeAnalysis
 open Sabota.Files
 open Sabota.MuationDefinitions
 open Sabota.MutationCandidates
 open Sabota.MutationTypes
-open Sabota.Performance
+open Sabota.MutatorTypes
 open Sabota.Visitor
 
-type MutationFileDiscovery =
-    { File: string
-      Source: string
-      Candidates: MutationCandidate list }
-
-type IndexedMutationCandidate =
-    { RuntimeIndex: int
-      Candidate: MutationCandidate }
-
-type MutationBatchFile =
-    { File: string
-      Source: string
-      Candidates: IndexedMutationCandidate list }
-
-type MutationGeneratedLocation =
-    { RuntimeIndex: int
-      StartOffset: int
-      EndOffset: int }
-
-type InstrumentedMutationFile =
-    { Source: string
-      CandidateLocations: MutationGeneratedLocation list }
+type MutationFileDiscovery = Sabota.MutatorTypes.MutationFileDiscovery
+type IndexedMutationCandidate = Sabota.MutatorTypes.IndexedMutationCandidate
+type MutationBatchFile = Sabota.MutatorTypes.MutationBatchFile
+type MutationGeneratedLocation = Sabota.MutatorTypes.MutationGeneratedLocation
+type InstrumentedMutationFile = Sabota.MutatorTypes.InstrumentedMutationFile
+type private MutationSourceEdit = Sabota.MutatorTypes.MutationSourceEdit
+type private LocatedMutationCandidate = Sabota.MutatorTypes.LocatedMutationCandidate
+type private LocatedMutationGroup = Sabota.MutatorTypes.LocatedMutationGroup
 
 let private mutationChecker = FSharpChecker.Create()
 
@@ -365,25 +350,6 @@ let private sourceOffset (source: string) (line: int) (column: int) : int =
         |> Array.sumBy (fun text -> text.Length + 1)
 
     precedingLineLength + column
-
-type private MutationSourceEdit =
-    { StartOffset: int
-      EndOffset: int
-      CandidateIds: int list
-      CandidateBranches: (int * string) list
-      CandidateLocationRanges: (int * int * int) list
-      ReplacementText: string }
-
-type private LocatedMutationCandidate =
-    { IndexedCandidate: IndexedMutationCandidate
-      InstrumentationRange: FSharp.Compiler.Text.Range
-      StartOffset: int
-      EndOffset: int }
-
-type private LocatedMutationGroup =
-    { StartOffset: int
-      EndOffset: int
-      Candidates: LocatedMutationCandidate list }
 
 let private arithmeticFunctionReplacement = function
     | BuiltIn PlusToMinus -> "op_Subtraction"

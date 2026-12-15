@@ -7,21 +7,10 @@ open Sabota.ConfigDto
 open Sabota.KernelFunctions
 open Sabota.MultiError
 open Sabota.MutationTypes
+open Sabota.ArgsTypes
 
-type ParsedArgs = {
-    TestProject : string option
-    SolutionRoot : string option
-    Target : FileTarget option
-    Categories : string option
-    ConfigPath : string option
-}
-
-type ParseResult =
-    | Ok of ParsedArgs
-    | Init of ParsedArgs
-    | Help
-    | Version
-    | Error of string
+type ParsedArgs = Sabota.ArgsTypes.ParsedArgs
+type ParseResult = Sabota.ArgsTypes.ParseResult
 
 let parseArgs (args : string[]) : ParseResult =
     let mutable testProject = None

@@ -7,15 +7,18 @@ open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.Text
 open Sabota.MutationTypes
 open Sabota.Diagnostic
+open Sabota.DiagnosticTypes
 open Sabota.Workspace
 open Xunit
 open Sabota.MutationCandidates
 open Sabota.Mutator
+open Sabota.MutatorTypes
 open Sabota.Performance
 open Sabota.MuationDefinitions
 open Sabota.Visitor
 open Sabota.CompilerDiagnostics
 open Sabota.Files
+open Sabota.FilesTypes
 open TestApp
 
 let findMutationCandidates = findMutationCandidates Map.empty Stub.AllMutationCategories

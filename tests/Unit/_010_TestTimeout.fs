@@ -5,6 +5,7 @@ open System.Diagnostics
 open System.IO
 open Sabota.Mutator
 open Sabota.Files
+open Sabota.FilesTypes
 open Sabota.MutationTypes
 open Sabota.Performance
 open TestApp

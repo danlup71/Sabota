@@ -6,15 +6,10 @@ open Sabota.CompilerDiagnostics
 open Sabota.Files
 open Sabota.MutationTypes
 open Sabota.Mutator
+open Sabota.DiagnosticTypes
 
-type GeneratedMutationSourceMap =
-    { File: string
-      InstrumentedFile: InstrumentedMutationFile }
-
-type CompilerDiagnosticAttribution =
-    | AttributedToCandidate of int
-    | UnmappedDiagnostic
-    | AmbiguousDiagnostic of string
+type GeneratedMutationSourceMap = Sabota.DiagnosticTypes.GeneratedMutationSourceMap
+type CompilerDiagnosticAttribution = Sabota.DiagnosticTypes.CompilerDiagnosticAttribution
 
 let diagnosticPathMatches (workingDirectory: string) (diagnosticPath: string) (mappedPath: string) =
     let diagnosticFullPath = normalizePath workingDirectory diagnosticPath
