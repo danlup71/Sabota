@@ -8,11 +8,9 @@ open Sabota.MutationTypes
 open Sabota.PerformanceTypes
 open Sabota.WorkspaceTypes
 
-type TimingEntry = PerformanceTypes.TimingEntry
-type TimingCollector = PerformanceTypes.TimingCollector
 
 /// Create a new empty timing collector
-let createTimeCollector () : TimingCollector =
+let instrumentCreateTimeCollector () : TimingCollector =
     { entries = ResizeArray() }
 
 /// Record a completed phase with its elapsed time
@@ -20,14 +18,10 @@ let record (collector : TimingCollector) (phase : string) (elapsed : TimeSpan) :
     collector.entries.Add({ Phase = phase; Elapsed = elapsed })
 
 /// Stop a stopwatch and record the phase
-let stopAndRecord (collector : TimingCollector) (phase : string) (sw : Stopwatch) : TimeSpan =
+let instrumentStopAndRecord (collector : TimingCollector) (phase : string) (sw : Stopwatch) : TimeSpan =
     sw.Stop()
     record collector phase sw.Elapsed
     sw.Elapsed
-
-/// Start a new stopwatch for a phase
-let startTimer () : Stopwatch =
-    Stopwatch.StartNew()
 
 /// Group entries by phase and compute count, total, and average
 let private groupByPhase (entries : TimingEntry list) : (string * int * TimeSpan * TimeSpan) list =
@@ -50,7 +44,7 @@ let private formatTime (ts : TimeSpan) : string =
         $"%.0f{ts.TotalMilliseconds}ms"
 
 /// Print the timing summary to the console
-let printTimingSummary (collector : TimingCollector) (overallElapsed : TimeSpan) : unit =
+let instrumentPrintTimingSummary (collector : TimingCollector) (overallElapsed : TimeSpan) : unit =
     let entries = collector.entries |> Seq.toList
 
     let printfnColor (color: ConsoleColor) text : unit =
@@ -91,7 +85,7 @@ let printTimingSummary (collector : TimingCollector) (overallElapsed : TimeSpan)
 
         printfnColor ConsoleColor.Cyan "==============================="
 
-let printMutationDiscoverySummary (summary: MutationDiscoverySummary) (categoryDiscoveries: MutationCategoryDiscovery list) =
+let instrumentPrintMutationDiscoverySummary (summary: MutationDiscoverySummary) (categoryDiscoveries: MutationCategoryDiscovery list) =
     printColor ConsoleColor.Gray "**************************************************"
     printColor ConsoleColor.Cyan $"  Discovered {summary.TotalMutations} candidates across {summary.TotalFiles} files..."
     categoryDiscoveries
@@ -109,12 +103,12 @@ let private outcomeLabel (outcome: TestRunnerOutcome) : string * ConsoleColor =
     | TestRunnerOutcome.TestsPassed -> "SURVIVED", ConsoleColor.Red
     | TestRunnerOutcome.TestsTimedOut -> "TIMED OUT", ConsoleColor.Yellow
 
-let internal printProgressPrefix (progress: MutationAnalysisProgress) (line: int, kind: string) =
+let internal instrumentPrintProgressPrefix (progress: MutationAnalysisProgress) (line: int, kind: string) =
     progress.TestsCompleted <- progress.TestsCompleted + 1
     let prefix = $"  [{progress.TestsCompleted}/{progress.TotalTests}] ln. {line,-3} testing {kind,-20} -> "
     Console.Write prefix
 
-let internal printProgressSuffix (progress: MutationAnalysisProgress) (outcome: TestRunnerOutcome, testSw: Stopwatch) =
+let internal instrumentPrintProgressSuffix (progress: MutationAnalysisProgress) (outcome: TestRunnerOutcome, testSw: Stopwatch) =
     progress.TotalTestTime <- progress.TotalTestTime + testSw.Elapsed
     let label, color = outcomeLabel outcome
     let avgSeconds = progress.TotalTestTime.TotalSeconds / double progress.TestsCompleted
@@ -130,3 +124,6 @@ let internal printProgressSuffix (progress: MutationAnalysisProgress) (outcome: 
     Console.Write label
     Console.ResetColor()
     printfn $" | Last: {formatSecondsToTime lastSeconds} | Avg: {formatSecondsToTime avgSeconds} | ETA: {formatSecondsToTime etaSeconds}"
+
+let internal instrumentStartTracking() =
+    Stopwatch.StartNew()

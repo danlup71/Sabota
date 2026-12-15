@@ -89,7 +89,7 @@ let ``05. when an instrumented project fails to build, the batch build returns a
 
     try
         // Act
-        let result = buildMutationBatch projectPath baseDir 30 (createTimeCollector ())
+        let result = buildMutationBatch projectPath baseDir 30 (instrumentCreateTimeCollector ())
 
         // Assert
         match result with
@@ -131,7 +131,8 @@ let ``07. no-build mutation test failures are never classified as build failures
     try
         let classifyOutput output =
             let runProcess _ _ _ _ = ProcessExited(1, output, "")
-            testMutationWithoutBuildWith runProcess projectPath baseDir 30 "SABOTA_CUSTOM" 43 (createTimeCollector ())
+            testMutationWithoutBuildWith runProcess projectPath baseDir 30 "SABOTA_CUSTOM" 43 (
+                instrumentCreateTimeCollector ())
 
         Assert.Equal(TestRunnerOutcome.TestsFailed, classifyOutput "Failed: 1 test; error in assertion output")
         Assert.Equal(TestRunnerOutcome.TestsFailed, classifyOutput ("Build FAILED" + Environment.NewLine + "error FS0001: incompatible replacement"))

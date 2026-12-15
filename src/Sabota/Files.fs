@@ -11,6 +11,7 @@ open Sabota.MutationTypes
 open Sabota.Performance
 open Sabota.FilesTypes
 open Sabota.KernelFunctions
+open Sabota.PerformanceTypes
 
 let outputBuildError = false
 
@@ -462,7 +463,7 @@ let test (filePath: string) (solutionRoot: string) (timeoutSeconds: int) (splitM
         invalidArg (nameof filePath) $"File not found: {filePath}"
 
     if splitMode && collector.IsSome then
-        let col = Option.defaultValue (createTimeCollector ()) collector
+        let col = Option.defaultValue (instrumentCreateTimeCollector ()) collector
         // Split mode: run build and test separately
         let buildSw = Stopwatch.StartNew()
         let startInfo = ProcessStartInfo()

@@ -1,7 +1,6 @@
 ﻿module Sabota.Workspace
 
 open System
-open System.Diagnostics
 open System.IO
 open Sabota.Args
 open Sabota.CompilerDiagnosticsTypes
@@ -15,6 +14,7 @@ open Sabota.MutationTypes
 open Sabota.Mutator
 open Sabota.MutatorTypes
 open Sabota.Performance
+open Sabota.PerformanceTypes
 open Sabota.UnionDiscovery
 open Sabota.WorkspaceTypes
 
@@ -171,7 +171,7 @@ let private validateCustomCompilerFailure (workFolder: string) (activeRuntimeInd
                 Result.Ok attributions
 
 let private buildCustomMutationAttemptWith (buildBatch: string -> string -> int -> TimingCollector -> MutationBatchBuildResult) (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (originalBatchFiles: MutationBatchFile list) (activeBatchFiles: MutationBatchFile list) (buildReason: string) (collector: TimingCollector) =
-    let instrumentSw = Stopwatch.StartNew()
+    let instrumentSw = instrumentStartTracking()
 
     // Restore every original source first so excluded candidates cannot linger from an earlier attempt.
     originalBatchFiles
@@ -190,7 +190,8 @@ let private buildCustomMutationAttemptWith (buildBatch: string -> string -> int 
             File.WriteAllText(workFile, instrumentedFile.Source)
             { File = workFile
               InstrumentedFile = instrumentedFile })
-    stopAndRecord collector "instrument custom mutation batch" instrumentSw |> ignore
+
+    instrumentStopAndRecord collector "instrument custom mutation batch" instrumentSw |> ignore
 
     printfn $"Custom build purpose: {buildReason}"
     activeBatchFiles, sourceMaps, buildBatch testProject workFolder timeoutSeconds collector
@@ -407,7 +408,7 @@ let private runCategoryBatch (workspace: Workspace) (collector: TimingCollector)
                 |> Result.bind (buildFinalCustomMutationBatch workspace.Config.SolutionRoot categoryWorktree.Folder categoryWorktree.SolutionDir categoryWorktree.TestProject workspace.Config.TimeoutSeconds batchFiles collector)
                 |> Result.mapError GenericError
             | _ ->
-                let instrumentSw = Stopwatch.StartNew()
+                let instrumentSw = instrumentStartTracking()
                 batchFiles
                 |> List.iter (fun batchFile ->
                     let workFile = mapFileToWorkFolder batchFile.File workspace.Config.SolutionRoot categoryWorktree.SolutionDir
@@ -415,7 +416,7 @@ let private runCategoryBatch (workspace: Workspace) (collector: TimingCollector)
                     if not (String.IsNullOrEmpty workFileDirectory) then
                         Directory.CreateDirectory(workFileDirectory) |> ignore
                     File.WriteAllText(workFile, instrumentMutationFile batchFile))
-                stopAndRecord collector "instrument mutation batch" instrumentSw |> ignore
+                instrumentStopAndRecord collector "instrument mutation batch" instrumentSw |> ignore
 
                 let buildResult = buildMutationBatch categoryWorktree.TestProject categoryWorktree.Folder workspace.Config.TimeoutSeconds collector
                 match buildResult.Failure with
@@ -438,14 +439,14 @@ let private runCategoryBatch (workspace: Workspace) (collector: TimingCollector)
                     batchFile.Candidates
                     |> List.map (fun indexedCandidate ->
                         let candidate = indexedCandidate.Candidate
-                        printProgressPrefix progress (candidate.Range.StartLine, string candidate.Kind)
+                        instrumentPrintProgressPrefix progress (candidate.Range.StartLine, string candidate.Kind)
 
-                        let testSw = Stopwatch.StartNew()
+                        let testSw = instrumentStartTracking()
                         let testOutcome =
                             testMutationWithoutBuild categoryWorktree.TestProject categoryWorktree.Folder workspace.Config.TimeoutSeconds selectorEnvironmentVariable indexedCandidate.RuntimeIndex collector
                         testSw.Stop()
 
-                        printProgressSuffix progress (testOutcome, testSw)
+                        instrumentPrintProgressSuffix progress (testOutcome, testSw)
                         let outcome = mutationOutcomeFromTestRunnerOutcome candidate.SurvivorInterpretation testOutcome
                         createMutationResult candidate batchFile.Source outcome))
 
@@ -474,34 +475,34 @@ let private initializeMutationsTrackingProcess summary =
       TotalTestTime = TimeSpan.Zero }
 
 let runMutationAnalysis workspace :Result<RunResult,MultiError> =
-    let collector = createTimeCollector ()
-    let overallSw = Stopwatch.StartNew()
+    let collector = instrumentCreateTimeCollector ()
+    let overallSw = instrumentStartTracking()
 
     // Time file discovery
-    let discoverSw = Stopwatch.StartNew()
+    let discoverSw = instrumentStartTracking()
     let files = discoverFiles workspace.Target |> List.sort
-    stopAndRecord collector "file discovery" discoverSw |> ignore
+    instrumentStopAndRecord collector "file discovery" discoverSw |> ignore
     
     let discoveredUnionCases = discoverUnionCasesForWorkspace workspace files
 
     // Discover candidates once and retain their original source for instrumentation and reporting.
-    let mutationScanSw = Stopwatch.StartNew()
+    let mutationScanSw = instrumentStartTracking()
     let discoveries = discoverMutationFilesWithUnionCases workspace.Config.CustomMutations discoveredUnionCases files workspace.Config.Categories
-    let summary = summarizeMutationFiles files discoveries
+    let summary = summarizeMutationsFiles files discoveries
     let categoryDiscoveries = partitionMutationFilesByCategory discoveries
-    stopAndRecord collector "mutation discovery" mutationScanSw |> ignore
+    instrumentStopAndRecord collector "mutation discovery" mutationScanSw |> ignore
 
-    printMutationDiscoverySummary summary categoryDiscoveries
+    instrumentPrintMutationDiscoverySummary summary categoryDiscoveries
 
     let progress = initializeMutationsTrackingProcess summary
 
     let mutationResults = runCategoryBatches workspace collector progress categoryDiscoveries
 
-    let overallExecutionTime = stopAndRecord collector "overall" overallSw
+    let overallExecutionTime = instrumentStopAndRecord collector "overall" overallSw
 
     deleteWorkFolder workspace.Folder
 
-    printTimingSummary collector overallExecutionTime
+    instrumentPrintTimingSummary collector overallExecutionTime
 
     mutationResults
     |> Result.map (fun results ->

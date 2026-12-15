@@ -10,14 +10,6 @@ open Sabota.MutationTypes
 open Sabota.MutatorTypes
 open Sabota.Visitor
 
-type MutationFileDiscovery = MutatorTypes.MutationFileDiscovery
-type IndexedMutationCandidate = MutatorTypes.IndexedMutationCandidate
-type MutationBatchFile = MutatorTypes.MutationBatchFile
-type MutationGeneratedLocation = MutatorTypes.MutationGeneratedLocation
-type InstrumentedMutationFile = MutatorTypes.InstrumentedMutationFile
-type private MutationSourceEdit = MutatorTypes.MutationSourceEdit
-type private LocatedMutationCandidate = MutatorTypes.LocatedMutationCandidate
-type private LocatedMutationGroup = MutatorTypes.LocatedMutationGroup
 
 let private mutationChecker = FSharpChecker.Create()
 
@@ -978,7 +970,7 @@ let instrumentCustomMutationFile (batchFile: MutationBatchFile) : InstrumentedMu
         | _ -> invalidArg (nameof batchFile) "A custom runtime mutation batch must contain only custom candidates."
 
 /// Summarize candidates discovered from the retained per-file source data.
-let summarizeMutationFiles (files: string list) (discoveries: MutationFileDiscovery list) : MutationDiscoverySummary =
+let summarizeMutationsFiles (files: string list) (discoveries: MutationFileDiscovery list) : MutationDiscoverySummary =
     let fileSummaries =
         discoveries
         |> List.map (fun discovery ->
@@ -1003,7 +995,7 @@ let summarizeMutationFiles (files: string list) (discoveries: MutationFileDiscov
 /// Scan all target files and return a summary of discovered mutations per file.
 let discoverAllMutationsWithUnionCases (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (files : string list) (allowedBuiltInCategories : MutationCategory list) : MutationDiscoverySummary =
     discoverMutationFilesWithUnionCases allowedCustomMutations discoveredUnionCases files allowedBuiltInCategories
-    |> summarizeMutationFiles files
+    |> summarizeMutationsFiles files
 
 let discoverAllMutations (allowedCustomMutations: Map<string, MutationDefinition>) (files : string list) (allowedBuiltInCategories : MutationCategory list) : MutationDiscoverySummary =
     let parsedFiles =
@@ -1023,7 +1015,7 @@ let discoverAllMutations (allowedCustomMutations: Map<string, MutationDefinition
         |> List.map (fun (file, source, parsedInput) ->
             discoverMutationFileFromParsedInput allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories source parsedInput)
 
-    summarizeMutationFiles files discoveries
+    summarizeMutationsFiles files discoveries
 
 
 (* Legacy per-file apply/test/restore flow, retained but not used by the category-batched workspace flow.

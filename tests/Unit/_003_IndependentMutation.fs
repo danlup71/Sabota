@@ -1067,7 +1067,7 @@ let ``41. custom batch removes an attributable compiler failure and retries from
             try
                 Console.SetOut(capturedOutput)
                 buildCustomMutationBatchUntilCompiles solutionRoot workFolder workSolutionDir workProjectFile 60 batchFiles (
-                    createTimeCollector ())
+                    instrumentCreateTimeCollector ())
             finally
                 Console.SetOut(originalOutput)
 
@@ -1193,7 +1193,7 @@ let ``42. custom recovery attributes compiler errors on generated match-pattern 
                 projectFile
                 60
                 batchFiles
-                (createTimeCollector ())
+                (instrumentCreateTimeCollector ())
 
         match result with
         | Result.Error error -> Assert.Fail($"Expected all three pattern-guard failures to be attributed: {error}")
@@ -1231,7 +1231,7 @@ let ``43. custom alternatives sharing a source range compile in one batch`` () =
                 projectFile
                 60
                 batchFiles
-                (createTimeCollector ())
+                (instrumentCreateTimeCollector ())
 
         match result with
         | Result.Error error -> Assert.Fail($"Expected same-range custom alternatives to compile: {error}")
@@ -1300,7 +1300,7 @@ let ``44. custom alternatives in a match pattern compile as guarded patterns`` (
                 projectFile
                 60
                 batchFiles
-                (createTimeCollector ())
+                (instrumentCreateTimeCollector ())
 
         match result with
         | Result.Error error -> Assert.Fail($"Expected valid custom pattern selectors to compile: {error}")
@@ -1376,7 +1376,7 @@ let ``45. custom payload patterns preserve bindings in selected match alternativ
                 projectFile
                 60
                 batchFiles
-                (createTimeCollector ())
+                (instrumentCreateTimeCollector ())
 
         match result with
         | Result.Error error -> Assert.Fail($"Expected payload-bearing custom patterns to compile: {error}")
@@ -1484,7 +1484,7 @@ let ``46. custom pattern recovery reports replacement cases shadowed by earlier 
 
         let manualMutation = source.Replace("LoginVerificationResult sessionId", "VerifyEmail sessionId")
         File.WriteAllText(workSourceFile, manualMutation)
-        let manualBuild = buildMutationBatch projectFile workspace.WorkSolutionDir 60 (createTimeCollector ())
+        let manualBuild = buildMutationBatch projectFile workspace.WorkSolutionDir 60 (instrumentCreateTimeCollector ())
         Assert.Equal(Some TestRunnerOutcome.BuildFailed, manualBuild.Failure)
         Assert.Contains(manualBuild.Diagnostics, fun diagnostic -> diagnostic.Code = "FS0026")
 
@@ -1498,7 +1498,7 @@ let ``46. custom pattern recovery reports replacement cases shadowed by earlier 
                 projectFile
                 60
                 batchFiles
-                (createTimeCollector ())
+                (instrumentCreateTimeCollector ())
 
         match result with
         | Result.Error error -> Assert.Fail($"Expected the shadowed replacement to be reported as a candidate build failure: {error}")
@@ -1531,7 +1531,7 @@ let ``47. custom batch returns a clear error for unsupported partial range overl
                 workspace.TestProject
                 60
                 batchFiles
-                (createTimeCollector ())
+                (instrumentCreateTimeCollector ())
 
         match result with
         | Result.Ok _ -> Assert.Fail("Expected a partial overlap error before building the custom batch.")
@@ -1611,7 +1611,7 @@ let ``48. custom recovery removes only implicated candidates as later diagnostic
                 workspace.TestProject
                 60
                 batchFiles
-                (createTimeCollector ())
+                (instrumentCreateTimeCollector ())
 
         match result with
         | Result.Error error -> Assert.Fail($"Expected recovery to remove only mapped candidates: {error}")
@@ -1629,7 +1629,7 @@ let ``48. custom recovery removes only implicated candidates as later diagnostic
                     workspace.TestProject
                     60
                     batchFiles
-                    (createTimeCollector ())
+                    (instrumentCreateTimeCollector ())
                     recoveryState
 
             match finalBuild with
@@ -1699,7 +1699,7 @@ let ``49. custom recovery keeps unrelated candidates with unresolved DU identity
                 workspace.TestProject
                 60
                 batchFiles
-                (createTimeCollector ())
+                (instrumentCreateTimeCollector ())
 
         match result with
         | Result.Error error -> Assert.Fail($"Expected recovery to ignore the unrelated unresolved DU identity: {error}")
@@ -1790,7 +1790,7 @@ let ``50. custom recovery reports failures from separate sites on the same DU`` 
                 workspace.TestProject
                 60
                 batchFiles
-                (createTimeCollector ())
+                (instrumentCreateTimeCollector ())
 
         match result with
         | Result.Error error -> Assert.Fail($"Expected recovery to isolate the three implicated candidates: {error}")
@@ -1871,7 +1871,7 @@ let ``51. custom recovery triages failures at separate sites even when they shar
                 workspace.TestProject
                 60
                 batchFiles
-                (createTimeCollector ())
+                (instrumentCreateTimeCollector ())
 
         match result with
         | Result.Error error -> Assert.Fail($"Expected all diagnostic-mapped candidates to be excluded before the combined retry: {error}")
@@ -1946,7 +1946,7 @@ let ``52. custom recovery removes every diagnostic-mapped candidate across match
                 workspace.TestProject
                 60
                 batchFiles
-                (createTimeCollector ())
+                (instrumentCreateTimeCollector ())
 
         match result with
         | Result.Error error -> Assert.Fail($"Expected the combined survivor batch to compile: {error}")
@@ -2008,7 +2008,7 @@ let private runScriptedSameSiteCustomRecovery (workspace: CustomRecoveryTestWork
 
     let result =
         buildCustomMutationBatchUntilCompilesWith buildBatch workspace.SolutionRoot workspace.WorkFolder workspace.WorkSolutionDir workspace.TestProject 60 batchFiles (
-            createTimeCollector ())
+            instrumentCreateTimeCollector ())
 
     result, attempts, workFile, buildBatch, batchFiles
 
@@ -2056,7 +2056,7 @@ let ``54. custom recovery stops when a compiler diagnostic cannot be mapped`` ()
 
         let result =
             buildCustomMutationBatchUntilCompilesWith buildBatch workspace.SolutionRoot workspace.WorkFolder workspace.WorkSolutionDir workspace.TestProject 60 workspace.BatchFiles (
-                createTimeCollector ())
+                instrumentCreateTimeCollector ())
 
         match result with
         | Result.Ok _ -> Assert.Fail("Expected an unmapped diagnostic to stop custom recovery.")
