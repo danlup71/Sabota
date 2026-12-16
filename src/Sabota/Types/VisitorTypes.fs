@@ -45,5 +45,5 @@ type internal CandidateDiscoveryContext =
       File: FileSystemPath
       UnionCaseDeclarationRanges: range list
       mutable NextId: MutationId
-      mutable Candidates: MutationCandidate list
+      mutable Candidates: Mutation list
       mutable ProcessedFunctionRanges: Set<SourceRangeKey> }

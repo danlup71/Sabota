@@ -612,7 +612,7 @@ let ``25. custom build failures render original previews and compiler diagnostic
     let file = "Use.fs"
     let source = "let selected = Alpha"
     let startColumn = source.IndexOf("Alpha", StringComparison.Ordinal)
-    let candidate: MutationCandidate =
+    let candidate: Mutation =
         { Id = 7
           Kind = MutationKind.Custom "AlphaToMissing"
           File = file

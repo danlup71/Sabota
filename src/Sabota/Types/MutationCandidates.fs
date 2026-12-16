@@ -12,7 +12,7 @@ type CustomMatchClauseContext =
       IsNullaryCase: bool
       PayloadPatternCount: int }
 
-type MutationCandidate =
+type Mutation =
     {
         Id : MutationId
         Kind : MutationKind

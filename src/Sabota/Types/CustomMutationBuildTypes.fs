@@ -39,6 +39,6 @@ type CustomMutationBuildContext =
       TestProject: FileSystemPath
       TimeoutSeconds: int
       BatchFiles: SourceFileWithMutationCandidates list
-      IndexedCustomCandidates: MutationCandidateWithActivationId list
+      IndexedCustomCandidates: MutationWithActivationId list
       AllRuntimeIndexes: ActivationId list
       Collector: TimingCollector }

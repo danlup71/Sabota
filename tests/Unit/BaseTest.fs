@@ -669,24 +669,24 @@ type TestApp =
 
 
     /// Assert that the candidates list contains exactly one mutation of the given Kind.
-    /// Returns a function MutationCandidate list -> MutationCandidate list for pipeline chaining.
-    static member Assert_MutationKind_Has (kind : BuiltInMutation) : MutationCandidate list -> MutationCandidate list =
+    /// Returns a function Mutation list -> Mutation list for pipeline chaining.
+    static member Assert_MutationKind_Has (kind : BuiltInMutation) : Mutation list -> Mutation list =
         fun candidates ->
             let count = candidates |> List.fold (fun acc c -> if c.Kind = BuiltIn kind then acc + 1 else acc) 0
             Assert.Equal(1, count)
             candidates
 
     /// Assert that the candidates list contains at least one mutation of the given Kind.
-    /// Returns a function MutationCandidate list -> MutationCandidate list for pipeline chaining.
-    static member Assert_MutationKind_Contains (kind : BuiltInMutation) : MutationCandidate list -> MutationCandidate list =
+    /// Returns a function Mutation list -> Mutation list for pipeline chaining.
+    static member Assert_MutationKind_Contains (kind : BuiltInMutation) : Mutation list -> Mutation list =
         fun candidates ->
             let count = candidates |> List.fold (fun acc c -> if c.Kind = BuiltIn kind then acc + 1 else acc) 0
             Assert.True(count >= 1, $"Expected at least 1 candidate of kind {kind}, found {count}")
             candidates
 
     /// Assert that the candidates list contains exactly one custom mutation with the given name.
-    /// Returns a function MutationCandidate list -> MutationCandidate list for pipeline chaining.
-    static member Assert_CustomMutationKind_Has (name : string) : MutationCandidate list -> MutationCandidate list =
+    /// Returns a function Mutation list -> Mutation list for pipeline chaining.
+    static member Assert_CustomMutationKind_Has (name : string) : Mutation list -> Mutation list =
         fun candidates ->
             let kind = MutationKind.Custom name
             let count = candidates |> List.fold (fun acc candidate -> if candidate.Kind = kind then acc + 1 else acc) 0
@@ -694,8 +694,8 @@ type TestApp =
             candidates
 
     /// Assert that the candidates list contains the expected count of mutations with the given custom name.
-    /// Returns a function MutationCandidate list -> MutationCandidate list for pipeline chaining.
-    static member Assert_CustomMutationKind_Count (name : string) (expected : int) : MutationCandidate list -> MutationCandidate list =
+    /// Returns a function Mutation list -> Mutation list for pipeline chaining.
+    static member Assert_CustomMutationKind_Count (name : string) (expected : int) : Mutation list -> Mutation list =
         fun candidates ->
             let kind = MutationKind.Custom name
             let count = candidates |> List.fold (fun acc candidate -> if candidate.Kind = kind then acc + 1 else acc) 0
@@ -703,23 +703,23 @@ type TestApp =
             candidates
 
     /// Assert that the candidates list contains exactly the expected count of mutations of the given Kind.
-    /// Returns a function MutationCandidate list -> MutationCandidate list for pipeline chaining.
-    static member Assert_MutationKind_Count (kind : BuiltInMutation) (expected : int) : MutationCandidate list -> MutationCandidate list =
+    /// Returns a function Mutation list -> Mutation list for pipeline chaining.
+    static member Assert_MutationKind_Count (kind : BuiltInMutation) (expected : int) : Mutation list -> Mutation list =
         fun candidates ->
             let count = candidates |> List.fold (fun acc c -> if c.Kind = BuiltIn kind then acc + 1 else acc) 0
             Assert.Equal(expected, count)
             candidates
 
     /// Assert that the candidates list is empty (no mutation candidates found).
-    /// Returns a function MutationCandidate list -> MutationCandidate list for pipeline chaining.
-    static member Assert_NoCandidates : MutationCandidate list -> MutationCandidate list =
+    /// Returns a function Mutation list -> Mutation list for pipeline chaining.
+    static member Assert_NoCandidates : Mutation list -> Mutation list =
         fun candidates ->
             Assert.Empty(candidates)
             candidates
 
     /// Assert that all candidates have the expected file path.
-    /// Returns a function MutationCandidate list -> MutationCandidate list for pipeline chaining.
-    static member Assert_AllCandidatesFile (expected : string) : MutationCandidate list -> MutationCandidate list =
+    /// Returns a function Mutation list -> Mutation list for pipeline chaining.
+    static member Assert_AllCandidatesFile (expected : string) : Mutation list -> Mutation list =
         fun candidates ->
             Assert.True(List.forall (fun c -> c.File = expected) candidates, $"Expected all candidates to have file '{expected}'")
             candidates
@@ -797,29 +797,29 @@ type TestApp =
             filePath
 
     /// Assert that the enriched candidate's Original field matches the expected value.
-    /// Returns a function MutationCandidate -> MutationCandidate for pipeline chaining.
-    static member Assert_Enriched_Original (expected : string) : MutationCandidate -> MutationCandidate =
+    /// Returns a function Mutation -> Mutation for pipeline chaining.
+    static member Assert_Enriched_Original (expected : string) : Mutation -> Mutation =
         fun candidate ->
             Assert.Equal(expected, candidate.Original)
             candidate
 
     /// Assert that the enriched candidate's Replacement field matches the expected value.
-    /// Returns a function MutationCandidate -> MutationCandidate for pipeline chaining.
-    static member Assert_Enriched_Replacement (expected : string) : MutationCandidate -> MutationCandidate =
+    /// Returns a function Mutation -> Mutation for pipeline chaining.
+    static member Assert_Enriched_Replacement (expected : string) : Mutation -> Mutation =
         fun candidate ->
             Assert.Equal(expected, candidate.Replacement)
             candidate
 
     /// Assert that the enriched candidate's SurvivorInterpretation matches the expected value.
-    /// Returns a function MutationCandidate -> MutationCandidate for pipeline chaining.
-    static member Assert_Enriched_SurvivorInterpretation (expected : string) : MutationCandidate -> MutationCandidate =
+    /// Returns a function Mutation -> Mutation for pipeline chaining.
+    static member Assert_Enriched_SurvivorInterpretation (expected : string) : Mutation -> Mutation =
         fun candidate ->
             Assert.Equal(expected, candidate.SurvivorInterpretation)
             candidate
 
     /// Assert that the enriched candidate's metadata fields are preserved.
-    /// Returns a function MutationCandidate -> MutationCandidate for pipeline chaining.
-    static member Assert_Enriched_Metadata_Preserved (originalCandidate : MutationCandidate) : MutationCandidate -> MutationCandidate =
+    /// Returns a function Mutation -> Mutation for pipeline chaining.
+    static member Assert_Enriched_Metadata_Preserved (originalCandidate : Mutation) : Mutation -> Mutation =
         fun enriched ->
             Assert.Equal(originalCandidate.File, enriched.File)
             Assert.Equal(originalCandidate.Kind, enriched.Kind)
@@ -838,7 +838,7 @@ type TestApp =
     ///       filePath |> TestApp.Assert_FileContent_Contains "false"
     ///   finally
     ///       TestApp.CleanSimulatedEnvironment baseDir
-    static member CreateMutationTestEnv(source : string, kind : BuiltInMutation) : string * string * MutationCandidate =
+    static member CreateMutationTestEnv(source : string, kind : BuiltInMutation) : string * string * Mutation =
         let baseDir = TestApp.CreateSimulatedBaseDir()
         let filePath = TestApp.CreateFileWithContent(baseDir, "test.fs", source)
         let parsed = TestApp.parseSource source
@@ -1125,9 +1125,9 @@ type TestApp =
             Assert.Equal(expected, fs.MutationCount)
             fs
 
-    /// Assert that a MutationCandidate list has the expected number of candidates.
-    /// Returns a function MutationCandidate list -> MutationCandidate list for pipeline chaining.
-    static member Assert_Candidates_Count (expected : int) : MutationCandidate list -> MutationCandidate list =
+    /// Assert that a Mutation list has the expected number of candidates.
+    /// Returns a function Mutation list -> Mutation list for pipeline chaining.
+    static member Assert_Candidates_Count (expected : int) : Mutation list -> Mutation list =
         fun candidates ->
             Assert.Equal(expected, List.length candidates)
             candidates

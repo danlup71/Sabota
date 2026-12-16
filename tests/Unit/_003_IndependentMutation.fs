@@ -510,7 +510,8 @@ let ``20. when ReturnListValueToEmpty mutation is applied on multiline source, l
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
-let private createBooleanCandidate (file: string) (source: string) (id: int) (mutation: BuiltInMutation) (original: string) (replacement: string) : MutationCandidate =
+let private createBooleanCandidate (file: string) (source: string) (id: int) (mutation: BuiltInMutation) (original: string) (replacement: string) :
+    Mutation =
     let startOffset = source.IndexOf(original, StringComparison.Ordinal)
     if startOffset < 0 then
         invalidArg (nameof source) $"Could not find '{original}' in the source."
@@ -531,7 +532,8 @@ let private createBooleanCandidate (file: string) (source: string) (id: int) (mu
       Replacement = replacement
       SurvivorInterpretation = "The tests did not detect the boolean mutation." }
 
-let private createCustomCandidate (file: string) (source: string) (id: int) (name: string) (original: string) (replacement: string) : MutationCandidate =
+let private createCustomCandidate (file: string) (source: string) (id: int) (name: string) (original: string) (replacement: string) :
+    Mutation =
     let startOffset = source.IndexOf(original, StringComparison.Ordinal)
     if startOffset < 0 then
         invalidArg (nameof source) $"Could not find '{original}' in the source."
@@ -552,7 +554,8 @@ let private createCustomCandidate (file: string) (source: string) (id: int) (nam
       Replacement = replacement
       SurvivorInterpretation = "The tests did not detect the custom mutation." }
 
-let private createCustomMatchSiteCandidate (file: string) (source: string) (id: int) (name: string) (original: string) (replacement: string) : MutationCandidate =
+let private createCustomMatchSiteCandidate (file: string) (source: string) (id: int) (name: string) (original: string) (replacement: string) :
+    Mutation =
     let candidate = createCustomCandidate file source id name original replacement
     let line = source.Split('\n')[candidate.Range.StartLine - 1]
     let resultStartColumn =
@@ -841,7 +844,7 @@ let ``33. qualified Conditional operator functions receive matching function rep
 let ``26. discovered candidates are partitioned by category without changing their source metadata`` () =
     let file = "category-partition.fs"
     let source = "let enabled = true\nlet disabled = false\nlet equal = 1 = 1"
-    let candidates: MutationCandidate list =
+    let candidates: Mutation list =
         TestApp.parseSource source
         |> findMutationCandidates file
         |> List.map (enrich Map.empty)
@@ -860,12 +863,13 @@ let ``26. discovered candidates are partitioned by category without changing the
         categoryDiscoveries
         |> List.find (fun categoryDiscovery -> categoryDiscovery.Category = MutationCategory.Equality)
 
-    let assertOriginalCandidates (categoryDiscovery: Sabota.WorkspaceTypes.MutationCategoryDiscovery) (expectedCandidates: MutationCandidate list) =
+    let assertOriginalCandidates (categoryDiscovery: Sabota.WorkspaceTypes.MutationCategoryDiscovery) (expectedCandidates:
+            Mutation list) =
         Assert.Equal(1, categoryDiscovery.Files.Length)
         let fileDiscovery = List.head categoryDiscovery.Files
         Assert.Equal(file, fileDiscovery.File)
         Assert.Equal(source, fileDiscovery.Source)
-        Assert.Equal<MutationCandidate list>(expectedCandidates, fileDiscovery.Candidates)
+        Assert.Equal<Mutation list>(expectedCandidates, fileDiscovery.Candidates)
 
     candidates
     |> List.filter (fun candidate -> getCategory candidate.Kind = MutationCategory.Boolean)
@@ -2688,7 +2692,7 @@ let ``31. crossing Arithmetic mutation-site ranges fail clearly`` () =
         |> findMutationCandidates file
         |> List.map (enrich Map.empty)
 
-    let withMutationSiteRange (candidate: MutationCandidate) startColumn endColumn : MutationCandidate =
+    let withMutationSiteRange (candidate: Mutation) startColumn endColumn : Mutation =
         { candidate with
             MutationSiteRange = Some(Range.mkRange file (Position.mkPos 1 startColumn) (Position.mkPos 1 endColumn)) }
 
@@ -2719,7 +2723,7 @@ let ``34. crossing Conditional mutation-site ranges fail clearly`` () =
     let orCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.OrToAnd)
     let andStart = source.IndexOf("&&", StringComparison.Ordinal)
     let orStart = source.IndexOf("||", StringComparison.Ordinal)
-    let withMutationSiteRange (candidate: MutationCandidate) startOffset endOffset : MutationCandidate =
+    let withMutationSiteRange (candidate: Mutation) startOffset endOffset : Mutation =
         { candidate with
             MutationSiteRange = Some(Range.mkRange file (Position.mkPos 1 startOffset) (Position.mkPos 1 endOffset)) }
 

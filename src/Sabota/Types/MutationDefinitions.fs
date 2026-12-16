@@ -144,7 +144,7 @@ let getDefinition (customDefinitions: Map<string, MutationDefinition>) kind =
         | Some definition -> definition
         | None -> invalidArg (nameof kind) $"Custom mutation kind '{customKind}' does not have a registered definition."
 
-let enrich (customDefinitions: Map<string, MutationDefinition>) (candidate:MutationCandidate) =
+let enrich (customDefinitions: Map<string, MutationDefinition>) (candidate: Mutation) =
     let definition =
         getDefinition customDefinitions candidate.Kind
 

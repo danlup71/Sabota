@@ -701,7 +701,8 @@ let private visitParsedInput (context: CandidateDiscoveryContext) (parsedInput: 
     | ParsedInput.ImplFile(ParsedImplFileInput(contents = modules)) -> modules |> List.iter (visitModule context)
     | ParsedInput.SigFile _ -> ()
 
-let findMutationCandidatesWithSemanticCheck (discoveredUnionCases: DiscoveredUnionCase list) (allowedCustomMutations: Map<string, MutationDefinition>) (allowedBuiltInCategories: MutationCategory list) (file: string) (source: string) (parsedInput: ParsedInput) (checkResults: FSharpCheckFileResults option) : MutationCandidate list =
+let findMutationCandidatesWithSemanticCheck (discoveredUnionCases: DiscoveredUnionCase list) (allowedCustomMutations: Map<string, MutationDefinition>) (allowedBuiltInCategories: MutationCategory list) (file: string) (source: string) (parsedInput: ParsedInput) (checkResults: FSharpCheckFileResults option) :
+    Mutation list =
     let context =
         { DiscoveredUnionCases = discoveredUnionCases
           AllowedCustomMutations = allowedCustomMutations
@@ -717,10 +718,12 @@ let findMutationCandidatesWithSemanticCheck (discoveredUnionCases: DiscoveredUni
     visitParsedInput context parsedInput
     List.rev context.Candidates
 
-let findMutationCandidatesWithSource (discoveredUnionCases: DiscoveredUnionCase list) (allowedCustomMutations: Map<string, MutationDefinition>) (allowedBuiltInCategories: MutationCategory list) (file: string) (source: string) (parsedInput: ParsedInput) : MutationCandidate list =
+let findMutationCandidatesWithSource (discoveredUnionCases: DiscoveredUnionCase list) (allowedCustomMutations: Map<string, MutationDefinition>) (allowedBuiltInCategories: MutationCategory list) (file: string) (source: string) (parsedInput: ParsedInput) :
+    Mutation list =
     findMutationCandidatesWithSemanticCheck discoveredUnionCases allowedCustomMutations allowedBuiltInCategories file source parsedInput None
 
-let findMutationCandidates (allowedCustomMutations: Map<string, MutationDefinition>) (allowedBuiltInCategories: MutationCategory list) (file: string) (parsedInput: ParsedInput) : MutationCandidate list =
+let findMutationCandidates (allowedCustomMutations: Map<string, MutationDefinition>) (allowedBuiltInCategories: MutationCategory list) (file: string) (parsedInput: ParsedInput) :
+    Mutation list =
     let source =
         if System.IO.File.Exists(file) then System.IO.File.ReadAllText(file)
         else ""

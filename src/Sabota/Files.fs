@@ -207,7 +207,7 @@ let stripNot (text: string) : string =
     else
         trimmed
 
-let applyMutation (mutation: MutationCandidate) : unit =
+let applyMutation (mutation: Mutation) : unit =
     let filePath = mutation.File
     let r = mutation.Range
     let mutable replacement = mutation.Replacement

@@ -6,20 +6,16 @@ open Sabota.Types.AliasTypes
 type SourceFileWithDiscoveredCandidates =
     { File: FileSystemPath
       Source: SourceCode
-      Candidates: MutationCandidate list }
+      Candidates: Mutation list }
 
-type MutationCandidateWithActivationId =
+type MutationWithActivationId =
     { ActivationId: ActivationId
-      Candidate: MutationCandidate }
-
-type MutatedExpressionWithActivationId =
-    { ActivationId: ActivationId
-      MutatedExpression: CodeFragment }
+      Candidate: Mutation }
 
 type SourceFileWithMutationCandidates =
     { File: FileSystemPath
       Source: SourceCode
-      Candidates: MutationCandidateWithActivationId list }
+      Candidates: MutationWithActivationId list }
 
 /// In this tuple the offset refers to the beginning of the source file
 type RewrittenCandidateLocation =
@@ -37,16 +33,20 @@ type RewrittenSourceWithLocations =
     { Source: SourceCode
       CandidateLocations: RewrittenCandidateLocation list }
 
+type MutatedExpressionWithActivationId =
+    { ActivationId: ActivationId
+      MutatedExpression: CodeFragment }
+
 type MutationRewrite =
     { StartOffset: int
       EndOffset: int
       CandidateIds: MutationId list
       CandidateExpressions: MutatedExpressionWithActivationId list
       CandidateLocationRanges: RewrittenCandidateLocationReferenced list
-      ReplacementText: string }
+      ReplacementText: CodeFragment }
 
-type LocatedMutationCandidate =
-    { MutationCandidateWithActivationId: MutationCandidateWithActivationId
+type LocatedMutation =
+    { CandidateWithActivationId: MutationWithActivationId
       MutationSiteRange: FSharp.Compiler.Text.Range
       StartOffset: int
       EndOffset: int }
@@ -54,4 +54,4 @@ type LocatedMutationCandidate =
 type LocatedMutationGroup =
     { StartOffset: int
       EndOffset: int
-      Candidates: LocatedMutationCandidate list }
+      Candidates: LocatedMutation list }
