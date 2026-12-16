@@ -4,8 +4,6 @@ open System
 open System.Globalization
 open Sabota.CompilerDiagnosticsTypes
 
-type CompilerDiagnostic = CompilerDiagnosticsTypes.CompilerDiagnostic
-
 type private CompilerDiagnosticParser =
     static member private TryParseInteger(value: string) =
         if String.IsNullOrEmpty value || not (value |> Seq.forall Char.IsAsciiDigit) then

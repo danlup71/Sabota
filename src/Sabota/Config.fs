@@ -4,6 +4,7 @@ open System
 open System.Collections.Generic
 open System.IO
 open Sabota.ConfigDto
+open Sabota.ConfigDtoTypes
 open Sabota.ConfigJson
 open Sabota.KernelFunctions
 open Sabota.MutationTypes

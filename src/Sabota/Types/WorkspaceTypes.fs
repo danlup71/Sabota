@@ -4,9 +4,10 @@ open System
 open Sabota.MutatorTypes
 open Sabota.MutationTypes
 open Sabota.VisitorTypes
+open Sabota.Types.AliasTypes
 
 type Workspace =
-    { Folder : string
+    { Folder : FileSystemPath
       Config: ConfigDefaults
       Target: FileTarget
     }
@@ -27,7 +28,7 @@ type MutationResult =
     {
         MutationId: int
         MutationType: MutationKind
-        File: string
+        File: FileSystemPath
         Range: FSharp.Compiler.Text.Range
         Original: string
         Mutated: string
@@ -46,12 +47,12 @@ type RunResult =
     
 type MutationCategoryDiscovery =
     { Category: MutationCategory
-      Files: MutationFileDiscovery list }
+      Files: SourceFileWithDiscoveredCandidates list }
 
 type CategoryWorktree =
-    { Folder: string
-      SolutionDir: string
-      TestProject: string }
+    { Folder: FileSystemPath
+      SolutionDir: FileSystemPath
+      TestProject: FileSystemPath }
 
 type internal MutationAnalysisProgress =
     { TotalTests: int

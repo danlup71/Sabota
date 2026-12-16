@@ -1,7 +1,9 @@
 module Sabota.CompilerDiagnosticsTypes
 
+open Sabota.Types.AliasTypes
+
 type CompilerDiagnostic =
-    { FilePath: string
+    { FilePath: FileSystemPath
       StartLine: int
       StartColumn: int
       EndLine: int option

@@ -26,10 +26,11 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <Compile Include="Types\AliasTypes.fs" />
         <Compile Include="Types\MutationTypes.fs" />
         <Compile Include="Types\MutationCandidates.fs" />
         <Compile Include="Types\MutationDefinitions.fs" />
-        <Compile Include="Types\MultiError.fs" />
+        <Compile Include="Types\ErrorType.fs" />
         <Compile Include="Types\MutatorTypes.fs" />
         <Compile Include="Types\ArgsTypes.fs" />
         <Compile Include="Types\CompilerDiagnosticsTypes.fs" />

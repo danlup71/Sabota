@@ -8,6 +8,7 @@ open Sabota.MuationDefinitions
 open Sabota.MutationCandidates
 open Sabota.MutationTypes
 open Sabota.MutatorTypes
+open Sabota.Types.AliasTypes
 open Sabota.VisitorTypes
 open Sabota.Visitor
 open Sabota.WorkspaceTypes
@@ -267,7 +268,8 @@ let private parseFile (file: string) (source: string) =
         parsingOptions)
     |> Async.RunSynchronously
 
-let private discoverMutationFileFromParsedInput (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (file: string) (allowedBuiltInCategories: MutationCategory list) (source: string) parsedInput : MutationFileDiscovery =
+let private discoverMutationFileFromParsedInput (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (file: string) (allowedBuiltInCategories: MutationCategory list) (source: string) parsedInput :
+    SourceFileWithDiscoveredCandidates =
     let checkResults = typeCheckFile mutationChecker file source
 
     let candidates =
@@ -279,7 +281,8 @@ let private discoverMutationFileFromParsedInput (allowedCustomMutations: Map<str
       Candidates = candidates }
 
 /// Parse a single file and retain its original source with the enriched candidates.
-let discoverMutationFileWithUnionCases (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (file : string) (allowedBuiltInCategories: MutationCategory list) : MutationFileDiscovery =
+let discoverMutationFileWithUnionCases (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (file : string) (allowedBuiltInCategories: MutationCategory list) :
+    SourceFileWithDiscoveredCandidates =
     let source = File.ReadAllText(file)
     let parseResult = parseFile file source
     discoverMutationFileFromParsedInput allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories source parseResult.ParseTree
@@ -289,7 +292,8 @@ let discoverMutationsForFileWithUnionCases (allowedCustomMutations: Map<string, 
     (discoverMutationFileWithUnionCases allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories).Candidates
 
 /// Discover candidates from all target files while retaining source for later reporting.
-let discoverMutationFilesWithUnionCases (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (files: string list) (allowedBuiltInCategories: MutationCategory list) : MutationFileDiscovery list =
+let discoverMutationFilesWithUnionCases (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (files: string list) (allowedBuiltInCategories: MutationCategory list) :
+    SourceFileWithDiscoveredCandidates list =
     files
     |> List.map (fun file ->
         discoverMutationFileWithUnionCases allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories)
@@ -309,7 +313,7 @@ let discoverMutationsForFile (allowedCustomMutations: Map<string, MutationDefini
         .Candidates
 
 /// Assign one-based runtime indices in file discovery order and candidate source order.
-let assignRuntimeIndices (discoveries: MutationFileDiscovery list) : SourceFileWithMutationCandidates list =
+let assignRuntimeIndices (discoveries: SourceFileWithDiscoveredCandidates list) : SourceFileWithMutationCandidates list =
     let mutable nextRuntimeIndex = 1
 
     discoveries
@@ -318,7 +322,7 @@ let assignRuntimeIndices (discoveries: MutationFileDiscovery list) : SourceFileW
             discovery.Candidates
             |> List.map (fun candidate ->
                 let indexedCandidate =
-                    { RuntimeIndex = nextRuntimeIndex
+                    { ActivationId = nextRuntimeIndex
                       Candidate = candidate }
                 nextRuntimeIndex <- nextRuntimeIndex + 1
                 indexedCandidate)
@@ -428,7 +432,7 @@ let private applyMutationsWithNestedSites (categoryName: string) (selectorEnviro
             if endOffset <= startOffset then
                 invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' has an empty or reversed mutation site range."
 
-            { IndexedMutationCandidate = indexedCandidate
+            { MutationCandidateWithActivationId = indexedCandidate
               MutationSiteRange = mutationSiteRange
               StartOffset = startOffset
               EndOffset = endOffset })
@@ -455,7 +459,7 @@ let private applyMutationsWithNestedSites (categoryName: string) (selectorEnviro
 
     match unsupportedOverlap with
     | Some (first, second) ->
-        let candidateId (group:LocatedMutationGroup) = group.Candidates.Head.IndexedMutationCandidate.Candidate.Id
+        let candidateId (group:LocatedMutationGroup) = group.Candidates.Head.MutationCandidateWithActivationId.Candidate.Id
         invalidArg (nameof batchFile) $"{categoryName} mutation ranges {candidateId first} and {candidateId second} overlap without nesting in '{batchFile.File}'."
     | None -> ()
 
@@ -481,19 +485,19 @@ let private applyMutationsWithNestedSites (categoryName: string) (selectorEnviro
             |> List.map (fun child ->
                 { StartOffset = child.StartOffset - group.StartOffset
                   EndOffset = child.EndOffset - group.StartOffset
-                  CandidateIds = child.Candidates |> List.map (fun located -> located.IndexedMutationCandidate.Candidate.Id)
-                  CandidateBranches = []
+                  CandidateIds = child.Candidates |> List.map (fun located -> located.MutationCandidateWithActivationId.Candidate.Id)
+                  CandidateExpressions = []
                   CandidateLocationRanges = []
                   ReplacementText = (renderGroup child).ReplacementText })
 
         let originalExpression = applyEdits originalSource children |> fun expression -> expression.Trim()
         if String.IsNullOrWhiteSpace originalExpression then
-            invalidArg (nameof batchFile) $"{categoryName} mutation {first.IndexedMutationCandidate.Candidate.Id} in '{batchFile.File}' does not select a source expression."
+            invalidArg (nameof batchFile) $"{categoryName} mutation {first.MutationCandidateWithActivationId.Candidate.Id} in '{batchFile.File}' does not select a source expression."
 
         let mutatedExpressions =
             group.Candidates
             |> List.map (fun located ->
-                let indexedCandidate = located.IndexedMutationCandidate
+                let indexedCandidate = located.MutationCandidateWithActivationId
                 let candidate = indexedCandidate.Candidate
                 let candidateStart = sourceOffset batchFile.Source candidate.Range.StartLine candidate.Range.StartColumn
                 let candidateEnd = sourceOffset batchFile.Source candidate.Range.EndLine candidate.Range.EndColumn
@@ -510,14 +514,15 @@ let private applyMutationsWithNestedSites (categoryName: string) (selectorEnviro
                             { StartOffset = candidateStart - group.StartOffset
                               EndOffset = candidateEnd - group.StartOffset
                               CandidateIds = [ candidate.Id ]
-                              CandidateBranches = []
+                              CandidateExpressions = []
                               CandidateLocationRanges = []
                               ReplacementText = candidateReplacementText }
                         applyEdits originalSource (candidateEdit :: children)
                     |> fun expression -> expression.Trim()
                 if String.IsNullOrWhiteSpace mutatedExpression then
                     invalidArg (nameof batchFile) $"{categoryName} mutation {candidate.Id} in '{batchFile.File}' does not produce a source expression."
-                indexedCandidate.RuntimeIndex, mutatedExpression)
+                { ActivationId = indexedCandidate.ActivationId
+                  MutatedExpression = mutatedExpression })
 
         let leadingWhitespaceLength = originalSource.Length - originalSource.TrimStart().Length
         let trailingWhitespaceLength = originalSource.Length - originalSource.TrimEnd().Length
@@ -540,28 +545,30 @@ let private applyMutationsWithNestedSites (categoryName: string) (selectorEnviro
                         branchIndent + branchLine)
                     |> String.concat newline
 
-                let rec buildConditional = function
+                let rec buildConditional (expressions: MutatedExpressionWithActivationId list) =
+                    match expressions with
                     | [] -> indentBranch originalExpression
-                    | (runtimeIndex, mutatedExpression) :: remaining ->
+                    | mutatedExpressionWithActivationId :: remaining ->
                         let fallback =
                             match remaining with
                             | [] -> $"else{newline}{indentBranch originalExpression}"
                             | _ -> "else " + buildConditional remaining
-                        $"if System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{runtimeIndex}\" then{newline}{indentBranch mutatedExpression}{newline}{conditionalIndent}{fallback}"
+                        $"if System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{mutatedExpressionWithActivationId.ActivationId}\" then{newline}{indentBranch mutatedExpressionWithActivationId.MutatedExpression}{newline}{conditionalIndent}{fallback}"
 
                 "(" + buildConditional mutatedExpressions + ")"
             else
-                let rec buildConditional = function
+                let rec buildConditional (expressions: MutatedExpressionWithActivationId list) =
+                    match expressions with
                     | [] -> $"({originalExpression})"
-                    | (runtimeIndex, mutatedExpression) :: remaining ->
-                        $"if System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{runtimeIndex}\" then ({mutatedExpression}) else {buildConditional remaining}"
+                    | mutatedExpressionWithActivationId :: remaining ->
+                        $"if System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{mutatedExpressionWithActivationId.ActivationId}\" then ({mutatedExpressionWithActivationId.MutatedExpression}) else {buildConditional remaining}"
 
                 "(" + buildConditional mutatedExpressions + ")"
 
         { StartOffset = group.StartOffset
           EndOffset = group.EndOffset
-          CandidateIds = group.Candidates |> List.map (fun located -> located.IndexedMutationCandidate.Candidate.Id)
-          CandidateBranches = mutatedExpressions
+          CandidateIds = group.Candidates |> List.map (fun located -> located.MutationCandidateWithActivationId.Candidate.Id)
+          CandidateExpressions = mutatedExpressions
           CandidateLocationRanges = []
           ReplacementText = leadingWhitespace + guardedExpression + trailingWhitespace }
 
@@ -596,13 +603,13 @@ let private locateCandidateRewriteRanges (batchFile: SourceFileWithMutationCandi
             if endOffset <= startOffset then
                 invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' has an empty or reversed mutation site range."
 
-            { IndexedMutationCandidate = indexedCandidate
+            { MutationCandidateWithActivationId = indexedCandidate
               MutationSiteRange = mutationSiteRange
               StartOffset = startOffset
               EndOffset = endOffset })
 
 let private candidateRewriteGroupKey (batchFile: SourceFileWithMutationCandidates) (locatedCandidate: LocatedMutationCandidate) =
-    let candidate = locatedCandidate.IndexedMutationCandidate.Candidate
+    let candidate = locatedCandidate.MutationCandidateWithActivationId.Candidate
     match getCategory candidate.Kind with
     | RelationalReversal ->
         let operatorStart = sourceOffset batchFile.Source candidate.Range.StartLine candidate.Range.StartColumn
@@ -613,7 +620,9 @@ let private candidateRewriteGroupKey (batchFile: SourceFileWithMutationCandidate
         | Some _ -> locatedCandidate.StartOffset, locatedCandidate.EndOffset, 0, 0, 1
         | None -> locatedCandidate.StartOffset, locatedCandidate.EndOffset, 0, 0, 0
     | _ ->
-        locatedCandidate.StartOffset, locatedCandidate.EndOffset, 0, 0, locatedCandidate.IndexedMutationCandidate.RuntimeIndex
+        locatedCandidate.StartOffset, locatedCandidate.EndOffset, 0, 0, locatedCandidate.
+                                                                            MutationCandidateWithActivationId.
+                                                                            ActivationId
 
 let private createMutatedCustomPatterns
     (batchFile: SourceFileWithMutationCandidates)
@@ -623,7 +632,7 @@ let private createMutatedCustomPatterns
     (sameSiteCandidates: LocatedMutationCandidate list) =
     sameSiteCandidates
     |> List.map (fun located ->
-        let indexedCandidate = located.IndexedMutationCandidate
+        let indexedCandidate = located.MutationCandidateWithActivationId
         let candidate = indexedCandidate.Candidate
         let candidateContext =
             candidate.CustomMatchClauseContext
@@ -666,13 +675,13 @@ let private createMutationRewrites locatedCandidates batchFile selectorEnvironme
         let originalSource = batchFile.Source.Substring(first.StartOffset, first.EndOffset - first.StartOffset)
         let originalExpression = originalSource.Trim()
         if String.IsNullOrWhiteSpace originalExpression then
-            let candidate = first.IndexedMutationCandidate.Candidate
+            let candidate = first.MutationCandidateWithActivationId.Candidate
             invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' does not select a source expression."
 
         let mutatedExpressions =
             sameSiteCandidates
             |> List.map (fun locatedCandidate ->
-                let indexedCandidate = locatedCandidate.IndexedMutationCandidate
+                let indexedCandidate = locatedCandidate.MutationCandidateWithActivationId
                 let candidate = indexedCandidate.Candidate
                 if String.IsNullOrWhiteSpace candidate.Replacement then
                     invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' has an empty replacement."
@@ -696,7 +705,8 @@ let private createMutationRewrites locatedCandidates batchFile selectorEnvironme
                 if String.IsNullOrWhiteSpace expressionText then
                     invalidArg (nameof batchFile) $"Mutation {candidate.Id} in '{batchFile.File}' does not produce a source expression."
 
-                indexedCandidate.RuntimeIndex, expressionText)
+                { ActivationId = indexedCandidate.ActivationId
+                  MutatedExpression = expressionText })
 
         let leadingWhitespaceLength = originalSource.Length - originalSource.TrimStart().Length
         let trailingWhitespaceLength = originalSource.Length - originalSource.TrimEnd().Length
@@ -707,7 +717,7 @@ let private createMutationRewrites locatedCandidates batchFile selectorEnvironme
 
         let renderCustomPatternGuard (context: CustomMatchClauseContext) =
             let hasDifferentClauseContext located =
-                match located.IndexedMutationCandidate.Candidate.CustomMatchClauseContext with
+                match located.MutationCandidateWithActivationId.Candidate.CustomMatchClauseContext with
                 | Some candidateContext ->
                     candidateContext.PatternRange <> context.PatternRange
                     || candidateContext.ResultRange <> context.ResultRange
@@ -721,7 +731,7 @@ let private createMutationRewrites locatedCandidates batchFile selectorEnvironme
             let resultStartOffset = sourceOffset batchFile.Source context.ResultRange.StartLine context.ResultRange.StartColumn
             let resultEndOffset = sourceOffset batchFile.Source context.ResultRange.EndLine context.ResultRange.EndColumn
             if patternEndOffset > resultStartOffset || resultStartOffset >= resultEndOffset || resultEndOffset > first.EndOffset then
-                invalidArg (nameof batchFile) $"Custom pattern mutation {first.IndexedMutationCandidate.Candidate.Id} in '{batchFile.File}' has an invalid match-clause body range."
+                invalidArg (nameof batchFile) $"Custom pattern mutation {first.MutationCandidateWithActivationId.Candidate.Id} in '{batchFile.File}' has an invalid match-clause body range."
 
             let patternSource = batchFile.Source.Substring(first.StartOffset, patternEndOffset - first.StartOffset)
             let bodySource = batchFile.Source.Substring(resultStartOffset, resultEndOffset - resultStartOffset)
@@ -737,7 +747,8 @@ let private createMutationRewrites locatedCandidates batchFile selectorEnvironme
                     let guardStart = sourceOffset batchFile.Source guardRange.StartLine guardRange.StartColumn
                     let guardEnd = sourceOffset batchFile.Source guardRange.EndLine guardRange.EndColumn
                     if guardStart < patternEndOffset || guardEnd > resultStartOffset || guardEnd <= guardStart then
-                        invalidArg (nameof batchFile) $"Custom pattern mutation {first.IndexedMutationCandidate.Candidate.Id} in '{batchFile.File}' has an invalid existing match guard."
+                        invalidArg (nameof batchFile) $"Custom pattern mutation {first.MutationCandidateWithActivationId
+                                                                                     .Candidate.Id} in '{batchFile.File}' has an invalid existing match guard."
 
                     Some(
                         batchFile.Source.Substring(patternEndOffset, guardStart - patternEndOffset),
@@ -759,31 +770,37 @@ let private createMutationRewrites locatedCandidates batchFile selectorEnvironme
                     let prefix = patternText + beforeGuard + "(" + existingGuard + ") && ("
                     prefix + conditionText + ")" + afterGuard + bodySource, prefix.Length
 
-            let replacementClauses =
+            let replacementClauses: (string * RewrittenCandidateLocationReferenced list) list =
                 replacementPatterns
                 |> List.map (fun (indexedCandidate, patternText) ->
-                    let condition = $"{selectorExpression} = \"{indexedCandidate.RuntimeIndex}\""
+                    let condition = $"{selectorExpression} = \"{indexedCandidate.ActivationId}\""
                     let clauseText, conditionStart = renderClause patternText condition
                     clauseText,
-                    [ indexedCandidate.RuntimeIndex, 0, patternText.Length
-                      indexedCandidate.RuntimeIndex, conditionStart, conditionStart + condition.Length ])
+                    [ { ActivationId = indexedCandidate.ActivationId
+                        StartOffset = 0
+                        EndOffset = patternText.Length }
+                      { ActivationId = indexedCandidate.ActivationId
+                        StartOffset = conditionStart
+                        EndOffset = conditionStart + condition.Length } ])
 
             let fallbackConditions =
                 sameSiteCandidates
                 |> List.map (fun located ->
-                    let runtimeIndex = located.IndexedMutationCandidate.RuntimeIndex
+                    let runtimeIndex = located.MutationCandidateWithActivationId.ActivationId
                     runtimeIndex, $"{selectorExpression} <> \"{runtimeIndex}\"")
             let fallbackCondition = fallbackConditions |> List.map snd |> String.concat " && "
             let fallbackClause, fallbackConditionStart = renderClause patternSource fallbackCondition
             let fallbackLocations =
                 let selectorLocations =
                     fallbackConditions
-                    |> List.mapi (fun conditionIndex (runtimeIndex, condition) ->
+                    |> List.mapi (fun conditionIndex (activationId, condition) ->
                         let conditionOffset =
                             fallbackConditions
                             |> List.take conditionIndex
                             |> List.sumBy (fun (_, previousCondition) -> previousCondition.Length + 4)
-                        runtimeIndex, fallbackConditionStart + conditionOffset, fallbackConditionStart + conditionOffset + condition.Length)
+                        { ActivationId = activationId
+                          StartOffset = fallbackConditionStart + conditionOffset
+                          EndOffset = fallbackConditionStart + conditionOffset + condition.Length })
 
                 selectorLocations
 
@@ -794,15 +811,17 @@ let private createMutationRewrites locatedCandidates batchFile selectorEnvironme
                 |> List.fold (fun (offset, locations) (clauseText, clauseLocations) ->
                     let shiftedLocations =
                         clauseLocations
-                        |> List.map (fun (runtimeIndex, startOffset, endOffset) ->
-                            runtimeIndex, offset + startOffset, offset + endOffset)
+                        |> List.map (fun location ->
+                            { location with
+                                StartOffset = offset + location.StartOffset
+                                EndOffset = offset + location.EndOffset })
                     offset + clauseText.Length + clauseSeparator.Length, locations @ shiftedLocations)
                     (0, [])
 
             replacementText, locationRanges
 
         let patternGuard =
-            first.IndexedMutationCandidate.Candidate.CustomMatchClauseContext
+            first.MutationCandidateWithActivationId.Candidate.CustomMatchClauseContext
             |> Option.map renderCustomPatternGuard
 
         let guardedExpression =
@@ -823,28 +842,30 @@ let private createMutationRewrites locatedCandidates batchFile selectorEnvironme
                         branchIndent + branchLine)
                     |> String.concat newline
 
-                let rec buildConditional = function
+                let rec buildConditional (expressions: MutatedExpressionWithActivationId list) =
+                    match expressions with
                     | [] -> indentBranch originalExpression
-                    | (runtimeIndex, mutatedExpression) :: remaining ->
+                    | mutatedExpressionWithActivationId :: remaining ->
                         let fallback =
                             match remaining with
                             | [] -> $"else{newline}{indentBranch originalExpression}"
                             | _ -> "else " + buildConditional remaining
-                        $"if System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{runtimeIndex}\" then{newline}{indentBranch mutatedExpression}{newline}{conditionalIndent}{fallback}"
+                        $"if System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{mutatedExpressionWithActivationId.ActivationId}\" then{newline}{indentBranch mutatedExpressionWithActivationId.MutatedExpression}{newline}{conditionalIndent}{fallback}"
 
                 "(" + buildConditional mutatedExpressions + ")"
             else
-                let rec buildConditional = function
+                let rec buildConditional (expressions: MutatedExpressionWithActivationId list) =
+                    match expressions with
                     | [] -> $"({originalExpression})"
-                    | (runtimeIndex, mutatedExpression) :: remaining ->
-                        $"if System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{runtimeIndex}\" then ({mutatedExpression}) else {buildConditional remaining}"
+                    | mutatedExpressionWithActivationId :: remaining ->
+                        $"if System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{mutatedExpressionWithActivationId.ActivationId}\" then ({mutatedExpressionWithActivationId.MutatedExpression}) else {buildConditional remaining}"
 
                 "(" + buildConditional mutatedExpressions + ")"
 
         { StartOffset = first.StartOffset
           EndOffset = first.EndOffset
-          CandidateIds = sameSiteCandidates |> List.map (fun located -> located.IndexedMutationCandidate.Candidate.Id)
-          CandidateBranches = mutatedExpressions
+          CandidateIds = sameSiteCandidates |> List.map (fun located -> located.MutationCandidateWithActivationId.Candidate.Id)
+          CandidateExpressions = mutatedExpressions
           CandidateLocationRanges = patternGuard |> Option.map snd |> Option.defaultValue []
           ReplacementText =
             patternGuard
@@ -864,9 +885,9 @@ let private tryLocateCandidateConditional
     (selectorEnvironmentVariable: string)
     (edit: MutationRewrite)
     (offsetShift: int)
-    (runtimeIndex: int, branchExpression: string) : RewrittenCandidateLocation option =
+    (mutatedExpressionWithActivationId: MutatedExpressionWithActivationId) : RewrittenCandidateLocation option =
     let selectorText =
-        $"GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{runtimeIndex}\" then"
+        $"GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{mutatedExpressionWithActivationId.ActivationId}\" then"
     let selectorStart = edit.ReplacementText.IndexOf(selectorText, StringComparison.Ordinal)
     if selectorStart < 0 then
         None
@@ -877,29 +898,29 @@ let private tryLocateCandidateConditional
             else guardStart
         let expressionStart =
             edit.ReplacementText.IndexOf(
-                branchExpression,
+                mutatedExpressionWithActivationId.MutatedExpression,
                 selectorStart + selectorText.Length,
                 StringComparison.Ordinal)
         if expressionStart < 0 then
             None
         else
             Some
-                { RuntimeIndex = runtimeIndex
+                { ActivationId = mutatedExpressionWithActivationId.ActivationId
                   StartOffset = edit.StartOffset + offsetShift + candidateStart
-                  EndOffset = edit.StartOffset + offsetShift + expressionStart + branchExpression.Length }
+                  EndOffset = edit.StartOffset + offsetShift + expressionStart + mutatedExpressionWithActivationId.MutatedExpression.Length }
 
 let private mapCustomPatternLocationsToRewrittenSource (edit: MutationRewrite) (offsetShift: int) : RewrittenCandidateLocation list =
     edit.CandidateLocationRanges
-    |> List.map (fun (runtimeIndex, startOffset, endOffset) ->
-        { RuntimeIndex = runtimeIndex
-          StartOffset = edit.StartOffset + offsetShift + startOffset
-          EndOffset = edit.StartOffset + offsetShift + endOffset })
+    |> List.map (fun location ->
+        { ActivationId = location.ActivationId
+          StartOffset = edit.StartOffset + offsetShift + location.StartOffset
+          EndOffset = edit.StartOffset + offsetShift + location.EndOffset })
 
 let private locateSingleCandidateRewrite
-    (indexedCandidate: IndexedMutationCandidate)
+    (indexedCandidate: MutationCandidateWithActivationId)
     (edit: MutationRewrite)
     (offsetShift: int) : RewrittenCandidateLocation =
-    { RuntimeIndex = indexedCandidate.RuntimeIndex
+    { ActivationId = indexedCandidate.ActivationId
       StartOffset = edit.StartOffset + offsetShift
       EndOffset = edit.StartOffset + offsetShift + edit.ReplacementText.Length }
 
@@ -914,7 +935,7 @@ let private collectConditionalCandidateLocations
     (offsetShift: int)
     (locations: RewrittenCandidateLocation list) =
     let branchLocations =
-        edit.CandidateBranches
+        edit.CandidateExpressions
         |> List.choose (tryLocateCandidateConditional selectorEnvironmentVariable edit offsetShift)
 
     List.append (List.rev branchLocations) locations
@@ -1020,7 +1041,7 @@ let applyCustomMutationsWithLocations (batchFile: SourceFileWithMutationCandidat
         | _ -> invalidArg (nameof batchFile) "A custom runtime mutation batch must contain only custom candidates."
 
 /// Summarize candidates discovered from the retained per-file source data.
-let summarizeMutationsFiles (files: string list) (discoveries: MutationFileDiscovery list) : DiscoverySummary =
+let summarizeMutationsFiles (files: string list) (discoveries: SourceFileWithDiscoveredCandidates list) : DiscoverySummary =
     let fileSummaries =
         discoveries
         |> List.map (fun discovery ->

@@ -16,10 +16,11 @@ open Sabota.Mutator
 open Sabota.MutatorTypes
 open Sabota.Performance
 open Sabota.PerformanceTypes
+open Sabota.Types.AliasTypes
 open Sabota.UnionDiscovery
 open Sabota.WorkspaceTypes
 
-let partitionMutationFilesByCategory (discoveries: MutationFileDiscovery list) : MutationCategoryDiscovery list =
+let partitionMutationFilesByCategory (discoveries: SourceFileWithDiscoveredCandidates list) : MutationCategoryDiscovery list =
     let categories =
         discoveries
         |> List.collect (fun discovery ->
@@ -58,7 +59,7 @@ let private capturedBuildOutput (buildResult: RunnerBatchResult) =
     |> List.filter (String.IsNullOrWhiteSpace >> not)
     |> String.concat Environment.NewLine
 
-let private validateCustomCompilerFailure (workFolder: string) (activeRuntimeIndexes: int list) (sourceMaps: RewrittenMutationSourceMap list) (buildResult:
+let private validateCustomCompilerFailure (workFolder: string) (activeRuntimeIndexes: ActivationId list) (sourceMaps: RewrittenMutationSourceMap list) (buildResult:
         RunnerBatchResult) =
     let compilerErrors =
         buildResult.Diagnostics
@@ -136,16 +137,16 @@ let private buildCustomMutationAttemptWith (buildBatch: string -> string -> int 
     printfn $"Custom build purpose: {buildReason}"
     activeBatchFiles, sourceMaps, buildBatch testProject workFolder timeoutSeconds collector
 
-let private activeCustomMutationBatchFiles (batchFiles: SourceFileWithMutationCandidates list) (activeRuntimeIndexes: int list) =
+let private activeCustomMutationBatchFiles (batchFiles: SourceFileWithMutationCandidates list) (activeRuntimeIndexes: ActivationId list) =
     batchFiles
     |> List.choose (fun batchFile ->
         let activeCandidates =
             batchFile.Candidates
-            |> List.filter (fun indexed -> List.contains indexed.RuntimeIndex activeRuntimeIndexes)
+            |> List.filter (fun indexed -> List.contains indexed.ActivationId activeRuntimeIndexes)
         if List.isEmpty activeCandidates then None
         else Some { batchFile with Candidates = activeCandidates })
 
-let private makeCustomMutationBuildState (context: CustomMutationBuildContext) (failedRuntimeIndexes: int list) (failedResults: MutationResult list) =
+let private makeCustomMutationBuildState (context: CustomMutationBuildContext) (failedRuntimeIndexes: ActivationId list) (failedResults: MutationResult list) =
     let failedRuntimeIndexes = failedRuntimeIndexes |> List.distinct |> List.sort
     { ActiveBatchFiles = activeCustomMutationBatchFiles context.BatchFiles (context.AllRuntimeIndexes |> List.filter (fun index -> not (List.contains index failedRuntimeIndexes)))
       FailedRuntimeIndexes = failedRuntimeIndexes
@@ -170,12 +171,12 @@ let private createCustomMutationBuildFailureResult (context: CustomMutationBuild
     |> List.tryPick (fun batchFile ->
         batchFile.Candidates
         |> List.tryPick (fun indexed ->
-            if indexed.RuntimeIndex = failure.RuntimeIndex then
+            if indexed.ActivationId = failure.RuntimeIndex then
                 Some(createMutationResult indexed.Candidate batchFile.Source outcome)
             else
                 None))
 
-let private triageCustomMutationBuildFailure (context: CustomMutationBuildContext) (activeRuntimeIndexes: int list) attributions : Result<CustomFailureTriage, string> =
+let private triageCustomMutationBuildFailure (context: CustomMutationBuildContext) (activeRuntimeIndexes: ActivationId list) attributions : Result<CustomFailureTriage, string> =
     let mappedRuntimeIndexes =
         attributions
         |> List.choose (fun (_, attribution) ->
@@ -186,12 +187,12 @@ let private triageCustomMutationBuildFailure (context: CustomMutationBuildContex
 
     let mappedCandidates =
         context.IndexedCustomCandidates
-        |> List.filter (fun indexed -> List.contains indexed.RuntimeIndex mappedRuntimeIndexes)
+        |> List.filter (fun indexed -> List.contains indexed.ActivationId mappedRuntimeIndexes)
 
     let unresolvedRuntimeIndexes =
         mappedRuntimeIndexes
         |> List.filter (fun runtimeIndex ->
-            not (mappedCandidates |> List.exists (fun indexed -> indexed.RuntimeIndex = runtimeIndex)))
+            not (mappedCandidates |> List.exists (fun indexed -> indexed.ActivationId = runtimeIndex)))
 
     let inactiveRuntimeIndexes =
         mappedRuntimeIndexes
@@ -279,7 +280,7 @@ let buildCustomMutationBatchUntilCompilesWith (buildBatch: string -> string -> i
         Result.Ok ( CustomMutationBuildState.Empty() )
     else
         try
-            let allRuntimeIndexes = indexedCandidates |> List.map _.RuntimeIndex
+            let allRuntimeIndexes = indexedCandidates |> List.map _.ActivationId
             let context =
                 { BuildBatch = buildBatch
                   SolutionRoot = solutionRoot
@@ -315,7 +316,9 @@ let buildFinalCustomMutationBatchWith (buildBatch: string -> string -> int -> Ti
         Result.Ok { buildState with RequiresFinalBuild = false }
     else
         let _, _, buildResult =
-            let runtimeIndexes = buildState.ActiveBatchFiles |> List.collect (fun batchFile -> batchFile.Candidates |> List.map _.RuntimeIndex)
+            let runtimeIndexes = buildState.ActiveBatchFiles |> List.collect (fun batchFile -> batchFile.Candidates |> List.map _.
+                                                                                                                           ActivationId
+            )
             let failedRuntimeIndexes = String.Join(", ", buildState.FailedRuntimeIndexes)
             let buildReason =
                 $"Final custom survivor build before mutation tests; compiling {runtimeIndexes.Length} active candidates and excluding confirmed failures [{failedRuntimeIndexes}]."
@@ -352,7 +355,9 @@ let private runTestsForMutationCandidates (categoryWorktree: CategoryWorktree) (
 
             let testSw = instrumentStartTracking()
             let testOutcome =
-                testMutationWithoutBuild categoryWorktree.TestProject categoryWorktree.Folder timeoutSeconds selectorEnvironmentVariable indexedCandidate.RuntimeIndex collector
+                testMutationWithoutBuild categoryWorktree.TestProject categoryWorktree.Folder timeoutSeconds selectorEnvironmentVariable indexedCandidate.
+                                                                                                                                             ActivationId
+                    collector
             testSw.Stop()
 
             instrumentPrintProgressSuffix progress (testOutcome, testSw)

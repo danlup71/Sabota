@@ -3,8 +3,6 @@
 open Sabota.MutationCandidates
 open Sabota.MutationTypes
 
-type MutationDefinition = MutationTypes.MutationDefinition
-
 let private getBuiltInDefinition = function
     | BuiltInMutation.EqualityToInequality ->
         { Original = "="
@@ -151,7 +149,9 @@ let enrich (customDefinitions: Map<string, MutationDefinition>) (candidate:Mutat
         getDefinition customDefinitions candidate.Kind
 
     let replacement =
-        if candidate.Replacement = "" then definition.Replacement
-        else candidate.Replacement
+        if candidate.Replacement = "" then
+            definition.Replacement
+        else
+            candidate.Replacement
 
     { candidate with Replacement = replacement; Original = definition.Original; SurvivorInterpretation = definition.SurvivorInterpretation }

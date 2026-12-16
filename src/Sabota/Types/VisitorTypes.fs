@@ -4,10 +4,11 @@ open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.Text
 open Sabota.MutationCandidates
 open Sabota.MutationTypes
+open Sabota.Types.AliasTypes
 
 type FileMutationSummary =
     {
-        File: string
+        File: FileSystemPath
         MutationCount: int
     }
 
@@ -41,7 +42,7 @@ type internal CandidateDiscoveryContext =
       AllowedBuiltInCategories: MutationCategory list
       SemanticCheckResults: FSharpCheckFileResults option
       SourceLines: string array
-      File: string
+      File: FileSystemPath
       UnionCaseDeclarationRanges: range list
       mutable NextId: MutationId
       mutable Candidates: MutationCandidate list

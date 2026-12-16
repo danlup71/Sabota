@@ -9,9 +9,6 @@ open Sabota.MultiError
 open Sabota.MutationTypes
 open Sabota.ArgsTypes
 
-type ParsedArgs = ArgsTypes.ParsedArgs
-type ParseResult = ArgsTypes.ParseResult
-
 let parseArgs (args : string[]) : ParseResult =
     let mutable testProject = None
     let mutable solutionRoot = None

@@ -1,8 +1,8 @@
 ﻿module Sabota.MutationCandidates
 
 open Sabota.MutationTypes
+open Sabota.Types.AliasTypes
 
-type MutationId = int
 
 type CustomMatchClauseContext =
     { PatternRange: FSharp.Compiler.Text.Range
@@ -16,7 +16,7 @@ type MutationCandidate =
     {
         Id : MutationId
         Kind : MutationKind
-        File: string
+        File: FileSystemPath
         Range : FSharp.Compiler.Text.Range
         MutationSiteRange : FSharp.Compiler.Text.Range option
         CustomMatchClauseContext: CustomMatchClauseContext option

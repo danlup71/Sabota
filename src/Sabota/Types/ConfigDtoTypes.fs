@@ -1,6 +1,7 @@
 module Sabota.ConfigDtoTypes
 
 open System.Collections.Generic
+open Sabota.Types.AliasTypes
 
 [<CLIMutable>]
 type CustomMutationDto = {
@@ -13,8 +14,8 @@ type CustomMutationDto = {
 
 [<CLIMutable>]
 type SabotaConfig = {
-    TestProject : string
-    SolutionRoot : string
+    TestProject : FileSystemPath
+    SolutionRoot : FileSystemPath
     Timeout : int
     File : string
     Directory : string

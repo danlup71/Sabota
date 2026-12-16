@@ -1,13 +1,14 @@
 module Sabota.ArgsTypes
 
 open Sabota.MutationTypes
+open Sabota.Types.AliasTypes
 
 type ParsedArgs = {
-    TestProject : string option
-    SolutionRoot : string option
+    TestProject : FileSystemPath option
+    SolutionRoot : FileSystemPath option
     Target : FileTarget option
     Categories : string option
-    ConfigPath : string option
+    ConfigPath : FileSystemPath option
 }
 
 type ParseResult =

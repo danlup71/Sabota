@@ -1,6 +1,6 @@
 ﻿module Sabota.MutationTypes
 
-open System
+open Sabota.Types.AliasTypes
 
 let defaultTestTimeoutSeconds = 60
 
@@ -125,8 +125,8 @@ let getMutationSelectorEnvironmentVariable (category: MutationCategory) =
 
 
 type FileTarget =
-    | Files of string list
-    | Directories of string list
+    | Files of FileSystemPath list
+    | Directories of FileSystemPath list
     static member Empty() : FileTarget = Files []
 
 type MutationDefinition =
@@ -148,8 +148,8 @@ type DiscoveredUnionCase =
 
 type ConfigDefaults =
     {
-        TestProject : string
-        SolutionRoot : string
+        TestProject : FileSystemPath
+        SolutionRoot : FileSystemPath
         TimeoutSeconds : int
         File : string option
         Directory : string option

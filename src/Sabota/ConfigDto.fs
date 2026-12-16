@@ -3,9 +3,7 @@ module Sabota.ConfigDto
 open System.Collections.Generic
 open System.Text.Json
 open Sabota.MutationTypes
-
-type CustomMutationDto = ConfigDtoTypes.CustomMutationDto
-type SabotaConfig = ConfigDtoTypes.SabotaConfig
+open Sabota.ConfigDtoTypes
 
 let stringToCategory: Map<string, MutationCategory> =
     Map.ofList [

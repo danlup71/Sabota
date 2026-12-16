@@ -6,7 +6,7 @@ open Xunit
 open Sabota.MutationTypes
 open TestApp
 
-let private noCliOverrides : Sabota.Args.ParsedArgs =
+let private noCliOverrides : Sabota.ArgsTypes.ParsedArgs =
     { TestProject = None
       SolutionRoot = None
       Target = None

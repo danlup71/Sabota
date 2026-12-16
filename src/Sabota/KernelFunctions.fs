@@ -53,6 +53,6 @@ let timestamp () : string =
     let now = DateTime.Now
     sprintf "[%02d:%02d:%02d.%03d]" now.Hour now.Minute now.Second (now.Millisecond / 10)
     
-let createCsv (runtimeIndexes: int list) =
-    String.Join(", ", runtimeIndexes)
+let createCsv (values: int list) =
+    String.Join(", ", values)
         

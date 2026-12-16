@@ -4,6 +4,7 @@ open System.IO
 open System.Text.Json
 open System.Text.Json.Nodes
 open Sabota.ConfigDto
+open Sabota.ConfigDtoTypes
 open Sabota.MutationTypes
 
 exception ConfigLoadException of string

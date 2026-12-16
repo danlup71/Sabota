@@ -5,7 +5,9 @@ open System.Diagnostics
 open System.IO
 open System.Xml.Linq
 open Sabota.Args
+open Sabota.ArgsTypes
 open Sabota.CompilerDiagnostics
+open Sabota.CompilerDiagnosticsTypes
 open Sabota.MutationCandidates
 open Sabota.MutatorTypes
 open Sabota.MutationTypes
@@ -13,6 +15,7 @@ open Sabota.Performance
 open Sabota.FilesTypes
 open Sabota.KernelFunctions
 open Sabota.PerformanceTypes
+open Sabota.Types.AliasTypes
 open Sabota.WorkspaceTypes
 
 let outputBuildError = false
@@ -392,7 +395,7 @@ let runBuildWithTimeout (timeoutSeconds: int) (startInfo: ProcessStartInfo) : Ru
     runProcessWithTimeout timeoutSeconds startInfo
     |> classifyBuildProcessOutcome
 
-let runProcessWithMutationIndex (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: int) (startInfo: ProcessStartInfo) : ProcessExecutionOutcome =
+let runProcessWithMutationIndex (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: ActivationId) (startInfo: ProcessStartInfo) : ProcessExecutionOutcome =
     if runtimeIndex <= 0 then
         invalidArg (nameof runtimeIndex) "Mutation runtime index must be a positive number"
 
@@ -441,7 +444,7 @@ let buildMutationBatch (filePath: string) (workingDirectory: string) (timeoutSec
       Diagnostics = parseCompilerDiagnostics (output + Environment.NewLine + error) }
 
 /// Run one selected candidate against the already-built project containing rewritten mutation source.
-let testMutationWithoutBuildWith (runProcess: int -> string -> int -> ProcessStartInfo -> ProcessExecutionOutcome) (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: int) (collector: TimingCollector) :
+let testMutationWithoutBuildWith (runProcess: int -> string -> ActivationId -> ProcessStartInfo -> ProcessExecutionOutcome) (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: ActivationId) (collector: TimingCollector) :
     RunnerOutcome =
     if not (File.Exists filePath) then
         invalidArg (nameof filePath) $"File not found: {filePath}"
@@ -458,7 +461,7 @@ let testMutationWithoutBuildWith (runProcess: int -> string -> int -> ProcessSta
 
     classifyNoBuildTestProcessOutcome processOutcome
 
-let testMutationWithoutBuild (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: int) (collector: TimingCollector) :
+let testMutationWithoutBuild (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: ActivationId) (collector: TimingCollector) :
     RunnerOutcome =
     testMutationWithoutBuildWith runProcessWithMutationIndex filePath workingDirectory timeoutSeconds selectorEnvironmentVariable runtimeIndex collector
 

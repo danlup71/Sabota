@@ -548,7 +548,7 @@ type TestApp =
 
     /// Assert that a MutationDefinition has non-empty Original and Replacement fields.
     /// Returns a function MutationDefinition -> MutationDefinition for pipeline chaining.
-    static member Assert_Mutation_Definition_NonEmpty: Sabota.MuationDefinitions.MutationDefinition -> Sabota.MuationDefinitions.MutationDefinition =
+    static member Assert_Mutation_Definition_NonEmpty: MutationDefinition -> MutationDefinition =
         fun def ->
             Assert.False(String.IsNullOrEmpty def.Original, "Definition has empty Original")
             Assert.False(String.IsNullOrEmpty def.Replacement, "Definition has empty Replacement")
@@ -556,14 +556,14 @@ type TestApp =
 
     /// Assert that a mutation definition matches the expected definition.
     /// Returns a function MutationDefinition -> MutationDefinition for pipeline chaining.
-    static member Assert_Mutation_Definition_Equal (expected : Sabota.MuationDefinitions.MutationDefinition) : Sabota.MuationDefinitions.MutationDefinition -> Sabota.MuationDefinitions.MutationDefinition =
+    static member Assert_Mutation_Definition_Equal (expected : MutationDefinition) : MutationDefinition -> MutationDefinition =
         fun definition ->
             Assert.Equal(expected, definition)
             definition
 
     /// Assert that a custom mutation kind cannot be resolved without a matching definition.
     /// Returns a function MutationKind -> MutationKind for pipeline chaining.
-    static member Assert_CustomMutationDefinition_Unregistered (customDefinitions : Map<string, Sabota.MuationDefinitions.MutationDefinition>) : MutationKind -> MutationKind =
+    static member Assert_CustomMutationDefinition_Unregistered (customDefinitions : Map<string, MutationDefinition>) : MutationKind -> MutationKind =
         fun kind ->
             let error = Assert.Throws<ArgumentException>(fun () -> Sabota.MuationDefinitions.getDefinition customDefinitions kind |> ignore)
             Assert.Contains("does not have a registered definition", error.Message)

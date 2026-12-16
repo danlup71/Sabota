@@ -3,6 +3,7 @@ module Sabota.Diagnostic
 open System
 open System.IO
 open Sabota.CompilerDiagnostics
+open Sabota.CompilerDiagnosticsTypes
 open Sabota.Files
 open Sabota.DiagnosticTypes
 
@@ -60,7 +61,7 @@ let attributeCompilerDiagnostic (workingDirectory: string) (sourceMaps: Rewritte
             |> List.filter (fun location ->
                 diagnosticOffsets
                 |> List.exists (fun offset -> offset >= location.StartOffset && offset < location.EndOffset))
-            |> List.map _.RuntimeIndex
+            |> List.map _.ActivationId
             |> List.distinct
 
         match matchingIndexes with

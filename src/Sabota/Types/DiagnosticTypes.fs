@@ -1,12 +1,13 @@
 module Sabota.DiagnosticTypes
 
 open Sabota.MutatorTypes
+open Sabota.Types.AliasTypes
 
 type RewrittenMutationSourceMap =
-    { File: string
+    { File: FileSystemPath
       RewrittenSource: RewrittenSourceWithLocations }
 
 type CompilerDiagnosticAttribution =
-    | AttributedToCandidate of int
+    | AttributedToCandidate of ActivationId
     | UnmappedDiagnostic
     | AmbiguousDiagnostic of string
