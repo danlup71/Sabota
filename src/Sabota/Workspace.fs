@@ -58,7 +58,7 @@ let private capturedBuildOutput (buildResult: MutationBatchBuildResult) =
     |> List.filter (String.IsNullOrWhiteSpace >> not)
     |> String.concat Environment.NewLine
 
-let private validateCustomCompilerFailure (workFolder: string) (activeRuntimeIndexes: int list) (sourceMaps: GeneratedMutationSourceMap list) (buildResult: MutationBatchBuildResult) =
+let private validateCustomCompilerFailure (workFolder: string) (activeRuntimeIndexes: int list) (sourceMaps: RewrittenMutationSourceMap list) (buildResult: MutationBatchBuildResult) =
     let compilerErrors =
         buildResult.Diagnostics
         |> List.filter (fun diagnostic -> String.Equals(diagnostic.Severity, "error", StringComparison.OrdinalIgnoreCase))
@@ -121,13 +121,13 @@ let private buildCustomMutationAttemptWith (buildBatch: string -> string -> int 
     |> List.iter (fun batchFile ->
         writeTextToWorkFolder batchFile.File solutionRoot solutionDir batchFile.Source |> ignore)
 
-    let sourceMaps: GeneratedMutationSourceMap list =
+    let sourceMaps: RewrittenMutationSourceMap list =
         activeBatchFiles
         |> List.map (fun batchFile ->
-            let instrumentedFile = instrumentCustomMutationFile batchFile
-            let workFile = writeTextToWorkFolder batchFile.File solutionRoot solutionDir instrumentedFile.Source
+            let rewrittenFile = applyCustomMutationsWithLocations batchFile
+            let workFile = writeTextToWorkFolder batchFile.File solutionRoot solutionDir rewrittenFile.Source
             { File = workFile
-              InstrumentedFile = instrumentedFile })
+              RewrittenSource = rewrittenFile })
 
     instrumentStopAndRecord collector "instrument custom mutation batch" instrumentSw |> ignore
 
@@ -297,7 +297,7 @@ let buildCustomMutationBatchUntilCompilesWith (buildBatch: string -> string -> i
             recoverCustomMutationBuild context initialProgress initialSourceMaps initialBuild
         with
         | :? ArgumentException as error ->
-            Result.Error $"Custom mutation batch could not be instrumented safely: {error.Message}"
+            Result.Error $"Custom mutation batch could not be applied safely: {error.Message}"
 
 let buildCustomMutationBatchUntilCompiles (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (batchFiles: MutationBatchFile list) (collector: TimingCollector) : Result<CustomMutationBuildState, string> =
     buildCustomMutationBatchUntilCompilesWith buildMutationBatch solutionRoot workFolder solutionDir testProject timeoutSeconds batchFiles collector
@@ -391,13 +391,13 @@ let private runCategoryBatchForBuiltIn (workspace: Workspace) (collector: Timing
 
         printColor ConsoleColor.Cyan $"Preparing isolated batch for category {categoryDiscovery.Category}"
 
-        writeBuiltInMutationBatchToWorkFolder batchFiles workspace.Config.SolutionRoot categoryWorktree.SolutionDir instrumentMutationFile collector
+        writeBuiltInMutationBatchToWorkFolder batchFiles workspace.Config.SolutionRoot categoryWorktree.SolutionDir applyMutations collector
         let buildResult = buildMutationBatch categoryWorktree.TestProject categoryWorktree.Folder workspace.Config.TimeoutSeconds collector
 
         match buildResult.Failure with
         | Some buildOutcome ->
             let output = capturedBuildOutput buildResult
-            Result.Error (GenericError $"Instrumented mutation batch build failed for category '{categoryDiscovery.Category}' ({buildOutcome}); no candidate tests were run for this category.{Environment.NewLine}{output}")
+            Result.Error (GenericError $"Mutation rewrite build failed for category '{categoryDiscovery.Category}' ({buildOutcome}); no candidate tests were run for this category.{Environment.NewLine}{output}")
         | None ->
             let testResults =
                 runTestsForMutationCandidates categoryWorktree workspace.Config.TimeoutSeconds selectorEnvironmentVariable collector progress batchFiles
@@ -429,7 +429,7 @@ let private runCategoryBatches (workspace: Workspace) (collector: TimingCollecto
     ) (Result.Ok [])
 
 
-/// Discover candidates once and retain their original source for instrumentation and reporting.
+/// Discover candidates once and retain their original source for mutation rewriting and reporting.
 let private findDiscoveriesWithInstrumentation config discoveredUnionCases files collector =
     let timer = instrumentStartTracking()
     let discoveries = discoverMutationFilesWithUnionCases config.CustomMutations discoveredUnionCases files config.Categories

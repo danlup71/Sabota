@@ -34,7 +34,7 @@ let private assertEqualitySpans (source: string) (kind: BuiltInMutation) (operat
 
     Assert.Equal(operatorText, sourceSlice source candidate.Range)
 
-    match candidate.InstrumentationRange with
+    match candidate.MutationSiteRange with
     | Some comparisonRange ->
         let comparisonSource = sourceSlice source comparisonRange
         Assert.True(comparisonSource.Length > operatorText.Length)
@@ -919,7 +919,7 @@ let ``52. only candidates in allowed built-in categories are discovered`` () =
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.EqualityToInequality
 
 [<Fact>]
-let ``53. equality discovery keeps the operator report span and comparison instrumentation span`` () =
+let ``53. equality discovery keeps the operator report span and comparison mutation-site span`` () =
     let source = """
     module TestModule
     let isEqual x y = (x = y)
@@ -941,7 +941,7 @@ let ``54. inequality discovery keeps the operator report span and multiline comp
     Assert.Contains("\n", comparisonSource)
 
 [<Fact>]
-let ``55. RelationalBoundary candidates keep operator report spans and comparison instrumentation spans`` () =
+let ``55. RelationalBoundary candidates keep operator report spans and comparison mutation-site spans`` () =
     let source = """
     module TestModule
     let greater left right = (left > right)
@@ -970,14 +970,14 @@ let ``55. RelationalBoundary candidates keep operator report spans and compariso
         let candidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn kind)
         Assert.Equal(operatorText, sourceSlice source candidate.Range)
 
-        match candidate.InstrumentationRange with
+        match candidate.MutationSiteRange with
         | Some comparisonRange ->
             let comparisonSource = sourceSlice source comparisonRange
             Assert.True(comparisonSource.Length > operatorText.Length)
             Assert.Contains(operatorText, comparisonSource)
             Assert.Contains("left", comparisonSource)
             Assert.Contains("right", comparisonSource)
-        | None -> Assert.Fail($"Expected {kind} to retain its full comparison instrumentation span.")
+        | None -> Assert.Fail($"Expected {kind} to retain its full comparison mutation-site span.")
 
 [<Fact>]
 let ``56. RelationalReversal alternatives keep shared operator and comparison spans`` () =
@@ -1002,14 +1002,14 @@ let ``56. RelationalReversal alternatives keep shared operator and comparison sp
         let candidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn kind)
         Assert.Equal(operatorText, sourceSlice source candidate.Range)
 
-        match candidate.InstrumentationRange with
+        match candidate.MutationSiteRange with
         | Some comparisonRange ->
             let comparisonSource = sourceSlice source comparisonRange
             Assert.True(comparisonSource.Length > operatorText.Length)
             Assert.Contains(operatorText, comparisonSource)
             Assert.Contains("left", comparisonSource)
             Assert.Contains("right", comparisonSource)
-        | None -> Assert.Fail($"Expected {kind} to retain its full comparison instrumentation span.")
+        | None -> Assert.Fail($"Expected {kind} to retain its full comparison mutation-site span.")
 
 [<Fact>]
 let ``57. Arithmetic candidates keep operator and full expression spans including nested and qualified calls`` () =
@@ -1034,16 +1034,16 @@ let ``57. Arithmetic candidates keep operator and full expression spans includin
     Assert.Equal("*", sourceSlice source timesCandidate.Range)
     Assert.Equal("LanguagePrimitives.op_Addition", sourceSlice source qualifiedCandidate.Range)
 
-    let instrumentationSource candidate =
-        match candidate.InstrumentationRange with
+    let mutationSiteSource candidate =
+        match candidate.MutationSiteRange with
         | Some expressionRange -> sourceSlice source expressionRange
         | None ->
-            Assert.Fail($"Expected {candidate.Kind} candidate {candidate.Id} at {candidate.Range} to retain a full expression instrumentation span.")
+            Assert.Fail($"Expected {candidate.Kind} candidate {candidate.Id} at {candidate.Range} to retain a full expression mutation-site span.")
             ""
 
-    Assert.Contains("left + middle * right", instrumentationSource plusCandidate)
-    Assert.Contains("middle * right", instrumentationSource timesCandidate)
-    Assert.Contains("LanguagePrimitives.op_Addition(left, right)", instrumentationSource qualifiedCandidate)
+    Assert.Contains("left + middle * right", mutationSiteSource plusCandidate)
+    Assert.Contains("middle * right", mutationSiteSource timesCandidate)
+    Assert.Contains("LanguagePrimitives.op_Addition(left, right)", mutationSiteSource qualifiedCandidate)
 
 [<Fact>]
 let ``58. Conditional candidates retain operator and full expression spans including nested and qualified calls`` () =
@@ -1068,13 +1068,13 @@ let ``58. Conditional candidates retain operator and full expression spans inclu
     Assert.Equal("||", sourceSlice source orCandidate.Range)
     Assert.Equal("LanguagePrimitives.op_BooleanAnd", sourceSlice source qualifiedCandidate.Range)
 
-    let instrumentationSource candidate =
-        match candidate.InstrumentationRange with
+    let mutationSiteSource candidate =
+        match candidate.MutationSiteRange with
         | Some expressionRange -> sourceSlice source expressionRange
         | None ->
-            Assert.Fail($"Expected {candidate.Kind} candidate {candidate.Id} at {candidate.Range} to retain a full expression instrumentation span.")
+            Assert.Fail($"Expected {candidate.Kind} candidate {candidate.Id} at {candidate.Range} to retain a full expression mutation-site span.")
             ""
 
-    Assert.Contains("left && (middle || right)", instrumentationSource andCandidate)
-    Assert.Contains("middle || right", instrumentationSource orCandidate)
-    Assert.Contains("LanguagePrimitives.op_BooleanAnd(left, right)", instrumentationSource qualifiedCandidate)
+    Assert.Contains("left && (middle || right)", mutationSiteSource andCandidate)
+    Assert.Contains("middle || right", mutationSiteSource orCandidate)
+    Assert.Contains("LanguagePrimitives.op_BooleanAnd(left, right)", mutationSiteSource qualifiedCandidate)

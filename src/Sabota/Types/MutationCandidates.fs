@@ -18,7 +18,7 @@ type MutationCandidate =
         Kind : MutationKind
         File: string
         Range : FSharp.Compiler.Text.Range
-        InstrumentationRange : FSharp.Compiler.Text.Range option
+        MutationSiteRange : FSharp.Compiler.Text.Range option
         CustomMatchClauseContext: CustomMatchClauseContext option
         CustomUnionTypeName: string option
         Original : string

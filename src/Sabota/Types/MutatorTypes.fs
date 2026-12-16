@@ -16,26 +16,26 @@ type MutationBatchFile =
       Source: string
       Candidates: IndexedMutationCandidate list }
 
-type MutationGeneratedLocation =
+type RewrittenCandidateLocation =
     { RuntimeIndex: int
       StartOffset: int
       EndOffset: int }
 
-type InstrumentedMutationFile =
+type RewrittenSourceWithLocations =
     { Source: string
-      CandidateLocations: MutationGeneratedLocation list }
+      CandidateLocations: RewrittenCandidateLocation list }
 
-type internal MutationSourceEdit =
+type internal MutationRewrite =
     { StartOffset: int
       EndOffset: int
-      CandidateIds: int list
+      CandidateIds: MutationId list
       CandidateBranches: (int * string) list
       CandidateLocationRanges: (int * int * int) list
       ReplacementText: string }
 
 type internal LocatedMutationCandidate =
     { IndexedCandidate: IndexedMutationCandidate
-      InstrumentationRange: FSharp.Compiler.Text.Range
+      MutationSiteRange: FSharp.Compiler.Text.Range
       StartOffset: int
       EndOffset: int }
 

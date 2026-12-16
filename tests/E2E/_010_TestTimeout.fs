@@ -15,5 +15,5 @@ let ``04. when a build process exceeds its timeout, the mutation reports a build
     global.Tests._010_TestTimeout.``04. when a build process exceeds its timeout, the mutation reports a build timeout`` ()
 
 [<Fact>]
-let ``05. when an instrumented project fails to build, the batch build returns a failure`` () =
-    global.Tests._010_TestTimeout.``05. when an instrumented project fails to build, the batch build returns a failure`` ()
+let ``05. when a rewritten mutation project fails to build, the batch build returns a failure`` () =
+    global.Tests._010_TestTimeout.``05. when a rewritten mutation project fails to build, the batch build returns a failure`` ()

@@ -2,9 +2,9 @@ module Sabota.DiagnosticTypes
 
 open Sabota.MutatorTypes
 
-type GeneratedMutationSourceMap =
+type RewrittenMutationSourceMap =
     { File: string
-      InstrumentedFile: InstrumentedMutationFile }
+      RewrittenSource: RewrittenSourceWithLocations }
 
 type CompilerDiagnosticAttribution =
     | AttributedToCandidate of int

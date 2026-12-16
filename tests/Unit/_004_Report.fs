@@ -617,7 +617,7 @@ let ``25. custom build failures render original previews and compiler diagnostic
           Kind = MutationKind.Custom "AlphaToMissing"
           File = file
           Range = Range.mkRange file (Position.mkPos 1 startColumn) (Position.mkPos 1 (startColumn + "Alpha".Length))
-          InstrumentationRange = None
+          MutationSiteRange = None
           CustomMatchClauseContext = None
           CustomUnionTypeName = Some "Product.Choice"
           Original = "Alpha"

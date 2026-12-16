@@ -400,12 +400,12 @@ let runProcessWithMutationIndex (timeoutSeconds: int) (selectorEnvironmentVariab
     startInfo.Environment[selectorEnvironmentVariable] <- string runtimeIndex
     runProcessWithTimeout timeoutSeconds startInfo
 
-/// Build the instrumented test project and retain output needed to diagnose failed candidates.
+/// Build the test project containing rewritten mutation source and retain output needed to diagnose failed candidates.
 let buildMutationBatch (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (collector: TimingCollector) : MutationBatchBuildResult =
     if not (File.Exists filePath) then
         invalidArg (nameof filePath) $"File not found: {filePath}"
 
-    printfn $"Building instrumented test project: {filePath} {timestamp ()}"
+    printfn $"Building rewritten mutation test project: {filePath} {timestamp ()}"
     let startInfo = ProcessStartInfo()
     startInfo.FileName <- "dotnet"
     startInfo.Arguments <- $"build \"{filePath}\""
@@ -419,15 +419,15 @@ let buildMutationBatch (filePath: string) (workingDirectory: string) (timeoutSec
     let failure, output, error =
         match processOutcome with
         | ProcessExited(0, output, error) ->
-            printColor ConsoleColor.DarkGreen $"  -> Instrumented build succeeded {timestamp ()}"
+            printColor ConsoleColor.DarkGreen $"  -> Rewritten mutation build succeeded {timestamp ()}"
             None, output, error
         | ProcessTimedOut(output, error) ->
-            printColor ConsoleColor.Yellow $"  -> Instrumented build timed out {timestamp ()}"
+            printColor ConsoleColor.Yellow $"  -> Rewritten mutation build timed out {timestamp ()}"
             if not (String.IsNullOrWhiteSpace output) then printfn $"%s{output}"
             if not (String.IsNullOrWhiteSpace error) then printfn $"%s{error}"
             Some BuildTimedOut, output, error
         | ProcessExited(_, output, error) ->
-            printColor ConsoleColor.Red $"  -> Instrumented build failed {timestamp ()}"
+            printColor ConsoleColor.Red $"  -> Rewritten mutation build failed {timestamp ()}"
             if not (String.IsNullOrWhiteSpace output) then printfn $"%s{output}"
             if not (String.IsNullOrWhiteSpace error) then printfn $"%s{error}"
             Some BuildFailed, output, error
@@ -437,14 +437,14 @@ let buildMutationBatch (filePath: string) (workingDirectory: string) (timeoutSec
       StandardError = error
       Diagnostics = parseCompilerDiagnostics (output + Environment.NewLine + error) }
 
-/// Run one selected candidate against the already-built instrumented project.
+/// Run one selected candidate against the already-built project containing rewritten mutation source.
 let testMutationWithoutBuildWith (runProcess: int -> string -> int -> ProcessStartInfo -> ProcessExecutionOutcome) (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: int) (collector: TimingCollector) : TestRunnerOutcome =
     if not (File.Exists filePath) then
         invalidArg (nameof filePath) $"File not found: {filePath}"
 
     let startInfo = ProcessStartInfo()
     startInfo.FileName <- "dotnet"
-    startInfo.Arguments <- $"test \"{filePath}\" --no-build --no-restore"
+    startInfo.Arguments <- $"test \"{filePath}\" --no-build --no-restore -- --stop-on-fail"  // net.11 --maximum-failed-tests 1
     startInfo.WorkingDirectory <- workingDirectory
 
     let testSw = Stopwatch.StartNew()

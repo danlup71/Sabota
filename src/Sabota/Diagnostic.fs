@@ -29,7 +29,7 @@ let sourceOffsetForDiagnostic (source: string) (line: int) (column: int) =
                 |> Array.sumBy (fun text -> text.Length + 1)
             Some(precedingLength + column)
 
-let attributeCompilerDiagnostic (workingDirectory: string) (sourceMaps: GeneratedMutationSourceMap list) (diagnostic: CompilerDiagnostic) : CompilerDiagnosticAttribution =
+let attributeCompilerDiagnostic (workingDirectory: string) (sourceMaps: RewrittenMutationSourceMap list) (diagnostic: CompilerDiagnostic) : CompilerDiagnosticAttribution =
     let exactPathMatches =
         sourceMaps
         |> List.filter (fun sourceMap -> diagnosticPathMatches workingDirectory diagnostic.FilePath sourceMap.File)
@@ -53,10 +53,10 @@ let attributeCompilerDiagnostic (workingDirectory: string) (sourceMaps: Generate
 
         let diagnosticOffsets =
             possibleColumns
-            |> List.choose (sourceOffsetForDiagnostic sourceMap.InstrumentedFile.Source diagnostic.StartLine)
+            |> List.choose (sourceOffsetForDiagnostic sourceMap.RewrittenSource.Source diagnostic.StartLine)
 
         let matchingIndexes =
-            sourceMap.InstrumentedFile.CandidateLocations
+            sourceMap.RewrittenSource.CandidateLocations
             |> List.filter (fun location ->
                 diagnosticOffsets
                 |> List.exists (fun offset -> offset >= location.StartOffset && offset < location.EndOffset))
@@ -71,4 +71,4 @@ let attributeCompilerDiagnostic (workingDirectory: string) (sourceMaps: Generate
             AmbiguousDiagnostic $"Diagnostic location overlaps runtime indexes {runtimeIndexes}."
     | matches ->
         let matchedFiles = matches |> List.map _.File |> String.concat ", "
-        AmbiguousDiagnostic $"Diagnostic file '{diagnostic.FilePath}' matches multiple instrumented files: {matchedFiles}."
+        AmbiguousDiagnostic $"Diagnostic file '{diagnostic.FilePath}' matches multiple rewritten files: {matchedFiles}."

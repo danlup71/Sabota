@@ -257,7 +257,7 @@ let private replacementNameForSource (discoveredUnionCases: DiscoveredUnionCase 
         |> Option.map relativeNameForUnionCase
         |> Option.defaultValue definition.Replacement
 
-let private addCandidate (context: CandidateDiscoveryContext) (kind: MutationKind) (r: range) (replacement: string option) (instrumentationRange: range option) (customMatchClauseContext: CustomMatchClauseContext option) (customUnionTypeName: string option) =
+let private addCandidate (context: CandidateDiscoveryContext) (kind: MutationKind) (r: range) (replacement: string option) (mutationSiteRange: range option) (customMatchClauseContext: CustomMatchClauseContext option) (customUnionTypeName: string option) =
     let isUnionCaseDeclaration =
         match kind with
         | MutationKind.Custom _ -> context.UnionCaseDeclarationRanges |> List.exists (rangesOverlap r)
@@ -269,7 +269,7 @@ let private addCandidate (context: CandidateDiscoveryContext) (kind: MutationKin
               Kind = kind
               File = context.File
               Range = r
-              InstrumentationRange = instrumentationRange
+              MutationSiteRange = mutationSiteRange
               CustomMatchClauseContext = customMatchClauseContext
               CustomUnionTypeName = customUnionTypeName
               Original = ""
@@ -282,13 +282,13 @@ let private addCandidate (context: CandidateDiscoveryContext) (kind: MutationKin
 let private addCustomCandidate (context: CandidateDiscoveryContext) name replacement customUnionTypeName customMatchClauseContext range =
     addCandidate context (MutationKind.Custom name) range (Some replacement) None customMatchClauseContext customUnionTypeName
 
-let private addBuiltInCandidateWithInstrumentationRange (context: CandidateDiscoveryContext) kind range instrumentationRange =
+let private addBuiltInCandidateWithMutationSiteRange (context: CandidateDiscoveryContext) kind range mutationSiteRange =
     let mutationKind = BuiltIn kind
     if context.AllowedBuiltInCategories |> List.contains (getCategory mutationKind) then
-        addCandidate context mutationKind range None instrumentationRange None None
+        addCandidate context mutationKind range None mutationSiteRange None None
 
 let private addBuiltInCandidate (context: CandidateDiscoveryContext) kind range =
-    addBuiltInCandidateWithInstrumentationRange context kind range None
+    addBuiltInCandidateWithMutationSiteRange context kind range None
 
 let private tryGetArithmeticSymbolUse (context: CandidateDiscoveryContext) (names: string list) (operatorRange: range) =
     match context.SemanticCheckResults with
@@ -324,9 +324,9 @@ let private arithmeticUseIsEligible (context: CandidateDiscoveryContext) (names:
                 operatorRange.StartColumn
             false
 
-let private addArithmeticCandidate (context: CandidateDiscoveryContext) (names: string list) kind range instrumentationRange =
+let private addArithmeticCandidate (context: CandidateDiscoveryContext) (names: string list) kind range mutationSiteRange =
     if arithmeticUseIsEligible context names range then
-        addBuiltInCandidateWithInstrumentationRange context kind range instrumentationRange
+        addBuiltInCandidateWithMutationSiteRange context kind range mutationSiteRange
 
 let private tryAddCustomCandidate (context: CandidateDiscoveryContext) (moduleScope: string list) name (definition: MutationDefinition) (expr: SynExpr) =
     if isSameTypeUnionAndPayloadCase context.DiscoveredUnionCases definition then
@@ -348,28 +348,28 @@ let private tryAddCustomCandidate (context: CandidateDiscoveryContext) (moduleSc
                 None
                 candidateRange)
 
-let private checkIdent (context: CandidateDiscoveryContext) (names: string list) (r: range) (instrumentationRange: range option) =
+let private checkIdent (context: CandidateDiscoveryContext) (names: string list) (r: range) (mutationSiteRange: range option) =
     match names with
-    | [ "op_Equality" ] | _ :: [ "op_Equality" ] | [ "=" ] -> addBuiltInCandidateWithInstrumentationRange context EqualityToInequality r instrumentationRange
-    | [ "op_Inequality" ] | _ :: [ "op_Inequality" ] | [ "<>" ] -> addBuiltInCandidateWithInstrumentationRange context InequalityToEquality r instrumentationRange
+    | [ "op_Equality" ] | _ :: [ "op_Equality" ] | [ "=" ] -> addBuiltInCandidateWithMutationSiteRange context EqualityToInequality r mutationSiteRange
+    | [ "op_Inequality" ] | _ :: [ "op_Inequality" ] | [ "<>" ] -> addBuiltInCandidateWithMutationSiteRange context InequalityToEquality r mutationSiteRange
     | [ "op_GreaterThan" ] | _ :: [ "op_GreaterThan" ] | [ ">" ] ->
-        addBuiltInCandidateWithInstrumentationRange context GreaterToGreaterOrEqual r instrumentationRange
-        addBuiltInCandidateWithInstrumentationRange context GreaterToLess r instrumentationRange
-        addBuiltInCandidateWithInstrumentationRange context GreaterToLessOrEqual r instrumentationRange
+        addBuiltInCandidateWithMutationSiteRange context GreaterToGreaterOrEqual r mutationSiteRange
+        addBuiltInCandidateWithMutationSiteRange context GreaterToLess r mutationSiteRange
+        addBuiltInCandidateWithMutationSiteRange context GreaterToLessOrEqual r mutationSiteRange
     | [ "op_GreaterThanOrEqual" ] | _ :: [ "op_GreaterThanOrEqual" ] | [ ">=" ] ->
-        addBuiltInCandidateWithInstrumentationRange context GreaterOrEqualToGreater r instrumentationRange
+        addBuiltInCandidateWithMutationSiteRange context GreaterOrEqualToGreater r mutationSiteRange
     | [ "op_LessThan" ] | _ :: [ "op_LessThan" ] | [ "<" ] ->
-        addBuiltInCandidateWithInstrumentationRange context LessToLessOrEqual r instrumentationRange
-        addBuiltInCandidateWithInstrumentationRange context LessToGreater r instrumentationRange
-        addBuiltInCandidateWithInstrumentationRange context LessToGreaterOrEqual r instrumentationRange
+        addBuiltInCandidateWithMutationSiteRange context LessToLessOrEqual r mutationSiteRange
+        addBuiltInCandidateWithMutationSiteRange context LessToGreater r mutationSiteRange
+        addBuiltInCandidateWithMutationSiteRange context LessToGreaterOrEqual r mutationSiteRange
     | [ "op_LessThanOrEqual" ] | _ :: [ "op_LessThanOrEqual" ] | [ "<=" ] ->
-        addBuiltInCandidateWithInstrumentationRange context LessOrEqualToLess r instrumentationRange
-    | [ "op_Addition" ] | _ :: [ "op_Addition" ] | [ "+" ] -> addArithmeticCandidate context names PlusToMinus r instrumentationRange
-    | [ "op_Subtraction" ] | _ :: [ "op_Subtraction" ] | [ "-" ] -> addArithmeticCandidate context names MinusToPlus r instrumentationRange
-    | [ "op_Multiply" ] | _ :: [ "op_Multiply" ] | [ "*" ] -> addArithmeticCandidate context names TimesToDivide r instrumentationRange
-    | [ "op_Divide" ] | _ :: [ "op_Divide" ] | [ "op_Division" ] | _ :: [ "op_Division" ] | [ "/" ] -> addArithmeticCandidate context names DivideToTimes r instrumentationRange
-    | [ "op_BooleanAnd" ] | _ :: [ "op_BooleanAnd" ] | [ "&&" ] -> addBuiltInCandidateWithInstrumentationRange context AndToOr r instrumentationRange
-    | [ "op_BooleanOr" ] | _ :: [ "op_BooleanOr" ] | [ "||" ] -> addBuiltInCandidateWithInstrumentationRange context OrToAnd r instrumentationRange
+        addBuiltInCandidateWithMutationSiteRange context LessOrEqualToLess r mutationSiteRange
+    | [ "op_Addition" ] | _ :: [ "op_Addition" ] | [ "+" ] -> addArithmeticCandidate context names PlusToMinus r mutationSiteRange
+    | [ "op_Subtraction" ] | _ :: [ "op_Subtraction" ] | [ "-" ] -> addArithmeticCandidate context names MinusToPlus r mutationSiteRange
+    | [ "op_Multiply" ] | _ :: [ "op_Multiply" ] | [ "*" ] -> addArithmeticCandidate context names TimesToDivide r mutationSiteRange
+    | [ "op_Divide" ] | _ :: [ "op_Divide" ] | [ "op_Division" ] | _ :: [ "op_Division" ] | [ "/" ] -> addArithmeticCandidate context names DivideToTimes r mutationSiteRange
+    | [ "op_BooleanAnd" ] | _ :: [ "op_BooleanAnd" ] | [ "&&" ] -> addBuiltInCandidateWithMutationSiteRange context AndToOr r mutationSiteRange
+    | [ "op_BooleanOr" ] | _ :: [ "op_BooleanOr" ] | [ "||" ] -> addBuiltInCandidateWithMutationSiteRange context OrToAnd r mutationSiteRange
     | [ "true" ] -> addBuiltInCandidate context TrueToFalse r
     | [ "false" ] -> addBuiltInCandidate context FalseToTrue r
     | _ -> ()
@@ -495,17 +495,17 @@ let private tryGetConditionalRange (expr: SynExpr) =
         | _ -> None
     | _ -> None
 
-let private discoverCandidates (context: CandidateDiscoveryContext) (moduleScope: string list) (instrumentationRange: range option) (expr: SynExpr) =
+let private discoverCandidates (context: CandidateDiscoveryContext) (moduleScope: string list) (mutationSiteRange: range option) (expr: SynExpr) =
     match expr with
     | SynExpr.App(funcExpr = f; range = r) ->
         if isSomeIdent f then addBuiltInCandidate context SomeToNone r
         addCustomCandidatesForExpression context moduleScope expr
     | SynExpr.LongIdent(longDotId = synLongIdent; range = m) ->
         let names = synLongIdent.LongIdent |> List.map _.idText
-        checkIdent context names m instrumentationRange
+        checkIdent context names m mutationSiteRange
         addCustomCandidatesForExpression context moduleScope expr
     | SynExpr.Ident(ident) ->
-        checkIdent context [ ident.idText ] ident.idRange instrumentationRange
+        checkIdent context [ ident.idText ] ident.idRange mutationSiteRange
         addCustomCandidatesForExpression context moduleScope expr
     | SynExpr.Const(constant = SynConst.Bool(true); range = r) -> addBuiltInCandidate context TrueToFalse r
     | SynExpr.Const(constant = SynConst.Bool(false); range = r) -> addBuiltInCandidate context FalseToTrue r
@@ -596,10 +596,10 @@ let private children (expr: SynExpr) : SynExpr list =
     | _ -> []
 
 let rec private analyzeExpression (context: CandidateDiscoveryContext) (moduleScope: string list) (expr: SynExpr) =
-    analyzeExpressionWithInstrumentationRange context moduleScope None expr
+    analyzeExpressionWithMutationSiteRange context moduleScope None expr
 
-and private analyzeExpressionWithInstrumentationRange (context: CandidateDiscoveryContext) (moduleScope: string list) (instrumentationRange: range option) (expr: SynExpr) =
-    discoverCandidates context moduleScope instrumentationRange expr
+and private analyzeExpressionWithMutationSiteRange (context: CandidateDiscoveryContext) (moduleScope: string list) (mutationSiteRange: range option) (expr: SynExpr) =
+    discoverCandidates context moduleScope mutationSiteRange expr
     match expr with
     | SynExpr.App(funcExpr = funcExpr; argExpr = argExpr) ->
         let isIndexedListAccess =
@@ -608,8 +608,8 @@ and private analyzeExpressionWithInstrumentationRange (context: CandidateDiscove
                 funcExpr.Range.EndLine = argumentRange.StartLine
                 && funcExpr.Range.EndColumn = argumentRange.StartColumn
             | _ -> false
-        let operatorInstrumentationRange =
-            match instrumentationRange with
+        let operatorMutationSiteRange =
+            match mutationSiteRange with
             | Some range -> Some range
             | None ->
                 match tryGetComparisonRange expr with
@@ -619,7 +619,7 @@ and private analyzeExpressionWithInstrumentationRange (context: CandidateDiscove
                     | Some range -> Some range
                     | None -> tryGetConditionalRange expr
 
-        analyzeExpressionWithInstrumentationRange context moduleScope operatorInstrumentationRange funcExpr
+        analyzeExpressionWithMutationSiteRange context moduleScope operatorMutationSiteRange funcExpr
         if isIndexedListAccess then
             analyzeIndexedArgument context moduleScope argExpr
         else
@@ -629,8 +629,8 @@ and private analyzeExpressionWithInstrumentationRange (context: CandidateDiscove
         analyzeIndexedArgument context moduleScope indexArgs
     | SynExpr.Paren(expr = innerExpr)
     | SynExpr.Typed(expr = innerExpr)
-    | SynExpr.DebugPoint(innerExpr = innerExpr) when Option.isSome instrumentationRange ->
-        analyzeExpressionWithInstrumentationRange context moduleScope instrumentationRange innerExpr
+    | SynExpr.DebugPoint(innerExpr = innerExpr) when Option.isSome mutationSiteRange ->
+        analyzeExpressionWithMutationSiteRange context moduleScope mutationSiteRange innerExpr
     | SynExpr.MatchLambda(matchClauses = clauses) -> clauses |> List.iter (visitMatchClause context moduleScope)
     | SynExpr.Match(expr = e; clauses = clauses)
     | SynExpr.MatchBang(expr = e; clauses = clauses) ->

@@ -81,7 +81,7 @@ let ``04. when a build process exceeds its timeout, the mutation reports a build
     |> TestApp.Assert_MutationOutcome_Interpretation_Equal "Build execution timed out."
     |> ignore
 
-let ``05. when an instrumented project fails to build, the batch build returns a failure`` () =
+let ``05. when a rewritten mutation project fails to build, the batch build returns a failure`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let projectPath = Path.Combine(baseDir, "Invalid.fsproj")
