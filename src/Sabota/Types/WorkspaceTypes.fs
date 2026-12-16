@@ -11,7 +11,39 @@ type Workspace =
       Target: FileTarget
     }
 
+type MutationStatus =
+    | Killed
+    | Survived
+    | BuildFailed
+    | TimedOut
+    
+type MutationOutcome =
+    {
+        Status: MutationStatus
+        Interpretation: string
+    }
 
+type MutationResult =
+    {
+        MutationId: int
+        MutationType: MutationKind
+        File: string
+        Range: FSharp.Compiler.Text.Range
+        Original: string
+        Mutated: string
+        Outcome: MutationOutcome
+        PreviewOriginal: string
+        PreviewMutated: string
+        Link: string
+    }
+
+
+type RunResult =
+    {
+        runResult: MutationResult list
+        executionTime: TimeSpan
+    }
+    
 type MutationCategoryDiscovery =
     { Category: MutationCategory
       Files: MutationFileDiscovery list }

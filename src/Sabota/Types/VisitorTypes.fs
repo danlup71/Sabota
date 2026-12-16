@@ -5,7 +5,25 @@ open FSharp.Compiler.Text
 open Sabota.MutationCandidates
 open Sabota.MutationTypes
 
+type FileMutationSummary =
+    {
+        File: string
+        MutationCount: int
+    }
 
+type CategoryMutationSummary =
+    {
+        Category: MutationCategory
+        Count: int
+    }
+
+type DiscoverySummary =
+    {
+        TotalFiles: int
+        TotalMutations: int
+        Files: FileMutationSummary list
+        Categories: CategoryMutationSummary list
+    }
 
 type internal SourceRangeKey =
     { StartLine: int

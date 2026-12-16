@@ -96,20 +96,20 @@ let instrumentPrintMutationDiscoverySummary (summary: DiscoverySummary) (categor
     )
     printColor ConsoleColor.Gray "**************************************************"
 
-let private outcomeLabel (outcome: TestRunnerOutcome) : string * ConsoleColor =
+let private outcomeLabel (outcome: RunnerOutcome) : string * ConsoleColor =
     match outcome with
-    | TestRunnerOutcome.BuildFailed -> "BUILD FAILED", ConsoleColor.DarkGray
-    | TestRunnerOutcome.BuildTimedOut -> "BUILD TIMED OUT", ConsoleColor.Yellow
-    | TestRunnerOutcome.TestsFailed -> "KILLED", ConsoleColor.DarkGreen
-    | TestRunnerOutcome.TestsPassed -> "SURVIVED", ConsoleColor.Red
-    | TestRunnerOutcome.TestsTimedOut -> "TIMED OUT", ConsoleColor.Yellow
+    | RunnerOutcome.OutcomeBuildFailed -> "BUILD FAILED", ConsoleColor.DarkGray
+    | RunnerOutcome.OutcomeBuildTimedOut -> "BUILD TIMED OUT", ConsoleColor.Yellow
+    | RunnerOutcome.OutcomeTestsFailed -> "KILLED", ConsoleColor.DarkGreen
+    | RunnerOutcome.OutcomeTestsPassed -> "SURVIVED", ConsoleColor.Red
+    | RunnerOutcome.OutcomeTestsTimedOut -> "TIMED OUT", ConsoleColor.Yellow
 
 let internal instrumentPrintProgressPrefix (progress: MutationAnalysisProgress) (line: int, kind: string) =
     progress.TestsCompleted <- progress.TestsCompleted + 1
     let prefix = $"  [{progress.TestsCompleted}/{progress.TotalTests}] ln. {line,-3} testing {kind,-20} -> "
     Console.Write prefix
 
-let internal instrumentPrintProgressSuffix (progress: MutationAnalysisProgress) (outcome: TestRunnerOutcome, testSw: Stopwatch) =
+let internal instrumentPrintProgressSuffix (progress: MutationAnalysisProgress) (outcome: RunnerOutcome, testSw: Stopwatch) =
     progress.TotalTestTime <- progress.TotalTestTime + testSw.Elapsed
     let label, color = outcomeLabel outcome
     let avgSeconds = progress.TotalTestTime.TotalSeconds / double progress.TestsCompleted

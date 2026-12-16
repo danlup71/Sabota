@@ -2,11 +2,11 @@ module Tests._004_Report
 
 open System
 open Sabota.Mutator
+open Sabota.WorkspaceTypes
 open Xunit
 open FSharp.Compiler.Text
 open Sabota.MutationTypes
 open Sabota.MutationCandidates
-open Sabota.Visitor
 open Sabota.MuationDefinitions
 open Sabota.Report
 open TestApp
@@ -627,7 +627,7 @@ let ``25. custom build failures render original previews and compiler diagnostic
     try
         let result =
             createMutationResult candidate source
-                { Status = BuildFailed
+                { Status = MutationStatus.BuildFailed
                   Interpretation = "Custom mutation failed to compile: Use.fs(1,20): error FS0039: Missing is not defined." }
         let reportPath = generateHtmlReportToDirectory reportDir [ result ] TimeSpan.Zero
         let report = System.IO.File.ReadAllText reportPath

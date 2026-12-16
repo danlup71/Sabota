@@ -4,6 +4,8 @@ open System
 open System.IO
 open System.Text.Json
 open System.Text.Json.Nodes
+open Sabota.VisitorTypes
+open Sabota.WorkspaceTypes
 open Xunit
 open Sabota.Args
 open Sabota.ArgsTypes
@@ -1055,23 +1057,23 @@ type TestApp =
 
     /// Assert that a test process timeout becomes the timed-out runner result.
     /// Returns a function TestRunnerOutcome -> TestRunnerOutcome for pipeline chaining.
-    static member Assert_TestRunnerOutcome_TimedOut : TestRunnerOutcome -> TestRunnerOutcome =
+    static member Assert_TestRunnerOutcome_TimedOut : RunnerOutcome -> RunnerOutcome =
         fun outcome ->
-            Assert.Equal(TestsTimedOut, outcome)
+            Assert.Equal(OutcomeTestsTimedOut, outcome)
             outcome
 
     /// Assert that a timed out build process is classified as a build timeout.
     /// Returns the TestRunnerOutcome for pipeline chaining.
-    static member Assert_BuildProcessOutcome_TimedOut : TestRunnerOutcome option -> TestRunnerOutcome =
+    static member Assert_BuildProcessOutcome_TimedOut : RunnerOutcome option -> RunnerOutcome =
         fun outcome ->
             match outcome with
-            | Some BuildTimedOut -> BuildTimedOut
+            | Some OutcomeBuildTimedOut -> OutcomeBuildTimedOut
             | Some other ->
                 Assert.Fail($"Expected a build timeout, got {other}")
-                Unchecked.defaultof<TestRunnerOutcome>
+                Unchecked.defaultof<RunnerOutcome>
             | None ->
                 Assert.Fail("Expected a build timeout, but the build succeeded")
-                Unchecked.defaultof<TestRunnerOutcome>
+                Unchecked.defaultof<RunnerOutcome>
 
     /// Assert that a mutation outcome has the expected status.
     /// Returns a function MutationOutcome -> MutationOutcome for pipeline chaining.

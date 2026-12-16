@@ -80,7 +80,8 @@ let writeTextToWorkFolder (originalFile: string) (sourceDir: string) (workDir: s
     workFile
 
 /// Generate and write each built-in mutation batch file to the work folder.
-let writeBuiltInMutationBatchToWorkFolder (batchFiles: MutationBatchFile list) (sourceDir: string) (workDir: string) (contentForBatchFile: MutationBatchFile -> string) collector : unit =
+let writeBuiltInMutationBatchToWorkFolder (batchFiles: SourceFileWithMutationCandidates list) (sourceDir: string) (workDir: string) (contentForBatchFile:
+        SourceFileWithMutationCandidates -> string) collector : unit =
     let instrumentSw = instrumentStartTracking()
     
     batchFiles
@@ -367,26 +368,27 @@ let runProcessWithTimeout (timeoutSeconds: int) (startInfo: ProcessStartInfo) : 
 let parseCompilerDiagnostics (output: string) : CompilerDiagnostic list =
     parseCompilerDiagnostics output
 
-let classifyTestProcessOutcome (processOutcome: ProcessExecutionOutcome) : TestRunnerOutcome =
+let classifyTestProcessOutcome (processOutcome: ProcessExecutionOutcome) : RunnerOutcome =
     match processOutcome with
-    | ProcessTimedOut _ -> TestsTimedOut
-    | ProcessExited(0, _, _) -> TestsPassed
-    | ProcessExited(_, output, _) when output.Contains("Build FAILED") || output.Contains("error") -> BuildFailed
-    | ProcessExited _ -> TestsFailed
+    | ProcessTimedOut _ -> OutcomeTestsTimedOut
+    | ProcessExited(0, _, _) -> OutcomeTestsPassed
+    | ProcessExited(_, output, _) when output.Contains("Build FAILED") || output.Contains("error") -> RunnerOutcome.
+                                                                                                          OutcomeBuildFailed
+    | ProcessExited _ -> OutcomeTestsFailed
 
-let classifyNoBuildTestProcessOutcome (processOutcome: ProcessExecutionOutcome) : TestRunnerOutcome =
+let classifyNoBuildTestProcessOutcome (processOutcome: ProcessExecutionOutcome) : RunnerOutcome =
     match processOutcome with
-    | ProcessTimedOut _ -> TestsTimedOut
-    | ProcessExited(0, _, _) -> TestsPassed
-    | ProcessExited _ -> TestsFailed
+    | ProcessTimedOut _ -> OutcomeTestsTimedOut
+    | ProcessExited(0, _, _) -> OutcomeTestsPassed
+    | ProcessExited _ -> OutcomeTestsFailed
 
-let classifyBuildProcessOutcome (processOutcome: ProcessExecutionOutcome) : TestRunnerOutcome option =
+let classifyBuildProcessOutcome (processOutcome: ProcessExecutionOutcome) : RunnerOutcome option =
     match processOutcome with
-    | ProcessTimedOut _ -> Some BuildTimedOut
+    | ProcessTimedOut _ -> Some OutcomeBuildTimedOut
     | ProcessExited(0, _, _) -> None
-    | ProcessExited _ -> Some BuildFailed
+    | ProcessExited _ -> Some RunnerOutcome.OutcomeBuildFailed
 
-let runBuildWithTimeout (timeoutSeconds: int) (startInfo: ProcessStartInfo) : TestRunnerOutcome option =
+let runBuildWithTimeout (timeoutSeconds: int) (startInfo: ProcessStartInfo) : RunnerOutcome option =
     runProcessWithTimeout timeoutSeconds startInfo
     |> classifyBuildProcessOutcome
 
@@ -401,7 +403,8 @@ let runProcessWithMutationIndex (timeoutSeconds: int) (selectorEnvironmentVariab
     runProcessWithTimeout timeoutSeconds startInfo
 
 /// Build the test project containing rewritten mutation source and retain output needed to diagnose failed candidates.
-let buildMutationBatch (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (collector: TimingCollector) : MutationBatchBuildResult =
+let buildMutationBatch (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (collector: TimingCollector) :
+    RunnerBatchResult =
     if not (File.Exists filePath) then
         invalidArg (nameof filePath) $"File not found: {filePath}"
 
@@ -425,12 +428,12 @@ let buildMutationBatch (filePath: string) (workingDirectory: string) (timeoutSec
             printColor ConsoleColor.Yellow $"  -> Rewritten mutation build timed out {timestamp ()}"
             if not (String.IsNullOrWhiteSpace output) then printfn $"%s{output}"
             if not (String.IsNullOrWhiteSpace error) then printfn $"%s{error}"
-            Some BuildTimedOut, output, error
+            Some OutcomeBuildTimedOut, output, error
         | ProcessExited(_, output, error) ->
             printColor ConsoleColor.Red $"  -> Rewritten mutation build failed {timestamp ()}"
             if not (String.IsNullOrWhiteSpace output) then printfn $"%s{output}"
             if not (String.IsNullOrWhiteSpace error) then printfn $"%s{error}"
-            Some BuildFailed, output, error
+            Some RunnerOutcome.OutcomeBuildFailed, output, error
 
     { Failure = failure
       StandardOutput = output
@@ -438,7 +441,8 @@ let buildMutationBatch (filePath: string) (workingDirectory: string) (timeoutSec
       Diagnostics = parseCompilerDiagnostics (output + Environment.NewLine + error) }
 
 /// Run one selected candidate against the already-built project containing rewritten mutation source.
-let testMutationWithoutBuildWith (runProcess: int -> string -> int -> ProcessStartInfo -> ProcessExecutionOutcome) (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: int) (collector: TimingCollector) : TestRunnerOutcome =
+let testMutationWithoutBuildWith (runProcess: int -> string -> int -> ProcessStartInfo -> ProcessExecutionOutcome) (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: int) (collector: TimingCollector) :
+    RunnerOutcome =
     if not (File.Exists filePath) then
         invalidArg (nameof filePath) $"File not found: {filePath}"
 
@@ -454,7 +458,8 @@ let testMutationWithoutBuildWith (runProcess: int -> string -> int -> ProcessSta
 
     classifyNoBuildTestProcessOutcome processOutcome
 
-let testMutationWithoutBuild (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: int) (collector: TimingCollector) : TestRunnerOutcome =
+let testMutationWithoutBuild (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: int) (collector: TimingCollector) :
+    RunnerOutcome =
     testMutationWithoutBuildWith runProcessWithMutationIndex filePath workingDirectory timeoutSeconds selectorEnvironmentVariable runtimeIndex collector
 
 /// Build the test project only once after copying the working tree.
@@ -487,7 +492,8 @@ let build (filePath: string) : unit =
             printfn $"{error}"
         invalidArg (nameof filePath) "Initial build of test project failed"
 
-let test (filePath: string) (solutionRoot: string) (timeoutSeconds: int) (splitMode: bool) (collector: TimingCollector option) : TestRunnerOutcome =
+let test (filePath: string) (solutionRoot: string) (timeoutSeconds: int) (splitMode: bool) (collector: TimingCollector option) :
+    RunnerOutcome =
     if not (File.Exists filePath) then
         invalidArg (nameof filePath) $"File not found: {filePath}"
 

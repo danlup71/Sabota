@@ -9,6 +9,7 @@ open Sabota.MutationTypes
 open Sabota.Diagnostic
 open Sabota.DiagnosticTypes
 open Sabota.Workspace
+open Sabota.WorkspaceTypes
 open Xunit
 open Sabota.MutationCandidates
 open Sabota.Mutator
@@ -1105,7 +1106,7 @@ type private CustomRecoveryTestWorkspace =
       WorkSolutionDir: string
       TestProject: string
       SourceFile: string
-      BatchFiles: MutationBatchFile list }
+      BatchFiles: SourceFileWithMutationCandidates list }
 
 let private createCustomRecoveryTestWorkspace () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
@@ -1485,7 +1486,7 @@ let ``46. custom pattern recovery reports replacement cases shadowed by earlier 
         let manualMutation = source.Replace("LoginVerificationResult sessionId", "VerifyEmail sessionId")
         File.WriteAllText(workSourceFile, manualMutation)
         let manualBuild = buildMutationBatch projectFile workspace.WorkSolutionDir 60 (instrumentCreateTimeCollector ())
-        Assert.Equal(Some TestRunnerOutcome.BuildFailed, manualBuild.Failure)
+        Assert.Equal(Some RunnerOutcome.OutcomeBuildFailed, manualBuild.Failure)
         Assert.Contains(manualBuild.Diagnostics, fun diagnostic -> diagnostic.Code = "FS0026")
 
         File.WriteAllText(workSourceFile, source)
@@ -1582,7 +1583,7 @@ let ``48. custom recovery removes only implicated candidates as later diagnostic
                 generatedSource.Contains($"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\"", StringComparison.Ordinal))
         attempts.Add activeRuntimeIndexes
 
-        let success: MutationBatchBuildResult =
+        let success: RunnerBatchResult =
             { Failure = None
               StandardOutput = ""
               StandardError = ""
@@ -1590,7 +1591,7 @@ let ``48. custom recovery removes only implicated candidates as later diagnostic
 
         let failAt runtimeIndexes =
             let diagnostics = runtimeIndexes |> List.map (customDiagnosticForRuntimeIndex workspace)
-            { Failure = Some TestRunnerOutcome.BuildFailed
+            { Failure = Some RunnerOutcome.OutcomeBuildFailed
               StandardOutput = diagnostics |> List.map _.RawText |> String.concat Environment.NewLine
               StandardError = ""
               Diagnostics = diagnostics }
@@ -1671,7 +1672,7 @@ let ``49. custom recovery keeps unrelated candidates with unresolved DU identity
                 generatedSource.Contains($"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\"", StringComparison.Ordinal))
         attempts.Add activeRuntimeIndexes
 
-        let success: MutationBatchBuildResult =
+        let success: RunnerBatchResult =
             { Failure = None
               StandardOutput = ""
               StandardError = ""
@@ -1681,7 +1682,7 @@ let ``49. custom recovery keeps unrelated candidates with unresolved DU identity
         | [ 1; 2; 3 ]
         | [ 1; 2 ] ->
             let diagnostic = customDiagnosticForRuntimeIndex workspace 1
-            { Failure = Some TestRunnerOutcome.BuildFailed
+            { Failure = Some RunnerOutcome.OutcomeBuildFailed
               StandardOutput = diagnostic.RawText
               StandardError = ""
               Diagnostics = [ diagnostic ] }
@@ -1756,7 +1757,7 @@ let ``50. custom recovery reports failures from separate sites on the same DU`` 
                 generatedSource.Contains($"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\"", StringComparison.Ordinal))
         attempts.Add activeRuntimeIndexes
 
-        let success: MutationBatchBuildResult =
+        let success: RunnerBatchResult =
             { Failure = None
               StandardOutput = ""
               StandardError = ""
@@ -1764,7 +1765,7 @@ let ``50. custom recovery reports failures from separate sites on the same DU`` 
 
         let failAt runtimeIndexes =
             let diagnostics = runtimeIndexes |> List.map (customDiagnosticForRuntimeIndex workspace)
-            { Failure = Some TestRunnerOutcome.BuildFailed
+            { Failure = Some RunnerOutcome.OutcomeBuildFailed
               StandardOutput = diagnostics |> List.map _.RawText |> String.concat Environment.NewLine
               StandardError = ""
               Diagnostics = diagnostics }
@@ -1842,7 +1843,7 @@ let ``51. custom recovery triages failures at separate sites even when they shar
                 generatedSource.Contains($"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\"", StringComparison.Ordinal))
         attempts.Add activeRuntimeIndexes
 
-        let success: MutationBatchBuildResult =
+        let success: RunnerBatchResult =
             { Failure = None
               StandardOutput = ""
               StandardError = ""
@@ -1850,7 +1851,7 @@ let ``51. custom recovery triages failures at separate sites even when they shar
 
         let failAt runtimeIndexes =
             let diagnostics = runtimeIndexes |> List.map (customDiagnosticForRuntimeIndex workspace)
-            { Failure = Some TestRunnerOutcome.BuildFailed
+            { Failure = Some RunnerOutcome.OutcomeBuildFailed
               StandardOutput = diagnostics |> List.map _.RawText |> String.concat Environment.NewLine
               StandardError = ""
               Diagnostics = diagnostics }
@@ -1918,7 +1919,7 @@ let ``52. custom recovery removes every diagnostic-mapped candidate across match
                 generatedSource.Contains($"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\"", StringComparison.Ordinal))
         attempts.Add activeRuntimeIndexes
 
-        let success: MutationBatchBuildResult =
+        let success: RunnerBatchResult =
             { Failure = None
               StandardOutput = ""
               StandardError = ""
@@ -1926,7 +1927,7 @@ let ``52. custom recovery removes every diagnostic-mapped candidate across match
 
         let failAt runtimeIndexes =
             let diagnostics = runtimeIndexes |> List.map (customDiagnosticForRuntimeIndex workspace)
-            { Failure = Some TestRunnerOutcome.BuildFailed
+            { Failure = Some RunnerOutcome.OutcomeBuildFailed
               StandardOutput = diagnostics |> List.map _.RawText |> String.concat Environment.NewLine
               StandardError = ""
               Diagnostics = diagnostics }
@@ -1987,7 +1988,7 @@ let private runScriptedSameSiteCustomRecovery (workspace: CustomRecoveryTestWork
                 generatedSource.Contains($"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\"", StringComparison.Ordinal))
         attempts.Add activeRuntimeIndexes
 
-        let success: MutationBatchBuildResult =
+        let success: RunnerBatchResult =
             { Failure = None
               StandardOutput = ""
               StandardError = ""
@@ -1995,7 +1996,7 @@ let private runScriptedSameSiteCustomRecovery (workspace: CustomRecoveryTestWork
 
         let failAt runtimeIndex =
             let diagnostic = customDiagnosticForRuntimeIndex workspace runtimeIndex
-            { Failure = Some TestRunnerOutcome.BuildFailed
+            { Failure = Some RunnerOutcome.OutcomeBuildFailed
               StandardOutput = diagnostic.RawText
               StandardError = ""
               Diagnostics = [ diagnostic ] }
@@ -2049,7 +2050,7 @@ let ``54. custom recovery stops when a compiler diagnostic cannot be mapped`` ()
             buildCount <- buildCount + 1
             let rawText = "Outside.fs(1,1): error FS0001: Unmapped compiler failure."
             let diagnostic = parseCompilerDiagnostics rawText |> List.exactlyOne
-            { Failure = Some TestRunnerOutcome.BuildFailed
+            { Failure = Some RunnerOutcome.OutcomeBuildFailed
               StandardOutput = rawText
               StandardError = ""
               Diagnostics = [ diagnostic ] }
@@ -2212,7 +2213,7 @@ let ``27. categories build in isolated batches and select their own runtime indi
         | Result.Error error -> Assert.Fail($"Category mutation analysis failed: {error}")
         | Result.Ok runResult ->
             Assert.Equal(3, runResult.runResult.Length)
-            Assert.All(runResult.runResult, fun mutation -> Assert.Equal(Killed, mutation.Outcome.Status))
+            Assert.All(runResult.runResult, fun mutation -> Assert.Equal(MutationStatus.Killed, mutation.Outcome.Status))
 
         let buildCount =
             System.Text.RegularExpressions.Regex.Matches(capturedOutput.ToString(), "Building rewritten mutation test project:").Count

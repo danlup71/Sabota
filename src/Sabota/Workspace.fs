@@ -53,12 +53,13 @@ let createWorkspace (config:ConfigDefaults) =
           Target = target })
 
 
-let private capturedBuildOutput (buildResult: MutationBatchBuildResult) =
+let private capturedBuildOutput (buildResult: RunnerBatchResult) =
     [ buildResult.StandardOutput; buildResult.StandardError ]
     |> List.filter (String.IsNullOrWhiteSpace >> not)
     |> String.concat Environment.NewLine
 
-let private validateCustomCompilerFailure (workFolder: string) (activeRuntimeIndexes: int list) (sourceMaps: RewrittenMutationSourceMap list) (buildResult: MutationBatchBuildResult) =
+let private validateCustomCompilerFailure (workFolder: string) (activeRuntimeIndexes: int list) (sourceMaps: RewrittenMutationSourceMap list) (buildResult:
+        RunnerBatchResult) =
     let compilerErrors =
         buildResult.Diagnostics
         |> List.filter (fun diagnostic -> String.Equals(diagnostic.Severity, "error", StringComparison.OrdinalIgnoreCase))
@@ -113,7 +114,8 @@ let private validateCustomCompilerFailure (workFolder: string) (activeRuntimeInd
             else
                 Result.Ok attributions
 
-let private buildCustomMutationAttemptWith (buildBatch: string -> string -> int -> TimingCollector -> MutationBatchBuildResult) (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (originalBatchFiles: MutationBatchFile list) (activeBatchFiles: MutationBatchFile list) (buildReason: string) (collector: TimingCollector) =
+let private buildCustomMutationAttemptWith (buildBatch: string -> string -> int -> TimingCollector -> RunnerBatchResult) (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (originalBatchFiles:
+        SourceFileWithMutationCandidates list) (activeBatchFiles: SourceFileWithMutationCandidates list) (buildReason: string) (collector: TimingCollector) =
     let instrumentSw = instrumentStartTracking()
 
     // Restore every original source first so excluded candidates cannot linger from an earlier attempt.
@@ -134,7 +136,7 @@ let private buildCustomMutationAttemptWith (buildBatch: string -> string -> int 
     printfn $"Custom build purpose: {buildReason}"
     activeBatchFiles, sourceMaps, buildBatch testProject workFolder timeoutSeconds collector
 
-let private activeCustomMutationBatchFiles (batchFiles: MutationBatchFile list) (activeRuntimeIndexes: int list) =
+let private activeCustomMutationBatchFiles (batchFiles: SourceFileWithMutationCandidates list) (activeRuntimeIndexes: int list) =
     batchFiles
     |> List.choose (fun batchFile ->
         let activeCandidates =
@@ -183,7 +185,7 @@ let private triageCustomMutationBuildFailure (context: CustomMutationBuildContex
         |> List.distinct
 
     let mappedCandidates =
-        context.IndexedCandidates
+        context.IndexedCustomCandidates
         |> List.filter (fun indexed -> List.contains indexed.RuntimeIndex mappedRuntimeIndexes)
 
     let unresolvedRuntimeIndexes =
@@ -227,20 +229,22 @@ let private addCustomMutationFailureTriage (context: CustomMutationBuildContext)
         FailedRuntimeIndexes = progress.FailedRuntimeIndexes @ (failures |> List.map _.RuntimeIndex)
         FailedResults = progress.FailedResults @ newFailedResults }
 
-let rec private recoverCustomMutationBuild (context: CustomMutationBuildContext) (progress: CustomRecoveryProgress) sourceMaps (buildResult: MutationBatchBuildResult) : Result<CustomMutationBuildState, string> =
+let rec private recoverCustomMutationBuild (context: CustomMutationBuildContext) (progress: CustomRecoveryProgress) sourceMaps (buildResult:
+        RunnerBatchResult) : Result<CustomMutationBuildState, string> =
     match buildResult.Failure with
     | None ->
         Result.Ok(makeCustomMutationBuildState context progress.FailedRuntimeIndexes progress.FailedResults)
-    | Some TestRunnerOutcome.BuildTimedOut ->
+    | Some RunnerOutcome.OutcomeBuildTimedOut ->
         let output = capturedBuildOutput buildResult
         Result.Error $"Custom mutation batch build timed out; no candidates were attributed or tested.{Environment.NewLine}{output}"
-    | Some TestRunnerOutcome.BuildFailed ->
+    | Some RunnerOutcome.OutcomeBuildFailed ->
         handleCustomMutationBuildFailure context progress sourceMaps buildResult
     | Some otherOutcome ->
         let output = capturedBuildOutput buildResult
         Result.Error $"Custom mutation batch stopped with outcome {otherOutcome}.{Environment.NewLine}{output}"
 
-and private handleCustomMutationBuildFailure (context: CustomMutationBuildContext) (progress: CustomRecoveryProgress) sourceMaps (buildResult: MutationBatchBuildResult) : Result<CustomMutationBuildState, string> =
+and private handleCustomMutationBuildFailure (context: CustomMutationBuildContext) (progress: CustomRecoveryProgress) sourceMaps (buildResult:
+        RunnerBatchResult) : Result<CustomMutationBuildState, string> =
     match validateCustomCompilerFailure context.WorkFolder progress.ActiveRuntimeIndexes sourceMaps buildResult with
     | Result.Error error -> Result.Error error
     | Result.Ok attributions ->
@@ -266,7 +270,9 @@ and private rebuildCustomMutationBatchAndContinueRecovery (context: CustomMutati
         buildCustomMutationAttemptWith context.BuildBatch context.SolutionRoot context.WorkFolder context.SolutionDir context.TestProject context.TimeoutSeconds context.BatchFiles currentBatchFiles buildReason context.Collector
     recoverCustomMutationBuild context progress nextSourceMaps nextBuildResult
 
-let buildCustomMutationBatchUntilCompilesWith (buildBatch: string -> string -> int -> TimingCollector -> MutationBatchBuildResult) (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (batchFiles: MutationBatchFile list) (collector: TimingCollector) : Result<CustomMutationBuildState, string> =
+let buildCustomMutationBatchUntilCompilesWith (buildBatch: string -> string -> int -> TimingCollector ->
+                                                               RunnerBatchResult) (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (batchFiles:
+        SourceFileWithMutationCandidates list) (collector: TimingCollector) : Result<CustomMutationBuildState, string> =
     let indexedCandidates = batchFiles |> List.collect _.Candidates
 
     if List.isEmpty indexedCandidates then
@@ -282,7 +288,7 @@ let buildCustomMutationBatchUntilCompilesWith (buildBatch: string -> string -> i
                   TestProject = testProject
                   TimeoutSeconds = timeoutSeconds
                   BatchFiles = batchFiles
-                  IndexedCandidates = indexedCandidates
+                  IndexedCustomCandidates = indexedCandidates
                   AllRuntimeIndexes = allRuntimeIndexes
                   Collector = collector }
             let initialProgress =
@@ -299,10 +305,12 @@ let buildCustomMutationBatchUntilCompilesWith (buildBatch: string -> string -> i
         | :? ArgumentException as error ->
             Result.Error $"Custom mutation batch could not be applied safely: {error.Message}"
 
-let buildCustomMutationBatchUntilCompiles (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (batchFiles: MutationBatchFile list) (collector: TimingCollector) : Result<CustomMutationBuildState, string> =
+let buildCustomMutationBatchUntilCompiles (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (batchFiles:
+        SourceFileWithMutationCandidates list) (collector: TimingCollector) : Result<CustomMutationBuildState, string> =
     buildCustomMutationBatchUntilCompilesWith buildMutationBatch solutionRoot workFolder solutionDir testProject timeoutSeconds batchFiles collector
 
-let buildFinalCustomMutationBatchWith (buildBatch: string -> string -> int -> TimingCollector -> MutationBatchBuildResult) (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (originalBatchFiles: MutationBatchFile list) (collector: TimingCollector) (buildState: CustomMutationBuildState) : Result<CustomMutationBuildState, string> =
+let buildFinalCustomMutationBatchWith (buildBatch: string -> string -> int -> TimingCollector -> RunnerBatchResult) (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (originalBatchFiles:
+        SourceFileWithMutationCandidates list) (collector: TimingCollector) (buildState: CustomMutationBuildState) : Result<CustomMutationBuildState, string> =
     if not buildState.RequiresFinalBuild || List.isEmpty buildState.ActiveBatchFiles then
         Result.Ok { buildState with RequiresFinalBuild = false }
     else
@@ -319,7 +327,8 @@ let buildFinalCustomMutationBatchWith (buildBatch: string -> string -> int -> Ti
             let output = capturedBuildOutput buildResult
             Result.Error $"Final custom survivor batch build failed ({outcome}); no custom mutation tests were run.{Environment.NewLine}{output}"
 
-let buildFinalCustomMutationBatch (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (originalBatchFiles: MutationBatchFile list) (collector: TimingCollector) (buildState: CustomMutationBuildState) : Result<CustomMutationBuildState, string> =
+let buildFinalCustomMutationBatch (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (originalBatchFiles:
+        SourceFileWithMutationCandidates list) (collector: TimingCollector) (buildState: CustomMutationBuildState) : Result<CustomMutationBuildState, string> =
     buildFinalCustomMutationBatchWith buildMutationBatch solutionRoot workFolder solutionDir testProject timeoutSeconds originalBatchFiles collector buildState
 
 let private categoryWorkspaceFolderName category =
@@ -332,7 +341,8 @@ let private initializeMutationAnalysisProgress totalTests =
       TestsCompleted = 0
       TotalTestTime = TimeSpan.Zero }
 
-let private runTestsForMutationCandidates (categoryWorktree: CategoryWorktree) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (collector: TimingCollector) (progress: MutationAnalysisProgress) (batchFiles: MutationBatchFile list) : MutationResult list =
+let private runTestsForMutationCandidates (categoryWorktree: CategoryWorktree) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (collector: TimingCollector) (progress: MutationAnalysisProgress) (batchFiles:
+        SourceFileWithMutationCandidates list) : MutationResult list =
     batchFiles
     |> List.collect (fun batchFile ->
         batchFile.Candidates
@@ -346,7 +356,7 @@ let private runTestsForMutationCandidates (categoryWorktree: CategoryWorktree) (
             testSw.Stop()
 
             instrumentPrintProgressSuffix progress (testOutcome, testSw)
-            let outcome = mutationOutcomeFromTestRunnerOutcome candidate.SurvivorInterpretation testOutcome
+            let outcome = mutationOutcomeFromRunnerOutcome candidate.SurvivorInterpretation testOutcome
             createMutationResult candidate batchFile.Source outcome))
 
 let private runCategoryBatchForCustom (workspace: Workspace) (collector: TimingCollector) (categoryDiscovery: MutationCategoryDiscovery) =

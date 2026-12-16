@@ -123,31 +123,6 @@ let getMutationSelectorEnvironmentVariable (category: MutationCategory) =
     | ControlFlow -> "SABOTA_CONTROL_FLOW"
     | MutationCategory.Custom -> "SABOTA_CUSTOM"
 
-type MutationStatus =
-    | Killed
-    | Survived
-    | BuildFailed
-    | TimedOut
-    
-type MutationOutcome =
-    {
-        Status: MutationStatus
-        Interpretation: string
-    }
-
-type MutationResult =
-    {
-        MutationId: int
-        MutationType: MutationKind
-        File: string
-        Range: FSharp.Compiler.Text.Range
-        Original: string
-        Mutated: string
-        Outcome: MutationOutcome
-        PreviewOriginal: string
-        PreviewMutated: string
-        Link: string
-    }
 
 type FileTarget =
     | Files of string list
@@ -193,28 +168,3 @@ type ConfigDefaults =
         }
     
     
-type RunResult =
-    {
-        runResult: MutationResult list
-        executionTime: TimeSpan
-    }
-
-type FileMutationSummary =
-    {
-        File: string
-        MutationCount: int
-    }
-
-type CategoryMutationSummary =
-    {
-        Category: MutationCategory
-        Count: int
-    }
-
-type DiscoverySummary =
-    {
-        TotalFiles: int
-        TotalMutations: int
-        Files: FileMutationSummary list
-        Categories: CategoryMutationSummary list
-    }

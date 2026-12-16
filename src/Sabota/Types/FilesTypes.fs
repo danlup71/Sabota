@@ -2,19 +2,19 @@ module Sabota.FilesTypes
 
 open Sabota.CompilerDiagnosticsTypes
 
-type TestRunnerOutcome =
-    | TestsPassed
-    | TestsFailed
-    | BuildFailed
-    | TestsTimedOut
-    | BuildTimedOut
+type RunnerOutcome =
+    | OutcomeTestsPassed
+    | OutcomeTestsFailed
+    | OutcomeBuildFailed
+    | OutcomeTestsTimedOut
+    | OutcomeBuildTimedOut
 
 type ProcessExecutionOutcome =
     | ProcessExited of int * string * string
     | ProcessTimedOut of string * string
 
-type MutationBatchBuildResult =
-    { Failure: TestRunnerOutcome option
+type RunnerBatchResult =
+    { Failure: RunnerOutcome option
       StandardOutput: string
       StandardError: string
       Diagnostics: CompilerDiagnostic list }

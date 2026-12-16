@@ -37,9 +37,9 @@
         <Compile Include="Types\DiagnosticTypes.fs" />
         <Compile Include="Types\FilesTypes.fs" />
         <Compile Include="Types\PerformanceTypes.fs" />
-        <Compile Include="Types\CustomMutationBuildTypes.fs" />
         <Compile Include="Types\VisitorTypes.fs" />
         <Compile Include="Types\WorkspaceTypes.fs" />
+        <Compile Include="Types\CustomMutationBuildTypes.fs" />
         <Compile Include="KernelFunctions.fs" />
         <Compile Include="Performance.fs" />
         <Compile Include="ConfigDto.fs" />

@@ -8,6 +8,7 @@ open Sabota.Files
 open Sabota.FilesTypes
 open Sabota.MutationTypes
 open Sabota.Performance
+open Sabota.WorkspaceTypes
 open TestApp
 open Xunit
 
@@ -53,11 +54,11 @@ let ``02. when a mutation test process starts, its runtime index is passed in th
 [<Fact>]
 let ``03. when a test process times out, the mutation is classified as timed out`` () =
     // Arrange
-    TestRunnerOutcome.TestsTimedOut
+    RunnerOutcome.OutcomeTestsTimedOut
     // Act
-    |> mutationOutcomeFromTestRunnerOutcome ""
+    |> mutationOutcomeFromRunnerOutcome ""
     // Assert
-    |> TestApp.Assert_MutationOutcome_Status_Equal TimedOut
+    |> TestApp.Assert_MutationOutcome_Status_Equal MutationStatus.TimedOut
     |> ignore
 
 let ``04. when a build process exceeds its timeout, the mutation reports a build timeout`` () =
@@ -76,7 +77,7 @@ let ``04. when a build process exceeds its timeout, the mutation reports a build
     runBuildWithTimeout Stub.ShortTestTimeoutSeconds startInfo
     // Assert
     |> TestApp.Assert_BuildProcessOutcome_TimedOut
-    |> mutationOutcomeFromTestRunnerOutcome ""
+    |> mutationOutcomeFromRunnerOutcome ""
     |> TestApp.Assert_MutationOutcome_Status_Equal TimedOut
     |> TestApp.Assert_MutationOutcome_Interpretation_Equal "Build execution timed out."
     |> ignore
@@ -93,7 +94,7 @@ let ``05. when a rewritten mutation project fails to build, the batch build retu
 
         // Assert
         match result with
-        | { Failure = Some TestRunnerOutcome.BuildFailed; StandardOutput = output; StandardError = error } ->
+        | { Failure = Some RunnerOutcome.OutcomeBuildFailed; StandardOutput = output; StandardError = error } ->
             Assert.False(String.IsNullOrWhiteSpace(output + error))
         | other -> Assert.Fail($"Expected a failed batch build, got {other}.")
     finally
@@ -134,7 +135,7 @@ let ``07. no-build mutation test failures are never classified as build failures
             testMutationWithoutBuildWith runProcess projectPath baseDir 30 "SABOTA_CUSTOM" 43 (
                 instrumentCreateTimeCollector ())
 
-        Assert.Equal(TestRunnerOutcome.TestsFailed, classifyOutput "Failed: 1 test; error in assertion output")
-        Assert.Equal(TestRunnerOutcome.TestsFailed, classifyOutput ("Build FAILED" + Environment.NewLine + "error FS0001: incompatible replacement"))
+        Assert.Equal(RunnerOutcome.OutcomeTestsFailed, classifyOutput "Failed: 1 test; error in assertion output")
+        Assert.Equal(RunnerOutcome.OutcomeTestsFailed, classifyOutput ("Build FAILED" + Environment.NewLine + "error FS0001: incompatible replacement"))
     finally
         TestApp.CleanSimulatedEnvironment baseDir

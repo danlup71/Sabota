@@ -11,7 +11,7 @@ type IndexedMutationCandidate =
     { RuntimeIndex: int
       Candidate: MutationCandidate }
 
-type MutationBatchFile =
+type SourceFileWithMutationCandidates =
     { File: string
       Source: string
       Candidates: IndexedMutationCandidate list }
@@ -34,7 +34,7 @@ type internal MutationRewrite =
       ReplacementText: string }
 
 type internal LocatedMutationCandidate =
-    { IndexedCandidate: IndexedMutationCandidate
+    { IndexedMutationCandidate: IndexedMutationCandidate
       MutationSiteRange: FSharp.Compiler.Text.Range
       StartOffset: int
       EndOffset: int }

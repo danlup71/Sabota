@@ -1,12 +1,12 @@
 module Sabota.CustomMutationBuildTypes
 
 open Sabota.FilesTypes
-open Sabota.MutationTypes
+open Sabota.WorkspaceTypes
 open Sabota.MutatorTypes
 open Sabota.PerformanceTypes
 
 type CustomMutationBuildState =
-    { ActiveBatchFiles: MutationBatchFile list
+    { ActiveBatchFiles: SourceFileWithMutationCandidates list
       FailedRuntimeIndexes: int list
       FailedResults: MutationResult list
       RequiresFinalBuild: bool }
@@ -31,13 +31,13 @@ type CustomRecoveryProgress =
       FailedResults: MutationResult list }
 
 type CustomMutationBuildContext =
-    { BuildBatch: string -> string -> int -> TimingCollector -> MutationBatchBuildResult
+    { BuildBatch: string -> string -> int -> TimingCollector -> RunnerBatchResult
       SolutionRoot: string
       WorkFolder: string
       SolutionDir: string
       TestProject: string
       TimeoutSeconds: int
-      BatchFiles: MutationBatchFile list
-      IndexedCandidates: IndexedMutationCandidate list
+      BatchFiles: SourceFileWithMutationCandidates list
+      IndexedCustomCandidates: IndexedMutationCandidate list
       AllRuntimeIndexes: int list
       Collector: TimingCollector }

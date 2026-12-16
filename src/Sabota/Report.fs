@@ -5,7 +5,7 @@ open System.IO
 open Sabota.KernelFunctions
 open Sabota.MultiError
 open Sabota.MutationTypes
-
+open Sabota.WorkspaceTypes
 
 
 /// Get the display name for a mutation kind
