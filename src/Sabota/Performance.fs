@@ -6,6 +6,7 @@ open Sabota.FilesTypes
 open Sabota.KernelFunctions
 open Sabota.MutationTypes
 open Sabota.PerformanceTypes
+open Sabota.VisitorTypes
 open Sabota.WorkspaceTypes
 
 
@@ -85,7 +86,7 @@ let instrumentPrintTimingSummary (collector : TimingCollector) (overallElapsed :
 
         printfnColor ConsoleColor.Cyan "==============================="
 
-let instrumentPrintMutationDiscoverySummary (summary: MutationDiscoverySummary) (categoryDiscoveries: MutationCategoryDiscovery list) =
+let instrumentPrintMutationDiscoverySummary (summary: DiscoverySummary) (categoryDiscoveries: MutationCategoryDiscovery list) =
     printColor ConsoleColor.Gray "**************************************************"
     printColor ConsoleColor.Cyan $"  Discovered {summary.TotalMutations} candidates across {summary.TotalFiles} files..."
     categoryDiscoveries

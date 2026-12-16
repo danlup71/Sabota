@@ -1089,28 +1089,28 @@ type TestApp =
 
     /// Assert that a MutationDiscoverySummary has the expected total number of files.
     /// Returns a function MutationDiscoverySummary -> MutationDiscoverySummary for pipeline chaining.
-    static member Assert_Discovery_TotalFiles (expected : int) : MutationDiscoverySummary -> MutationDiscoverySummary =
+    static member Assert_Discovery_TotalFiles (expected : int) : DiscoverySummary -> DiscoverySummary =
         fun summary ->
             Assert.Equal(expected, summary.TotalFiles)
             summary
 
     /// Assert that a MutationDiscoverySummary has the expected total number of mutations.
     /// Returns a function MutationDiscoverySummary -> MutationDiscoverySummary for pipeline chaining.
-    static member Assert_Discovery_TotalMutations (expected : int) : MutationDiscoverySummary -> MutationDiscoverySummary =
+    static member Assert_Discovery_TotalMutations (expected : int) : DiscoverySummary -> DiscoverySummary =
         fun summary ->
             Assert.Equal(expected, summary.TotalMutations)
             summary
 
     /// Assert that a MutationDiscoverySummary has at least the expected number of mutations.
     /// Returns a function MutationDiscoverySummary -> MutationDiscoverySummary for pipeline chaining.
-    static member Assert_Discovery_TotalMutations_AtLeast (expected : int) : MutationDiscoverySummary -> MutationDiscoverySummary =
+    static member Assert_Discovery_TotalMutations_AtLeast (expected : int) : DiscoverySummary -> DiscoverySummary =
         fun summary ->
             Assert.True(summary.TotalMutations >= expected, $"Expected at least {expected} mutations, found {summary.TotalMutations}")
             summary
 
     /// Assert that a MutationDiscoverySummary's file list contains an entry for the expected file.
     /// Returns a function MutationDiscoverySummary -> MutationDiscoverySummary for pipeline chaining.
-    static member Assert_Discovery_FileExists (expectedFile : string) : MutationDiscoverySummary -> MutationDiscoverySummary =
+    static member Assert_Discovery_FileExists (expectedFile : string) : DiscoverySummary -> DiscoverySummary =
         fun summary ->
             let found = summary.Files |> List.exists (fun fs -> fs.File = expectedFile)
             Assert.True(found, $"Expected file '{expectedFile}' in discovery summary")

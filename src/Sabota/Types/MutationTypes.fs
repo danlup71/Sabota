@@ -124,10 +124,10 @@ let getMutationSelectorEnvironmentVariable (category: MutationCategory) =
     | MutationCategory.Custom -> "SABOTA_CUSTOM"
 
 type MutationStatus =
-| Killed
-| Survived
-| BuildFailed
-| TimedOut
+    | Killed
+    | Survived
+    | BuildFailed
+    | TimedOut
     
 type MutationOutcome =
     {
@@ -192,11 +192,6 @@ type ConfigDefaults =
             CustomMutations = Map.empty
         }
     
-type Workspace =
-    { Folder : string
-      Config: ConfigDefaults
-      Target: FileTarget
-    }
     
 type RunResult =
     {
@@ -216,7 +211,7 @@ type CategoryMutationSummary =
         Count: int
     }
 
-type MutationDiscoverySummary =
+type DiscoverySummary =
     {
         TotalFiles: int
         TotalMutations: int

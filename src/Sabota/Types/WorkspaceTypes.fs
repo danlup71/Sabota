@@ -3,6 +3,14 @@ module Sabota.WorkspaceTypes
 open System
 open Sabota.MutatorTypes
 open Sabota.MutationTypes
+open Sabota.VisitorTypes
+
+type Workspace =
+    { Folder : string
+      Config: ConfigDefaults
+      Target: FileTarget
+    }
+
 
 type MutationCategoryDiscovery =
     { Category: MutationCategory
@@ -19,5 +27,5 @@ type internal MutationAnalysisProgress =
       mutable TotalTestTime: TimeSpan }
     
 type internal WorkspaceDiscovery =
-    { Summary: MutationDiscoverySummary
+    { Summary: DiscoverySummary
       CategoryDiscoveries: MutationCategoryDiscovery list }    

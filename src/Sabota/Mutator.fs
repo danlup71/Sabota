@@ -1013,7 +1013,7 @@ let applyCustomMutationsWithLocations (batchFile: MutationBatchFile) : Rewritten
         | _ -> invalidArg (nameof batchFile) "A custom runtime mutation batch must contain only custom candidates."
 
 /// Summarize candidates discovered from the retained per-file source data.
-let summarizeMutationsFiles (files: string list) (discoveries: MutationFileDiscovery list) : MutationDiscoverySummary =
+let summarizeMutationsFiles (files: string list) (discoveries: MutationFileDiscovery list) : DiscoverySummary =
     let fileSummaries =
         discoveries
         |> List.map (fun discovery ->
@@ -1036,11 +1036,11 @@ let summarizeMutationsFiles (files: string list) (discoveries: MutationFileDisco
     }
 
 /// Scan all target files and return a summary of discovered mutations per file.
-let discoverAllMutationsWithUnionCases (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (files : string list) (allowedBuiltInCategories : MutationCategory list) : MutationDiscoverySummary =
+let discoverAllMutationsWithUnionCases (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (files : string list) (allowedBuiltInCategories : MutationCategory list) : DiscoverySummary =
     discoverMutationFilesWithUnionCases allowedCustomMutations discoveredUnionCases files allowedBuiltInCategories
     |> summarizeMutationsFiles files
 
-let discoverAllMutations (allowedCustomMutations: Map<string, MutationDefinition>) (files : string list) (allowedBuiltInCategories : MutationCategory list) : MutationDiscoverySummary =
+let discoverAllMutations (allowedCustomMutations: Map<string, MutationDefinition>) (files : string list) (allowedBuiltInCategories : MutationCategory list) : DiscoverySummary =
     let parsedFiles =
         files
         |> List.map (fun file ->
