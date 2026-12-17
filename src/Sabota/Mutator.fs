@@ -416,9 +416,10 @@ let private controlFlowConditionReplacement (batchFile: SourceFileWithMutationCa
 
 // Arithmetic, Conditional, Option, ReturnListValue, and ControlFlow mutations use this path.
 // Their sites can be nested, but overlapping ranges must be nested or are rejected.
-let private applyMutationsWithNestedSites (categoryName: string) (selectorEnvironmentVariable: string) (candidateReplacement:
-        SourceFileWithMutationCandidates -> Mutation -> string -> string) (batchFile:
-        SourceFileWithMutationCandidates) : string =
+let private locateNestedSiteMutationRanges
+    (categoryName: string)
+    (batchFile: SourceFileWithMutationCandidates)
+    : MutationWithRewriteRange list =
     let locatedCandidates =
         batchFile.Candidates
         |> List.map (fun indexedCandidate ->
@@ -442,36 +443,50 @@ let private applyMutationsWithNestedSites (categoryName: string) (selectorEnviro
               StartOffset = startOffset
               EndOffset = endOffset })
 
-    // TODO danlup: Each group currently contains one mutation and repeats its offsets.
-    // Consider using located mutations directly; nested sites still require range containment handling.
-    let groups =
-        locatedCandidates
-        |> List.map (fun located ->
-            { StartOffset = located.StartOffset
-              EndOffset = located.EndOffset
-              Candidates = [ located ] })
-        |> List.sortBy (fun group -> group.StartOffset, group.EndOffset)
+    locatedCandidates
 
-    let strictlyContains (container: MutationWithRewriteRangeGroup) (contained: MutationWithRewriteRangeGroup) =
-        container.StartOffset <= contained.StartOffset
-        && contained.EndOffset <= container.EndOffset
-        && (container.StartOffset < contained.StartOffset || contained.EndOffset < container.EndOffset)
+// TODO danlup: Each group currently contains one mutation and repeats its offsets.
+// Consider using located mutations directly; nested sites still require range containment handling.
+let private groupNestedSiteMutationRanges
+    (locatedCandidates: MutationWithRewriteRange list)
+    : MutationWithRewriteRangeGroup list =
+    locatedCandidates
+    |> List.map (fun located ->
+        { StartOffset = located.StartOffset
+          EndOffset = located.EndOffset
+          Candidates = [ located ] })
+    |> List.sortBy (fun group -> group.StartOffset, group.EndOffset)
 
-    let rec findUnsupportedOverlap remainingGroups =
-        match remainingGroups with
-        | first :: laterGroups ->
-            let conflictingGroup =
-                laterGroups
-                |> List.tryFind (fun second ->
-                    first.EndOffset > second.StartOffset
-                    && not (strictlyContains first second || strictlyContains second first))
+let private strictlyContainsNestedSiteGroup
+    (container: MutationWithRewriteRangeGroup)
+    (contained: MutationWithRewriteRangeGroup)
+    =
+    container.StartOffset <= contained.StartOffset
+    && contained.EndOffset <= container.EndOffset
+    && (container.StartOffset < contained.StartOffset || contained.EndOffset < container.EndOffset)
 
-            match conflictingGroup with
-            | Some second -> Some (first, second)
-            | None -> findUnsupportedOverlap laterGroups
-        | [] -> None
+let rec private findFirstUnsupportedNestedSiteOverlap
+    (remainingGroups: MutationWithRewriteRangeGroup list)
+    : (MutationWithRewriteRangeGroup * MutationWithRewriteRangeGroup) option =
+    match remainingGroups with
+    | first :: laterGroups ->
+        let conflictingGroup =
+            laterGroups
+            |> List.tryFind (fun second ->
+                first.EndOffset > second.StartOffset
+                && not (strictlyContainsNestedSiteGroup first second || strictlyContainsNestedSiteGroup second first))
 
-    let unsupportedOverlap = findUnsupportedOverlap groups
+        match conflictingGroup with
+        | Some second -> Some (first, second)
+        | None -> findFirstUnsupportedNestedSiteOverlap laterGroups
+    | [] -> None
+
+let private validateNestedSiteGroups
+    (categoryName: string)
+    (batchFile: SourceFileWithMutationCandidates)
+    (groups: MutationWithRewriteRangeGroup list)
+    : unit =
+    let unsupportedOverlap = findFirstUnsupportedNestedSiteOverlap groups
 
     match unsupportedOverlap with
     | Some (first, second) ->
@@ -479,126 +494,144 @@ let private applyMutationsWithNestedSites (categoryName: string) (selectorEnviro
         invalidArg (nameof batchFile) $"{categoryName} mutation ranges {candidateId first} and {candidateId second} overlap without nesting in '{batchFile.File}'."
     | None -> ()
 
-    let childGroups (parent: MutationWithRewriteRangeGroup) =
-        let containedGroups = groups |> List.filter (strictlyContains parent)
-        containedGroups
-        |> List.filter (fun child ->
-            not (containedGroups |> List.exists (fun intermediate -> strictlyContains intermediate child)))
+let private findImmediateNestedSiteGroups
+    (groups: MutationWithRewriteRangeGroup list)
+    (parent: MutationWithRewriteRangeGroup)
+    : MutationWithRewriteRangeGroup list =
+    let containedGroups = groups |> List.filter (strictlyContainsNestedSiteGroup parent)
+    containedGroups
+    |> List.filter (fun child ->
+        not (containedGroups |> List.exists (fun intermediate -> strictlyContainsNestedSiteGroup intermediate child)))
 
-    let applyEdits (source: string) (edits: MutationRewrite list) : string =
-        edits
-        |> List.sortByDescending (fun edit -> edit.StartOffset)
-        |> List.fold (fun (current: string) (edit: MutationRewrite) ->
-            current.Substring(0, edit.StartOffset)
-            + edit.ReplacementText
-            + current.Substring(edit.EndOffset)) source
+let private findRootNestedSiteGroups
+    (groups: MutationWithRewriteRangeGroup list)
+    : MutationWithRewriteRangeGroup list =
+    groups
+    |> List.filter (fun group ->
+        not (groups |> List.exists (fun possibleParent -> strictlyContainsNestedSiteGroup possibleParent group)))
 
-    let rec renderGroup (group: MutationWithRewriteRangeGroup) : MutationRewrite =
-        let first = group.Candidates.Head
-        let originalSource = batchFile.Source.Substring(group.StartOffset, group.EndOffset - group.StartOffset)
-        let children =
-            childGroups group
-            |> List.map (fun child ->
-                { StartOffset = child.StartOffset - group.StartOffset
-                  EndOffset = child.EndOffset - group.StartOffset
-                  CandidateIds = child.Candidates |> List.map (fun located -> located.CandidateWithActivationId.Candidate.Id)
-                  CandidateExpressions = []
-                  CandidateLocationRanges = []
-                  ReplacementText = (renderGroup child).ReplacementText })
-
-        let originalExpression = applyEdits originalSource children |> fun expression -> expression.Trim()
-        if String.IsNullOrWhiteSpace originalExpression then
-            invalidArg (nameof batchFile) $"{categoryName} mutation {first.CandidateWithActivationId.Candidate.Id} in '{batchFile.File}' does not select a source expression."
-
-        let mutatedExpressions =
-            group.Candidates
-            |> List.map (fun located ->
-                let indexedCandidate = located.CandidateWithActivationId
-                let candidate = indexedCandidate.Candidate
-                let candidateStart = sourceOffset batchFile.Source candidate.Range.StartLine candidate.Range.StartColumn
-                let candidateEnd = sourceOffset batchFile.Source candidate.Range.EndLine candidate.Range.EndColumn
-                if candidateStart < group.StartOffset || candidateEnd > group.EndOffset || candidateEnd <= candidateStart then
-                    invalidArg (nameof batchFile) $"{categoryName} mutation {candidate.Id} in '{batchFile.File}' has a candidate range outside its mutation site."
-
-                let originalCandidateSource = batchFile.Source.Substring(candidateStart, candidateEnd - candidateStart)
-                let candidateReplacementText = candidateReplacement batchFile candidate originalCandidateSource
-                let mutatedExpression =
-                    if candidateStart = group.StartOffset && candidateEnd = group.EndOffset then
-                        candidateReplacementText
-                    else
-                        let candidateEdit =
-                            { StartOffset = candidateStart - group.StartOffset
-                              EndOffset = candidateEnd - group.StartOffset
-                              CandidateIds = [ candidate.Id ]
-                              CandidateExpressions = []
-                              CandidateLocationRanges = []
-                              ReplacementText = candidateReplacementText }
-                        applyEdits originalSource (candidateEdit :: children)
-                    |> fun expression -> expression.Trim()
-                if String.IsNullOrWhiteSpace mutatedExpression then
-                    invalidArg (nameof batchFile) $"{categoryName} mutation {candidate.Id} in '{batchFile.File}' does not produce a source expression."
-                { ActivationId = indexedCandidate.ActivationId
-                  MutatedExpression = mutatedExpression })
-
-        let leadingWhitespaceLength = originalSource.Length - originalSource.TrimStart().Length
-        let trailingWhitespaceLength = originalSource.Length - originalSource.TrimEnd().Length
-        let leadingWhitespace = originalSource.Substring(0, leadingWhitespaceLength)
-        let trailingWhitespace =
-            if trailingWhitespaceLength = 0 then ""
-            else originalSource.Substring(originalSource.Length - trailingWhitespaceLength)
-
-        let guardedExpression =
-            if originalExpression.Contains('\n') then
-                let newline = if batchFile.Source.Contains("\r\n", StringComparison.Ordinal) then "\r\n" else "\n"
-                let conditionalIndent = String(' ', first.MutationSiteRange.StartColumn + 1)
-                let branchIndent = String(' ', first.MutationSiteRange.StartColumn + 4)
-                let indentBranch (expression: string) =
-                    let lines = expression.Replace("\r\n", "\n").Split('\n')
-                    lines
-                    |> Array.mapi (fun index line ->
-                        let branchLine = if index = 0 then "(" + line else line
-                        let branchLine = if index = lines.Length - 1 then branchLine + ")" else branchLine
-                        branchIndent + branchLine)
-                    |> String.concat newline
-
-                let rec buildConditional (expressions: MutatedExpressionWithActivationId list) =
-                    match expressions with
-                    | [] -> indentBranch originalExpression
-                    | mutatedExpressionWithActivationId :: remaining ->
-                        let fallback =
-                            match remaining with
-                            | [] -> $"else{newline}{indentBranch originalExpression}"
-                            | _ -> "else " + buildConditional remaining
-                        $"if System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{mutatedExpressionWithActivationId.ActivationId}\" then{newline}{indentBranch mutatedExpressionWithActivationId.MutatedExpression}{newline}{conditionalIndent}{fallback}"
-
-                "(" + buildConditional mutatedExpressions + ")"
-            else
-                let rec buildConditional (expressions: MutatedExpressionWithActivationId list) =
-                    match expressions with
-                    | [] -> $"({originalExpression})"
-                    | mutatedExpressionWithActivationId :: remaining ->
-                        $"if System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{mutatedExpressionWithActivationId.ActivationId}\" then ({mutatedExpressionWithActivationId.MutatedExpression}) else {buildConditional remaining}"
-
-                "(" + buildConditional mutatedExpressions + ")"
-
-        { StartOffset = group.StartOffset
-          EndOffset = group.EndOffset
-          CandidateIds = group.Candidates |> List.map (fun located -> located.CandidateWithActivationId.Candidate.Id)
-          CandidateExpressions = mutatedExpressions
-          CandidateLocationRanges = []
-          ReplacementText = leadingWhitespace + guardedExpression + trailingWhitespace }
-
-    let rootGroups =
-        groups
-        |> List.filter (fun group -> not (groups |> List.exists (fun possibleParent -> strictlyContains possibleParent group)))
-
-    rootGroups
-    |> List.map renderGroup
+let private applyMutationRewrites (source: string) (rewrites: MutationRewrite list) : string =
+    rewrites
     |> List.sortByDescending (fun edit -> edit.StartOffset)
-    |> List.fold (fun source edit ->
-        source.Substring(0, edit.StartOffset)
+    |> List.fold (fun (current: string) (edit: MutationRewrite) ->
+        current.Substring(0, edit.StartOffset)
         + edit.ReplacementText
-        + source.Substring(edit.EndOffset)) batchFile.Source
+        + current.Substring(edit.EndOffset)) source
+
+let rec private renderNestedSiteGroup
+    (categoryName: string)
+    (selectorEnvironmentVariable: string)
+    (candidateReplacement: SourceFileWithMutationCandidates -> Mutation -> string -> string)
+    (batchFile: SourceFileWithMutationCandidates)
+    (groups: MutationWithRewriteRangeGroup list)
+    (group: MutationWithRewriteRangeGroup)
+    : MutationRewrite =
+    let first = group.Candidates.Head
+    let originalSource = batchFile.Source.Substring(group.StartOffset, group.EndOffset - group.StartOffset)
+    let children =
+        findImmediateNestedSiteGroups groups group
+        |> List.map (fun child ->
+            { StartOffset = child.StartOffset - group.StartOffset
+              EndOffset = child.EndOffset - group.StartOffset
+              CandidateIds = child.Candidates |> List.map (fun located -> located.CandidateWithActivationId.Candidate.Id)
+              CandidateExpressions = []
+              CandidateLocationRanges = []
+              ReplacementText = (renderNestedSiteGroup categoryName selectorEnvironmentVariable candidateReplacement batchFile groups child).ReplacementText })
+
+    let originalExpression = applyMutationRewrites originalSource children |> fun expression -> expression.Trim()
+    if String.IsNullOrWhiteSpace originalExpression then
+        invalidArg (nameof batchFile) $"{categoryName} mutation {first.CandidateWithActivationId.Candidate.Id} in '{batchFile.File}' does not select a source expression."
+
+    let mutatedExpressions =
+        group.Candidates
+        |> List.map (fun located ->
+            let indexedCandidate = located.CandidateWithActivationId
+            let candidate = indexedCandidate.Candidate
+            let candidateStart = sourceOffset batchFile.Source candidate.Range.StartLine candidate.Range.StartColumn
+            let candidateEnd = sourceOffset batchFile.Source candidate.Range.EndLine candidate.Range.EndColumn
+            if candidateStart < group.StartOffset || candidateEnd > group.EndOffset || candidateEnd <= candidateStart then
+                invalidArg (nameof batchFile) $"{categoryName} mutation {candidate.Id} in '{batchFile.File}' has a candidate range outside its mutation site."
+
+            let originalCandidateSource = batchFile.Source.Substring(candidateStart, candidateEnd - candidateStart)
+            let candidateReplacementText = candidateReplacement batchFile candidate originalCandidateSource
+            let mutatedExpression =
+                if candidateStart = group.StartOffset && candidateEnd = group.EndOffset then
+                    candidateReplacementText
+                else
+                    let candidateEdit =
+                        { StartOffset = candidateStart - group.StartOffset
+                          EndOffset = candidateEnd - group.StartOffset
+                          CandidateIds = [ candidate.Id ]
+                          CandidateExpressions = []
+                          CandidateLocationRanges = []
+                          ReplacementText = candidateReplacementText }
+                    applyMutationRewrites originalSource (candidateEdit :: children)
+                |> fun expression -> expression.Trim()
+            if String.IsNullOrWhiteSpace mutatedExpression then
+                invalidArg (nameof batchFile) $"{categoryName} mutation {candidate.Id} in '{batchFile.File}' does not produce a source expression."
+            { ActivationId = indexedCandidate.ActivationId
+              MutatedExpression = mutatedExpression })
+
+    let leadingWhitespaceLength = originalSource.Length - originalSource.TrimStart().Length
+    let trailingWhitespaceLength = originalSource.Length - originalSource.TrimEnd().Length
+    let leadingWhitespace = originalSource.Substring(0, leadingWhitespaceLength)
+    let trailingWhitespace =
+        if trailingWhitespaceLength = 0 then ""
+        else originalSource.Substring(originalSource.Length - trailingWhitespaceLength)
+
+    let guardedExpression =
+        if originalExpression.Contains('\n') then
+            let newline = if batchFile.Source.Contains("\r\n", StringComparison.Ordinal) then "\r\n" else "\n"
+            let conditionalIndent = String(' ', first.MutationSiteRange.StartColumn + 1)
+            let branchIndent = String(' ', first.MutationSiteRange.StartColumn + 4)
+            let indentBranch (expression: string) =
+                let lines = expression.Replace("\r\n", "\n").Split('\n')
+                lines
+                |> Array.mapi (fun index line ->
+                    let branchLine = if index = 0 then "(" + line else line
+                    let branchLine = if index = lines.Length - 1 then branchLine + ")" else branchLine
+                    branchIndent + branchLine)
+                |> String.concat newline
+
+            let rec buildConditional (expressions: MutatedExpressionWithActivationId list) =
+                match expressions with
+                | [] -> indentBranch originalExpression
+                | mutatedExpressionWithActivationId :: remaining ->
+                    let fallback =
+                        match remaining with
+                        | [] -> $"else{newline}{indentBranch originalExpression}"
+                        | _ -> "else " + buildConditional remaining
+                    $"if System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{mutatedExpressionWithActivationId.ActivationId}\" then{newline}{indentBranch mutatedExpressionWithActivationId.MutatedExpression}{newline}{conditionalIndent}{fallback}"
+
+            "(" + buildConditional mutatedExpressions + ")"
+        else
+            let rec buildConditional (expressions: MutatedExpressionWithActivationId list) =
+                match expressions with
+                | [] -> $"({originalExpression})"
+                | mutatedExpressionWithActivationId :: remaining ->
+                    $"if System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{mutatedExpressionWithActivationId.ActivationId}\" then ({mutatedExpressionWithActivationId.MutatedExpression}) else {buildConditional remaining}"
+
+            "(" + buildConditional mutatedExpressions + ")"
+
+    { StartOffset = group.StartOffset
+      EndOffset = group.EndOffset
+      CandidateIds = group.Candidates |> List.map (fun located -> located.CandidateWithActivationId.Candidate.Id)
+      CandidateExpressions = mutatedExpressions
+      CandidateLocationRanges = []
+      ReplacementText = leadingWhitespace + guardedExpression + trailingWhitespace }
+
+let private applyMutationsWithNestedSites (categoryName: string) (selectorEnvironmentVariable: string) (candidateReplacement:
+        SourceFileWithMutationCandidates -> Mutation -> string -> string) (batchFile:
+        SourceFileWithMutationCandidates) : string =
+    let locatedCandidates = locateNestedSiteMutationRanges categoryName batchFile
+    let groups = groupNestedSiteMutationRanges locatedCandidates
+    validateNestedSiteGroups categoryName batchFile groups
+    let rootGroups = findRootNestedSiteGroups groups
+    let rootRewrites =
+        rootGroups
+        |> List.map (renderNestedSiteGroup categoryName selectorEnvironmentVariable candidateReplacement batchFile groups)
+
+    applyMutationRewrites batchFile.Source rootRewrites
 
 let private locateCandidateRewriteRanges (batchFile: SourceFileWithMutationCandidates) =
         batchFile.Candidates

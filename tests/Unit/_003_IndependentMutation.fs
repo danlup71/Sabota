@@ -747,6 +747,19 @@ let ``nested-site mutation allows nested shared boundaries and disjoint ranges``
         Assert.Contains(expectedSelector, rewrittenSource)
 
 [<Fact>]
+let ``nested-site mutation preserves exact output for nested and disjoint sites`` () =
+    let file = "nested-disjoint-sites.fs"
+    let source = "  aa+bb+cc  dd+ee  "
+    let batchFile = createArithmeticBatchFile file source [ (1, 2, 10); (2, 5, 7); (3, 12, 17) ]
+
+    let rewrittenSource = applyMutations batchFile
+
+    let expectedSource =
+        "  (if System.Environment.GetEnvironmentVariable(\"SABOTA_ARITHMETIC\") = \"1\" then (mutated-1) else (aa+(if System.Environment.GetEnvironmentVariable(\"SABOTA_ARITHMETIC\") = \"2\" then (mutated-2) else (bb))+cc))  (if System.Environment.GetEnvironmentVariable(\"SABOTA_ARITHMETIC\") = \"3\" then (mutated-3) else (dd+ee))  "
+
+    Assert.Equal(expectedSource, rewrittenSource)
+
+[<Fact>]
 let ``23. when Boolean candidates are discovered from source, rewrite selectors are valid F#`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
