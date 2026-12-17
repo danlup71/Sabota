@@ -920,7 +920,7 @@ let private createRewrittenSource (edits: MutationRewrite list) (batchFile: Sour
         + edit.ReplacementText
         + source.Substring(edit.EndOffset)) batchFile.Source
 
-let private tryLocateCandidateConditional
+let private tryLocateMutationBranchInRewrittenSource
     (selectorEnvironmentVariable: string)
     (edit: MutationRewrite)
     (offsetShift: int)
@@ -968,14 +968,14 @@ let private collectCustomPatternLocations (edit: MutationRewrite) (offsetShift: 
     let patternLocations = mapCustomPatternLocationsToRewrittenSource edit offsetShift
     List.append (List.rev patternLocations) locations
 
-let private collectConditionalCandidateLocations
-    (selectorEnvironmentVariable: string)
+let private collectMutationBranchLocations
+    (selectorEnvironmentVariableName: string)
     (edit: MutationRewrite)
     (offsetShift: int)
     (locations: RewrittenCandidateLocation list) =
     let branchLocations =
         edit.CandidateExpressions
-        |> List.choose (tryLocateCandidateConditional selectorEnvironmentVariable edit offsetShift)
+        |> List.choose (tryLocateMutationBranchInRewrittenSource selectorEnvironmentVariableName edit offsetShift)
 
     List.append (List.rev branchLocations) locations
 
@@ -997,7 +997,7 @@ let private locateCandidatesInRewrittenSource (selectorEnvironmentVariable: stri
                     | [ indexedCandidate ] ->
                         locateSingleCandidateRewrite indexedCandidate edit offsetShift :: locations
                     | _ ->
-                        collectConditionalCandidateLocations selectorEnvironmentVariable edit offsetShift locations
+                        collectMutationBranchLocations selectorEnvironmentVariable edit offsetShift locations
 
             let replacedLength = edit.EndOffset - edit.StartOffset
             offsetShift + edit.ReplacementText.Length - replacedLength, locations
