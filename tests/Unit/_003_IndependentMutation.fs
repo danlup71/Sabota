@@ -759,6 +759,94 @@ let ``nested-site mutation preserves exact output for nested and disjoint sites`
 
     Assert.Equal(expectedSource, rewrittenSource)
 
+[<Theory>]
+[<InlineData("\n")>]
+[<InlineData("\r\n")>]
+let ``nested-site mutation preserves exact multiline output and source line endings`` (newline: string) =
+    let file = "nested-multiline-sites.fs"
+    let source = $"first +{newline}    second"
+    let parentRange = Range.mkRange file (Position.mkPos 1 0) (Position.mkPos 2 10)
+    let childRange = Range.mkRange file (Position.mkPos 2 4) (Position.mkPos 2 10)
+    let createCandidate id range original replacement : Mutation =
+        { Id = id
+          Kind = BuiltIn BuiltInMutation.ReturnListValueToEmpty
+          File = file
+          Range = range
+          MutationSiteRange = Some range
+          CustomMatchClauseContext = None
+          CustomUnionTypeName = None
+          Original = original
+          Replacement = replacement
+          SurvivorInterpretation = "The tests did not detect the ReturnListValue mutation." }
+    let batchFile =
+        assignRuntimeIndices
+            [ { File = file
+                Source = source
+                Candidates =
+                    [ createCandidate 1 parentRange source "mutated-1"
+                      createCandidate 2 childRange "second" "mutated-2" ] } ]
+        |> List.head
+
+    let rewrittenSource = applyMutations batchFile
+    let selector = getMutationSelectorEnvironmentVariable ReturnListValue
+    let expectedSource =
+        $"(if System.Environment.GetEnvironmentVariable(\"{selector}\") = \"1\" then{newline}    (mutated-1){newline} else{newline}    (first +{newline}        (if System.Environment.GetEnvironmentVariable(\"{selector}\") = \"2\" then (mutated-2) else (second))))"
+
+    Assert.Equal(expectedSource, rewrittenSource)
+
+[<Theory>]
+[<InlineData("\n")>]
+[<InlineData("\r\n")>]
+let ``custom mutation preserves exact multiline alternatives and their source locations`` (newline: string) =
+    let file = "custom-multiline-alternatives.fs"
+    let source = $"alpha +{newline}    beta"
+    let siteRange = Range.mkRange file (Position.mkPos 1 0) (Position.mkPos 2 8)
+    let createCandidate id name replacement : Mutation =
+        { Id = id
+          Kind = MutationKind.Custom name
+          File = file
+          Range = siteRange
+          MutationSiteRange = Some siteRange
+          CustomMatchClauseContext = None
+          CustomUnionTypeName = Some "Product.Choice"
+          Original = source
+          Replacement = replacement
+          SurvivorInterpretation = "The tests did not detect the custom mutation." }
+    let candidates =
+        [ createCandidate 1 "AlphaToBeta" "beta"
+          createCandidate 2 "BetaToGamma" "gamma" ]
+    let batchFile = assignRuntimeIndices [ { File = file; Source = source; Candidates = candidates } ] |> List.head
+
+    let rewrittenFile = applyCustomMutationsWithLocations batchFile
+    let selector = getMutationSelectorEnvironmentVariable MutationCategory.Custom
+    let expectedSource =
+        $"(if System.Environment.GetEnvironmentVariable(\"{selector}\") = \"1\" then{newline}    (beta){newline} else if System.Environment.GetEnvironmentVariable(\"{selector}\") = \"2\" then{newline}    (gamma){newline} else{newline}    (alpha +{newline}        beta))"
+    Assert.Equal(expectedSource, rewrittenFile.Source)
+    Assert.Equal(expectedSource, applyMutations batchFile)
+    Assert.Equal<int list>([ 1; 2 ], rewrittenFile.CandidateLocations |> List.map _.ActivationId)
+
+    let sourceMap = { File = file; RewrittenSource = rewrittenFile }
+    for location in rewrittenFile.CandidateLocations do
+        let generatedExpression = rewrittenFile.Source.Substring(location.StartOffset, location.EndOffset - location.StartOffset)
+        let expectedReplacement = if location.ActivationId = 1 then "beta" else "gamma"
+        Assert.Contains(expectedReplacement, generatedExpression)
+
+        let prefix = rewrittenFile.Source.Substring(0, location.StartOffset)
+        let line = prefix |> Seq.filter ((=) '\n') |> Seq.length |> (+) 1
+        let column = location.StartOffset - prefix.LastIndexOf('\n')
+        let diagnostic: CompilerDiagnostic =
+            { FilePath = file
+              StartLine = line
+              StartColumn = column
+              EndLine = None
+              EndColumn = None
+              Severity = "error"
+              Code = "FS0001"
+              Message = "Candidate branch has an incompatible type."
+              RawText = "custom-multiline-alternatives.fs(1,1): error FS0001: Candidate branch has an incompatible type." }
+
+        Assert.Equal(AttributedToCandidate location.ActivationId, attributeCompilerDiagnostic Environment.CurrentDirectory [ sourceMap ] diagnostic)
+
 [<Fact>]
 let ``23. when Boolean candidates are discovered from source, rewrite selectors are valid F#`` () =
     // Arrange

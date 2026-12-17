@@ -518,6 +518,46 @@ let private applyMutationRewrites (source: string) (rewrites: MutationRewrite li
         + edit.ReplacementText
         + current.Substring(edit.EndOffset)) source
 
+let private renderMutationSelectionExpression
+    (selectorEnvironmentVariable: string)
+    (source: string)
+    (mutationSiteStartColumn: int)
+    (originalExpression: string)
+    (mutatedExpressions: MutatedExpressionWithActivationId list)
+    : string =
+    if originalExpression.Contains('\n') then
+        let newline = if source.Contains("\r\n", StringComparison.Ordinal) then "\r\n" else "\n"
+        let conditionalIndent = String(' ', mutationSiteStartColumn + 1)
+        let branchIndent = String(' ', mutationSiteStartColumn + 4)
+        let indentBranch (expression: string) =
+            let lines = expression.Replace("\r\n", "\n").Split('\n')
+            lines
+            |> Array.mapi (fun index line ->
+                let branchLine = if index = 0 then "(" + line else line
+                let branchLine = if index = lines.Length - 1 then branchLine + ")" else branchLine
+                branchIndent + branchLine)
+            |> String.concat newline
+
+        let rec buildConditional (expressions: MutatedExpressionWithActivationId list) =
+            match expressions with
+            | [] -> indentBranch originalExpression
+            | mutatedExpressionWithActivationId :: remaining ->
+                let fallback =
+                    match remaining with
+                    | [] -> $"else{newline}{indentBranch originalExpression}"
+                    | _ -> "else " + buildConditional remaining
+                $"if System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{mutatedExpressionWithActivationId.ActivationId}\" then{newline}{indentBranch mutatedExpressionWithActivationId.MutatedExpression}{newline}{conditionalIndent}{fallback}"
+
+        "(" + buildConditional mutatedExpressions + ")"
+    else
+        let rec buildConditional (expressions: MutatedExpressionWithActivationId list) =
+            match expressions with
+            | [] -> $"({originalExpression})"
+            | mutatedExpressionWithActivationId :: remaining ->
+                $"if System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{mutatedExpressionWithActivationId.ActivationId}\" then ({mutatedExpressionWithActivationId.MutatedExpression}) else {buildConditional remaining}"
+
+        "(" + buildConditional mutatedExpressions + ")"
+
 let rec private renderNestedSiteGroup
     (categoryName: string)
     (selectorEnvironmentVariable: string)
@@ -580,38 +620,12 @@ let rec private renderNestedSiteGroup
         else originalSource.Substring(originalSource.Length - trailingWhitespaceLength)
 
     let guardedExpression =
-        if originalExpression.Contains('\n') then
-            let newline = if batchFile.Source.Contains("\r\n", StringComparison.Ordinal) then "\r\n" else "\n"
-            let conditionalIndent = String(' ', first.MutationSiteRange.StartColumn + 1)
-            let branchIndent = String(' ', first.MutationSiteRange.StartColumn + 4)
-            let indentBranch (expression: string) =
-                let lines = expression.Replace("\r\n", "\n").Split('\n')
-                lines
-                |> Array.mapi (fun index line ->
-                    let branchLine = if index = 0 then "(" + line else line
-                    let branchLine = if index = lines.Length - 1 then branchLine + ")" else branchLine
-                    branchIndent + branchLine)
-                |> String.concat newline
-
-            let rec buildConditional (expressions: MutatedExpressionWithActivationId list) =
-                match expressions with
-                | [] -> indentBranch originalExpression
-                | mutatedExpressionWithActivationId :: remaining ->
-                    let fallback =
-                        match remaining with
-                        | [] -> $"else{newline}{indentBranch originalExpression}"
-                        | _ -> "else " + buildConditional remaining
-                    $"if System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{mutatedExpressionWithActivationId.ActivationId}\" then{newline}{indentBranch mutatedExpressionWithActivationId.MutatedExpression}{newline}{conditionalIndent}{fallback}"
-
-            "(" + buildConditional mutatedExpressions + ")"
-        else
-            let rec buildConditional (expressions: MutatedExpressionWithActivationId list) =
-                match expressions with
-                | [] -> $"({originalExpression})"
-                | mutatedExpressionWithActivationId :: remaining ->
-                    $"if System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{mutatedExpressionWithActivationId.ActivationId}\" then ({mutatedExpressionWithActivationId.MutatedExpression}) else {buildConditional remaining}"
-
-            "(" + buildConditional mutatedExpressions + ")"
+        renderMutationSelectionExpression
+            selectorEnvironmentVariable
+            batchFile.Source
+            first.MutationSiteRange.StartColumn
+            originalExpression
+            mutatedExpressions
 
     { StartOffset = group.StartOffset
       EndOffset = group.EndOffset
@@ -880,42 +894,12 @@ let private createMutationRewrites locatedCandidates batchFile selectorEnvironme
             |> Option.map (renderCustomMatchClauses batchFile first sameSiteCandidates selectorEnvironmentVariable)
 
         let guardedExpression =
-            if originalExpression.Contains('\n') then
-                let newline = if batchFile.Source.Contains("\r\n", StringComparison.Ordinal) then "\r\n" else "\n"
-                let conditionalIndent = String(' ', first.MutationSiteRange.StartColumn + 1)
-                let branchIndent = String(' ', first.MutationSiteRange.StartColumn + 4)
-                let indentBranch (expression: string) =
-                    let lines = expression.Replace("\r\n", "\n").Split('\n')
-                    lines
-                    |> Array.mapi (fun index line ->
-                        let branchLine =
-                            if index = 0 then "(" + line
-                            else line
-                        let branchLine =
-                            if index = lines.Length - 1 then branchLine + ")"
-                            else branchLine
-                        branchIndent + branchLine)
-                    |> String.concat newline
-
-                let rec buildConditional (expressions: MutatedExpressionWithActivationId list) =
-                    match expressions with
-                    | [] -> indentBranch originalExpression
-                    | mutatedExpressionWithActivationId :: remaining ->
-                        let fallback =
-                            match remaining with
-                            | [] -> $"else{newline}{indentBranch originalExpression}"
-                            | _ -> "else " + buildConditional remaining
-                        $"if System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{mutatedExpressionWithActivationId.ActivationId}\" then{newline}{indentBranch mutatedExpressionWithActivationId.MutatedExpression}{newline}{conditionalIndent}{fallback}"
-
-                "(" + buildConditional mutatedExpressions + ")"
-            else
-                let rec buildConditional (expressions: MutatedExpressionWithActivationId list) =
-                    match expressions with
-                    | [] -> $"({originalExpression})"
-                    | mutatedExpressionWithActivationId :: remaining ->
-                        $"if System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\") = \"{mutatedExpressionWithActivationId.ActivationId}\" then ({mutatedExpressionWithActivationId.MutatedExpression}) else {buildConditional remaining}"
-
-                "(" + buildConditional mutatedExpressions + ")"
+            renderMutationSelectionExpression
+                selectorEnvironmentVariable
+                batchFile.Source
+                first.MutationSiteRange.StartColumn
+                originalExpression
+                mutatedExpressions
 
         { StartOffset = first.StartOffset
           EndOffset = first.EndOffset
