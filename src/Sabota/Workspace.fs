@@ -150,8 +150,7 @@ let private makeCustomMutationBuildState (context: CustomMutationBuildContext) (
     let failedRuntimeIndexes = failedRuntimeIndexes |> List.distinct |> List.sort
     { ActiveBatchFiles = activeCustomMutationBatchFiles context.BatchFiles (context.AllRuntimeIndexes |> List.filter (fun index -> not (List.contains index failedRuntimeIndexes)))
       FailedRuntimeIndexes = failedRuntimeIndexes
-      FailedResults = failedResults |> List.sortBy _.MutationId
-      RequiresFinalBuild = false }
+      FailedResults = failedResults |> List.sortBy _.MutationId }
 
 let private diagnosticTextForRuntimeIndex runtimeIndex attributions =
     attributions
@@ -310,30 +309,6 @@ let buildCustomMutationBatchUntilCompiles (solutionRoot: string) (workFolder: st
         SourceFileWithMutationCandidates list) (collector: TimingCollector) : Result<CustomMutationBuildState, string> =
     buildCustomMutationBatchUntilCompilesWith buildMutationBatch solutionRoot workFolder solutionDir testProject timeoutSeconds batchFiles collector
 
-let buildFinalCustomMutationBatchWith (buildBatch: string -> string -> int -> TimingCollector -> RunnerBatchResult) (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (originalBatchFiles:
-        SourceFileWithMutationCandidates list) (collector: TimingCollector) (buildState: CustomMutationBuildState) : Result<CustomMutationBuildState, string> =
-    if not buildState.RequiresFinalBuild || List.isEmpty buildState.ActiveBatchFiles then
-        Result.Ok { buildState with RequiresFinalBuild = false }
-    else
-        let _, _, buildResult =
-            let runtimeIndexes = buildState.ActiveBatchFiles |> List.collect (fun batchFile -> batchFile.Candidates |> List.map _.
-                                                                                                                           ActivationId
-            )
-            let failedRuntimeIndexes = String.Join(", ", buildState.FailedRuntimeIndexes)
-            let buildReason =
-                $"Final custom survivor build before mutation tests; compiling {runtimeIndexes.Length} active candidates and excluding confirmed failures [{failedRuntimeIndexes}]."
-            buildCustomMutationAttemptWith buildBatch solutionRoot workFolder solutionDir testProject timeoutSeconds originalBatchFiles buildState.ActiveBatchFiles buildReason collector
-
-        match buildResult.Failure with
-        | None -> Result.Ok { buildState with RequiresFinalBuild = false }
-        | Some outcome ->
-            let output = capturedBuildOutput buildResult
-            Result.Error $"Final custom survivor batch build failed ({outcome}); no custom mutation tests were run.{Environment.NewLine}{output}"
-
-let buildFinalCustomMutationBatch (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (originalBatchFiles:
-        SourceFileWithMutationCandidates list) (collector: TimingCollector) (buildState: CustomMutationBuildState) : Result<CustomMutationBuildState, string> =
-    buildFinalCustomMutationBatchWith buildMutationBatch solutionRoot workFolder solutionDir testProject timeoutSeconds originalBatchFiles collector buildState
-
 let private categoryWorkspaceFolderName category =
     let environmentVariableName = getMutationSelectorEnvironmentVariable category
     let categoryName = environmentVariableName.Substring("SABOTA_".Length)
@@ -376,7 +351,6 @@ let private runCategoryBatchForCustom (workspace: Workspace) (collector: TimingC
 
         let buildStateResult =
             buildCustomMutationBatchUntilCompiles workspace.Config.SolutionRoot categoryWorktree.Folder categoryWorktree.SolutionDir categoryWorktree.TestProject workspace.Config.TimeoutSeconds batchFiles collector
-            |> Result.bind (buildFinalCustomMutationBatch workspace.Config.SolutionRoot categoryWorktree.Folder categoryWorktree.SolutionDir categoryWorktree.TestProject workspace.Config.TimeoutSeconds batchFiles collector)
             |> Result.mapError GenericError
 
         match buildStateResult with

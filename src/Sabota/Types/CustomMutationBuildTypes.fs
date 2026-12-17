@@ -9,14 +9,12 @@ open Sabota.Types.AliasTypes
 type CustomMutationBuildState =
     { ActiveBatchFiles: SourceFileWithMutationCandidates list
       FailedRuntimeIndexes: ActivationId list
-      FailedResults: MutationResult list
-      RequiresFinalBuild: bool }
+      FailedResults: MutationResult list }
     
     static member Empty() =
         { ActiveBatchFiles = []
           FailedRuntimeIndexes = []
-          FailedResults = []
-          RequiresFinalBuild = false }
+          FailedResults = [] }
 
 type CustomMutationBuildFailure =
     { RuntimeIndex: ActivationId

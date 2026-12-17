@@ -1282,7 +1282,6 @@ let ``42. custom recovery attributes compiler errors on generated match-pattern 
 
             Assert.Equal<int list>([ 1; 2; 3 ], buildState.FailedRuntimeIndexes)
             Assert.Empty(buildState.ActiveBatchFiles)
-            Assert.False(buildState.RequiresFinalBuild)
             Assert.Equal<int list>([ 1; 2; 3 ], buildState.FailedResults |> List.map _.MutationId)
             Assert.All(buildState.FailedResults, fun failedResult ->
                 Assert.Equal(MutationStatus.BuildFailed, failedResult.Outcome.Status)
@@ -1703,30 +1702,9 @@ let ``48. custom recovery removes only implicated candidates as later diagnostic
             Assert.Equal<int list>([ 3 ], recoveryState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.
                                                                                                              ActivationId
                 )
-            Assert.False(recoveryState.RequiresFinalBuild)
-
-            let finalBuild =
-                buildFinalCustomMutationBatchWith
-                    buildBatch
-                    workspace.SolutionRoot
-                    workspace.WorkFolder
-                    workspace.WorkSolutionDir
-                    workspace.TestProject
-                    60
-                    batchFiles
-                    (instrumentCreateTimeCollector ())
-                    recoveryState
-
-            match finalBuild with
-            | Result.Error error -> Assert.Fail($"Expected final survivor build to succeed: {error}")
-            | Result.Ok buildState ->
-                Assert.Equal<int list>([ 1; 2 ], buildState.FailedRuntimeIndexes)
-                Assert.Equal<int list>([ 3 ], buildState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.
-                                                                                                              ActivationId
-                    )
-                Assert.Equal<int list>([ 1; 2 ], buildState.FailedResults |> List.map _.MutationId)
-                Assert.Contains("let first = Alpha", buildState.FailedResults.Head.PreviewOriginal)
-                Assert.Contains("let second = Beta", buildState.FailedResults[1].PreviewOriginal)
+            Assert.Equal<int list>([ 1; 2 ], recoveryState.FailedResults |> List.map _.MutationId)
+            Assert.Contains("let first = Alpha", recoveryState.FailedResults.Head.PreviewOriginal)
+            Assert.Contains("let second = Beta", recoveryState.FailedResults[1].PreviewOriginal)
 
             Assert.Equal<int list list>([ [ 1; 2; 3 ]; [ 2; 3 ]; [ 3 ] ], List.ofSeq attempts)
     finally
@@ -1795,7 +1773,6 @@ let ``49. custom recovery keeps unrelated candidates with unresolved DU identity
             Assert.Equal<int list>([ 2; 3 ], recoveryState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.
                                                                                                                 ActivationId
                 )
-            Assert.False(recoveryState.RequiresFinalBuild)
             Assert.Equal<int list list>([ [ 1; 2; 3 ]; [ 2; 3 ] ], List.ofSeq attempts)
     finally
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
@@ -1890,7 +1867,6 @@ let ``50. custom recovery reports failures from separate sites on the same DU`` 
                 )
             Assert.Equal<int list>([ 1; 2; 3 ], recoveryState.FailedResults |> List.map _.MutationId)
             Assert.All(recoveryState.FailedResults, fun result -> Assert.Equal(MutationStatus.BuildFailed, result.Outcome.Status))
-            Assert.False(recoveryState.RequiresFinalBuild)
             Assert.Equal<int list list>([ [ 1; 2; 3; 4; 5 ]; [ 4; 5 ] ], List.ofSeq attempts)
     finally
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
@@ -1972,7 +1948,6 @@ let ``51. custom recovery triages failures at separate sites even when they shar
                                                                                                              ActivationId
                 )
             Assert.Equal<int list>([ 1; 2; 4 ], recoveryState.FailedResults |> List.map _.MutationId)
-            Assert.False(recoveryState.RequiresFinalBuild)
             Assert.Equal<int list list>([ [ 1; 2; 3; 4 ]; [ 3 ] ], List.ofSeq attempts)
     finally
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
@@ -2050,7 +2025,6 @@ let ``52. custom recovery removes every diagnostic-mapped candidate across match
                 )
             Assert.Equal<int list>([ 1; 3; 5 ], recoveryState.FailedResults |> List.map _.MutationId)
             Assert.All(recoveryState.FailedResults, fun result -> Assert.Equal(MutationStatus.BuildFailed, result.Outcome.Status))
-            Assert.False(recoveryState.RequiresFinalBuild)
             let expectedAttempts =
                 [ [ 1; 2; 3; 4; 5; 6; 7 ]
                   [ 2; 4; 6; 7 ] ]
@@ -2116,7 +2090,6 @@ let ``53. custom recovery does not reintroduce failed alternatives from the same
         match result with
         | Result.Error error -> Assert.Fail($"Expected the combined remaining alternatives to compile: {error}")
         | Result.Ok buildState ->
-            Assert.False(buildState.RequiresFinalBuild)
             Assert.Equal<int list>([ 1; 2 ], buildState.FailedRuntimeIndexes)
             Assert.Equal<int list>([ 3 ], buildState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.
                                                                                                           ActivationId)
@@ -2160,6 +2133,71 @@ let ``54. custom recovery stops when a compiler diagnostic cannot be mapped`` ()
             Assert.Contains("could not be attributed safely", error)
             Assert.Contains("Outside.fs(1,1): error FS0001", error)
             Assert.Equal(1, buildCount)
+    finally
+        TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
+
+[<Fact>]
+let ``55. successful initial custom build returns active candidates after one build`` () =
+    let workspace = createCustomRecoveryTestWorkspace ()
+    let mutable buildCount = 0
+    let buildBatch _testProject _workingDirectory _timeoutSeconds _collector =
+        buildCount <- buildCount + 1
+        { Failure = None
+          StandardOutput = ""
+          StandardError = ""
+          Diagnostics = [] }
+
+    try
+        let result =
+            buildCustomMutationBatchUntilCompilesWith
+                buildBatch
+                workspace.SolutionRoot
+                workspace.WorkFolder
+                workspace.WorkSolutionDir
+                workspace.TestProject
+                60
+                workspace.BatchFiles
+                (instrumentCreateTimeCollector ())
+
+        match result with
+        | Result.Error error -> Assert.Fail($"Expected the initial custom batch to compile: {error}")
+        | Result.Ok buildState ->
+            Assert.Empty(buildState.FailedRuntimeIndexes)
+            Assert.Equal<int list>([ 1; 2; 3 ], buildState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.ActivationId)
+            Assert.Equal(1, buildCount)
+            let rewrittenSource = File.ReadAllText(Path.Combine(workspace.WorkSolutionDir, "Use.fs"))
+            Assert.Contains("SABOTA_CUSTOM", rewrittenSource)
+    finally
+        TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
+
+[<Fact>]
+let ``56. custom batch with no candidates skips build and leaves work source unchanged`` () =
+    let workspace = createCustomRecoveryTestWorkspace ()
+    let mutable buildCount = 0
+    let buildBatch _testProject _workingDirectory _timeoutSeconds _collector =
+        buildCount <- buildCount + 1
+        failwith "The compiler must not run when there are no custom mutation candidates."
+
+    try
+        let result =
+            buildCustomMutationBatchUntilCompilesWith
+                buildBatch
+                workspace.SolutionRoot
+                workspace.WorkFolder
+                workspace.WorkSolutionDir
+                workspace.TestProject
+                60
+                []
+                (instrumentCreateTimeCollector ())
+
+        match result with
+        | Result.Error error -> Assert.Fail($"Expected an empty custom batch to complete without building: {error}")
+        | Result.Ok buildState ->
+            Assert.Empty(buildState.ActiveBatchFiles)
+            Assert.Empty(buildState.FailedRuntimeIndexes)
+            Assert.Empty(buildState.FailedResults)
+            Assert.Equal(0, buildCount)
+            Assert.Equal(workspace.BatchFiles.Head.Source, File.ReadAllText(Path.Combine(workspace.WorkSolutionDir, "Use.fs")))
     finally
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
