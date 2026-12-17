@@ -683,6 +683,116 @@ let private createMutatedCustomPatterns
 
         indexedCandidate, replacementPattern)
 
+let private renderCustomMatchClauses
+    (batchFile: SourceFileWithMutationCandidates)
+    (first: MutationWithRewriteRange)
+    (sameSiteCandidates: MutationWithRewriteRange list)
+    (selectorEnvironmentVariable: string)
+    (context: CustomMatchClauseContext) =
+    let hasDifferentClauseContext located =
+        match located.CandidateWithActivationId.Candidate.CustomMatchClauseContext with
+        | Some candidateContext ->
+            candidateContext.PatternRange <> context.PatternRange
+            || candidateContext.ResultRange <> context.ResultRange
+            || candidateContext.GuardRange <> context.GuardRange
+        | None -> true
+
+    if sameSiteCandidates |> List.exists hasDifferentClauseContext then
+        invalidArg (nameof batchFile) $"Custom pattern candidates in '{batchFile.File}' do not share one match-clause context."
+
+    let patternEndOffset = sourceOffset batchFile.Source context.PatternRange.EndLine context.PatternRange.EndColumn
+    let resultStartOffset = sourceOffset batchFile.Source context.ResultRange.StartLine context.ResultRange.StartColumn
+    let resultEndOffset = sourceOffset batchFile.Source context.ResultRange.EndLine context.ResultRange.EndColumn
+    if patternEndOffset > resultStartOffset || resultStartOffset >= resultEndOffset || resultEndOffset > first.EndOffset then
+        invalidArg (nameof batchFile) $"Custom pattern mutation {first.CandidateWithActivationId.Candidate.Id} in '{batchFile.File}' has an invalid match-clause body range."
+
+    let patternSource = batchFile.Source.Substring(first.StartOffset, patternEndOffset - first.StartOffset)
+    let bodySource = batchFile.Source.Substring(resultStartOffset, resultEndOffset - resultStartOffset)
+    let beforeBody = batchFile.Source.Substring(patternEndOffset, resultStartOffset - patternEndOffset)
+    let newline = if batchFile.Source.Contains("\r\n", StringComparison.Ordinal) then "\r\n" else "\n"
+    let clauseIndent = String(' ', max 0 (context.PatternRange.StartColumn - 2))
+    let clauseSeparator = newline + clauseIndent + "| "
+
+    let guardParts =
+        match context.GuardRange with
+        | None -> None
+        | Some guardRange ->
+            let guardStart = sourceOffset batchFile.Source guardRange.StartLine guardRange.StartColumn
+            let guardEnd = sourceOffset batchFile.Source guardRange.EndLine guardRange.EndColumn
+            if guardStart < patternEndOffset || guardEnd > resultStartOffset || guardEnd <= guardStart then
+                invalidArg (nameof batchFile) $"Custom pattern mutation {first.CandidateWithActivationId
+                                                                             .Candidate.Id} in '{batchFile.File}' has an invalid existing match guard."
+
+            Some(
+                batchFile.Source.Substring(patternEndOffset, guardStart - patternEndOffset),
+                batchFile.Source.Substring(guardStart, guardEnd - guardStart),
+                batchFile.Source.Substring(guardEnd, resultStartOffset - guardEnd))
+
+    let selectorExpression =
+        $"System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\")"
+
+    let replacementPatterns =
+        createMutatedCustomPatterns batchFile first patternSource patternEndOffset sameSiteCandidates
+
+    let renderClause patternText conditionText =
+        match guardParts with
+        | None ->
+            let prefix = patternText + " when ("
+            prefix + conditionText + ")" + beforeBody + bodySource, prefix.Length
+        | Some(beforeGuard, existingGuard, afterGuard) ->
+            let prefix = patternText + beforeGuard + "(" + existingGuard + ") && ("
+            prefix + conditionText + ")" + afterGuard + bodySource, prefix.Length
+
+    let replacementClauses: (string * RewrittenCandidateLocationReferenced list) list =
+        replacementPatterns
+        |> List.map (fun (indexedCandidate, patternText) ->
+            let condition = $"{selectorExpression} = \"{indexedCandidate.ActivationId}\""
+            let clauseText, conditionStart = renderClause patternText condition
+            clauseText,
+            [ { ActivationId = indexedCandidate.ActivationId
+                StartOffset = 0
+                EndOffset = patternText.Length }
+              { ActivationId = indexedCandidate.ActivationId
+                StartOffset = conditionStart
+                EndOffset = conditionStart + condition.Length } ])
+
+    let fallbackConditions =
+        sameSiteCandidates
+        |> List.map (fun located ->
+            let runtimeIndex = located.CandidateWithActivationId.ActivationId
+            runtimeIndex, $"{selectorExpression} <> \"{runtimeIndex}\"")
+    let fallbackCondition = fallbackConditions |> List.map snd |> String.concat " && "
+    let fallbackClause, fallbackConditionStart = renderClause patternSource fallbackCondition
+    let fallbackLocations =
+        let selectorLocations =
+            fallbackConditions
+            |> List.mapi (fun conditionIndex (activationId, condition) ->
+                let conditionOffset =
+                    fallbackConditions
+                    |> List.take conditionIndex
+                    |> List.sumBy (fun (_, previousCondition) -> previousCondition.Length + 4)
+                { ActivationId = activationId
+                  StartOffset = fallbackConditionStart + conditionOffset
+                  EndOffset = fallbackConditionStart + conditionOffset + condition.Length })
+
+        selectorLocations
+
+    let clauses = replacementClauses @ [ fallbackClause, fallbackLocations ]
+    let replacementText = clauses |> List.map fst |> String.concat clauseSeparator
+    let _, locationRanges =
+        clauses
+        |> List.fold (fun (offset, locations) (clauseText, clauseLocations) ->
+            let shiftedLocations =
+                clauseLocations
+                |> List.map (fun location ->
+                    { location with
+                        StartOffset = offset + location.StartOffset
+                        EndOffset = offset + location.EndOffset })
+            offset + clauseText.Length + clauseSeparator.Length, locations @ shiftedLocations)
+            (0, [])
+
+    replacementText, locationRanges
+
 let private createMutationRewrites locatedCandidates batchFile selectorEnvironmentVariable      =
     locatedCandidates
     |> List.groupBy (candidateRewriteGroupKey batchFile)
@@ -732,114 +842,9 @@ let private createMutationRewrites locatedCandidates batchFile selectorEnvironme
             if trailingWhitespaceLength = 0 then ""
             else originalSource.Substring(originalSource.Length - trailingWhitespaceLength)
 
-        let renderCustomPatternGuard (context: CustomMatchClauseContext) =
-            let hasDifferentClauseContext located =
-                match located.CandidateWithActivationId.Candidate.CustomMatchClauseContext with
-                | Some candidateContext ->
-                    candidateContext.PatternRange <> context.PatternRange
-                    || candidateContext.ResultRange <> context.ResultRange
-                    || candidateContext.GuardRange <> context.GuardRange
-                | None -> true
-
-            if sameSiteCandidates |> List.exists hasDifferentClauseContext then
-                invalidArg (nameof batchFile) $"Custom pattern candidates in '{batchFile.File}' do not share one match-clause context."
-
-            let patternEndOffset = sourceOffset batchFile.Source context.PatternRange.EndLine context.PatternRange.EndColumn
-            let resultStartOffset = sourceOffset batchFile.Source context.ResultRange.StartLine context.ResultRange.StartColumn
-            let resultEndOffset = sourceOffset batchFile.Source context.ResultRange.EndLine context.ResultRange.EndColumn
-            if patternEndOffset > resultStartOffset || resultStartOffset >= resultEndOffset || resultEndOffset > first.EndOffset then
-                invalidArg (nameof batchFile) $"Custom pattern mutation {first.CandidateWithActivationId.Candidate.Id} in '{batchFile.File}' has an invalid match-clause body range."
-
-            let patternSource = batchFile.Source.Substring(first.StartOffset, patternEndOffset - first.StartOffset)
-            let bodySource = batchFile.Source.Substring(resultStartOffset, resultEndOffset - resultStartOffset)
-            let beforeBody = batchFile.Source.Substring(patternEndOffset, resultStartOffset - patternEndOffset)
-            let newline = if batchFile.Source.Contains("\r\n", StringComparison.Ordinal) then "\r\n" else "\n"
-            let clauseIndent = String(' ', max 0 (context.PatternRange.StartColumn - 2))
-            let clauseSeparator = newline + clauseIndent + "| "
-
-            let guardParts =
-                match context.GuardRange with
-                | None -> None
-                | Some guardRange ->
-                    let guardStart = sourceOffset batchFile.Source guardRange.StartLine guardRange.StartColumn
-                    let guardEnd = sourceOffset batchFile.Source guardRange.EndLine guardRange.EndColumn
-                    if guardStart < patternEndOffset || guardEnd > resultStartOffset || guardEnd <= guardStart then
-                        invalidArg (nameof batchFile) $"Custom pattern mutation {first.CandidateWithActivationId
-                                                                                     .Candidate.Id} in '{batchFile.File}' has an invalid existing match guard."
-
-                    Some(
-                        batchFile.Source.Substring(patternEndOffset, guardStart - patternEndOffset),
-                        batchFile.Source.Substring(guardStart, guardEnd - guardStart),
-                        batchFile.Source.Substring(guardEnd, resultStartOffset - guardEnd))
-
-            let selectorExpression =
-                $"System.Environment.GetEnvironmentVariable(\"{selectorEnvironmentVariable}\")"
-
-            let replacementPatterns =
-                createMutatedCustomPatterns batchFile first patternSource patternEndOffset sameSiteCandidates
-
-            let renderClause patternText conditionText =
-                match guardParts with
-                | None ->
-                    let prefix = patternText + " when ("
-                    prefix + conditionText + ")" + beforeBody + bodySource, prefix.Length
-                | Some(beforeGuard, existingGuard, afterGuard) ->
-                    let prefix = patternText + beforeGuard + "(" + existingGuard + ") && ("
-                    prefix + conditionText + ")" + afterGuard + bodySource, prefix.Length
-
-            let replacementClauses: (string * RewrittenCandidateLocationReferenced list) list =
-                replacementPatterns
-                |> List.map (fun (indexedCandidate, patternText) ->
-                    let condition = $"{selectorExpression} = \"{indexedCandidate.ActivationId}\""
-                    let clauseText, conditionStart = renderClause patternText condition
-                    clauseText,
-                    [ { ActivationId = indexedCandidate.ActivationId
-                        StartOffset = 0
-                        EndOffset = patternText.Length }
-                      { ActivationId = indexedCandidate.ActivationId
-                        StartOffset = conditionStart
-                        EndOffset = conditionStart + condition.Length } ])
-
-            let fallbackConditions =
-                sameSiteCandidates
-                |> List.map (fun located ->
-                    let runtimeIndex = located.CandidateWithActivationId.ActivationId
-                    runtimeIndex, $"{selectorExpression} <> \"{runtimeIndex}\"")
-            let fallbackCondition = fallbackConditions |> List.map snd |> String.concat " && "
-            let fallbackClause, fallbackConditionStart = renderClause patternSource fallbackCondition
-            let fallbackLocations =
-                let selectorLocations =
-                    fallbackConditions
-                    |> List.mapi (fun conditionIndex (activationId, condition) ->
-                        let conditionOffset =
-                            fallbackConditions
-                            |> List.take conditionIndex
-                            |> List.sumBy (fun (_, previousCondition) -> previousCondition.Length + 4)
-                        { ActivationId = activationId
-                          StartOffset = fallbackConditionStart + conditionOffset
-                          EndOffset = fallbackConditionStart + conditionOffset + condition.Length })
-
-                selectorLocations
-
-            let clauses = replacementClauses @ [ fallbackClause, fallbackLocations ]
-            let replacementText = clauses |> List.map fst |> String.concat clauseSeparator
-            let _, locationRanges =
-                clauses
-                |> List.fold (fun (offset, locations) (clauseText, clauseLocations) ->
-                    let shiftedLocations =
-                        clauseLocations
-                        |> List.map (fun location ->
-                            { location with
-                                StartOffset = offset + location.StartOffset
-                                EndOffset = offset + location.EndOffset })
-                    offset + clauseText.Length + clauseSeparator.Length, locations @ shiftedLocations)
-                    (0, [])
-
-            replacementText, locationRanges
-
-        let patternGuard =
+        let customMatchClauses =
             first.CandidateWithActivationId.Candidate.CustomMatchClauseContext
-            |> Option.map renderCustomPatternGuard
+            |> Option.map (renderCustomMatchClauses batchFile first sameSiteCandidates selectorEnvironmentVariable)
 
         let guardedExpression =
             if originalExpression.Contains('\n') then
@@ -883,9 +888,9 @@ let private createMutationRewrites locatedCandidates batchFile selectorEnvironme
           EndOffset = first.EndOffset
           CandidateIds = sameSiteCandidates |> List.map (fun located -> located.CandidateWithActivationId.Candidate.Id)
           CandidateExpressions = mutatedExpressions
-          CandidateLocationRanges = patternGuard |> Option.map snd |> Option.defaultValue []
+          CandidateLocationRanges = customMatchClauses |> Option.map snd |> Option.defaultValue []
           ReplacementText =
-            patternGuard
+            customMatchClauses
             |> Option.map fst
             |> Option.defaultValue (leadingWhitespace + guardedExpression + trailingWhitespace) })
     |> List.sortBy (fun edit -> edit.StartOffset)
