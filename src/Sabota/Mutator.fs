@@ -7,8 +7,8 @@ open Sabota.FilesTypes
 open Sabota.MuationDefinitions
 open Sabota.MutationCandidates
 open Sabota.MutationTypes
+open Sabota.DiagnosticTypes
 open Sabota.MutatorTypes
-open Sabota.Types.AliasTypes
 open Sabota.VisitorTypes
 open Sabota.Visitor
 open Sabota.WorkspaceTypes

@@ -12,3 +12,8 @@ type CompilerDiagnostic =
       Code: string
       Message: string
       RawText: string }
+    
+type CompilerDiagnosticAttribution =
+    | AttributedToCandidate of ActivationId
+    | UnmappedDiagnostic
+    | AmbiguousDiagnostic of string    

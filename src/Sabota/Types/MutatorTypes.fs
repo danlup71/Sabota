@@ -17,21 +17,13 @@ type SourceFileWithMutationCandidates =
       Source: SourceCode
       Candidates: MutationWithActivationId list }
 
-/// In this tuple the offset refers to the beginning of the source file
-type RewrittenCandidateLocation =
-    { ActivationId: ActivationId
-      StartOffset: int
-      EndOffset: int }
-
 /// In this tuple the offset refers to the beginning of the ReplacementText range 
 type RewrittenCandidateLocationReferenced =
     { ActivationId: ActivationId
       StartOffset: int
       EndOffset: int }
 
-type RewrittenSourceWithLocations =
-    { Source: SourceCode
-      CandidateLocations: RewrittenCandidateLocation list }
+
 
 type MutatedExpressionWithActivationId =
     { ActivationId: ActivationId
