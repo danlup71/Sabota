@@ -15,11 +15,11 @@ let run() =
 
 match parseArgs (System.Environment.GetCommandLineArgs()) with
 | Help ->
-    printUsage()
+    Sabota.Args.printUsage()
     exit 0
 
 | Version ->
-    printVersion()
+    Sabota.Args.printVersion()
     exit 0
 
 | Init args ->
@@ -39,7 +39,7 @@ match parseArgs (System.Environment.GetCommandLineArgs()) with
             exit 0
 
         | Result.Error err ->
-            printError err
+            Sabota.Args.printError err
             exit 1
     with
     | Sabota.ConfigJson.ConfigLoadException _ -> exit 1
