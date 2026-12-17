@@ -592,6 +592,35 @@ let private createMutationBatchFile (file: string) (source: string) (allowedBuil
     assignRuntimeIndices [ { File = file; Source = source; Candidates = candidates } ]
     |> List.head
 
+let private createArithmeticCandidateWithSiteRange (file: string) (source: string) (id: int) (startOffset: int) (endOffset: int) :
+    Mutation =
+    let range =
+        Range.mkRange
+            file
+            (Position.mkPos 1 startOffset)
+            (Position.mkPos 1 endOffset)
+    let original = source.Substring(startOffset, endOffset - startOffset)
+
+    { Id = id
+      Kind = BuiltIn BuiltInMutation.PlusToMinus
+      File = file
+      Range = range
+      MutationSiteRange = Some range
+      CustomMatchClauseContext = None
+      CustomUnionTypeName = None
+      Original = original
+      Replacement = $"mutated-{id}"
+      SurvivorInterpretation = "The tests did not detect the arithmetic mutation." }
+
+let private createArithmeticBatchFile (file: string) (source: string) (ranges: (int * int * int) list) =
+    let candidates =
+        ranges
+        |> List.map (fun (id, startOffset, endOffset) ->
+            createArithmeticCandidateWithSiteRange file source id startOffset endOffset)
+
+    assignRuntimeIndices [ { File = file; Source = source; Candidates = candidates } ]
+    |> List.head
+
 let private runFSharpScriptWithMutationIndex (scriptPath: string) (category: MutationCategory) (runtimeIndex: string option) =
     let startInfo = ProcessStartInfo()
     startInfo.FileName <- "dotnet"
@@ -674,6 +703,48 @@ let ``22. when candidate source ranges overlap, mutation rewrites fail clearly``
 
     // Assert
     Assert.Contains("overlap", error.Message)
+
+[<Fact>]
+let ``nested-site mutation rejects crossing ranges separated by a nested range`` () =
+    let file = "crossing-nested-sites.fs"
+    let source = "abcdefghijklmnop"
+    let batchFile = createArithmeticBatchFile file source [ (1, 0, 10); (2, 2, 3); (3, 5, 12) ]
+
+    let error = Assert.Throws<ArgumentException>(fun () -> applyMutations batchFile |> ignore)
+
+    Assert.Contains("1 and 3", error.Message)
+    Assert.Contains(file, error.Message)
+
+[<Fact>]
+let ``nested-site mutation rejects identical ranges`` () =
+    let file = "identical-nested-sites.fs"
+    let source = "abcdefgh"
+    let batchFile = createArithmeticBatchFile file source [ (7, 1, 5); (9, 1, 5) ]
+
+    let error = Assert.Throws<ArgumentException>(fun () -> applyMutations batchFile |> ignore)
+
+    Assert.Contains("7 and 9", error.Message)
+    Assert.Contains(file, error.Message)
+
+[<Fact>]
+let ``nested-site mutation allows nested shared boundaries and disjoint ranges`` () =
+    let file = "valid-nested-sites.fs"
+    let source = "abcdefghijklmnopqrst"
+    let batchFile =
+        createArithmeticBatchFile file source
+            [ (1, 0, 12)
+              (2, 0, 9)
+              (3, 3, 9)
+              (4, 3, 6)
+              (5, 12, 15)
+              (6, 16, 19) ]
+
+    let rewrittenSource = applyMutations batchFile
+
+    for candidate in batchFile.Candidates do
+        let expectedSelector =
+            $"GetEnvironmentVariable(\"SABOTA_ARITHMETIC\") = \"{candidate.ActivationId}\""
+        Assert.Contains(expectedSelector, rewrittenSource)
 
 [<Fact>]
 let ``23. when Boolean candidates are discovered from source, rewrite selectors are valid F#`` () =

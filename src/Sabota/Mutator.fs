@@ -415,7 +415,7 @@ let private controlFlowConditionReplacement (batchFile: SourceFileWithMutationCa
     | _ -> invalidArg (nameof batchFile) $"ControlFlow mutation {candidate.Id} in '{batchFile.File}' has an unsupported mutation kind."
 
 // Arithmetic, Conditional, Option, ReturnListValue, and ControlFlow mutations use this path.
-// Their sites can be nested; if overlapping will ever be detected we throw
+// Their sites can be nested, but overlapping ranges must be nested or are rejected.
 let private applyMutationsWithNestedSites (categoryName: string) (selectorEnvironmentVariable: string) (candidateReplacement:
         SourceFileWithMutationCandidates -> Mutation -> string -> string) (batchFile:
         SourceFileWithMutationCandidates) : string =
@@ -457,12 +457,21 @@ let private applyMutationsWithNestedSites (categoryName: string) (selectorEnviro
         && contained.EndOffset <= container.EndOffset
         && (container.StartOffset < contained.StartOffset || contained.EndOffset < container.EndOffset)
 
-    let unsupportedOverlap =
-        groups
-        |> List.pairwise
-        |> List.tryFind (fun (first, second) ->
-            first.EndOffset > second.StartOffset
-            && not (strictlyContains first second || strictlyContains second first))
+    let rec findUnsupportedOverlap remainingGroups =
+        match remainingGroups with
+        | first :: laterGroups ->
+            let conflictingGroup =
+                laterGroups
+                |> List.tryFind (fun second ->
+                    first.EndOffset > second.StartOffset
+                    && not (strictlyContains first second || strictlyContains second first))
+
+            match conflictingGroup with
+            | Some second -> Some (first, second)
+            | None -> findUnsupportedOverlap laterGroups
+        | [] -> None
+
+    let unsupportedOverlap = findUnsupportedOverlap groups
 
     match unsupportedOverlap with
     | Some (first, second) ->
