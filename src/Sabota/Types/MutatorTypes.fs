@@ -45,13 +45,16 @@ type MutationRewrite =
       CandidateLocationRanges: RewrittenCandidateLocationReferenced list
       ReplacementText: CodeFragment }
 
-type LocatedMutation =
+type MutationWithRewriteRange =
     { CandidateWithActivationId: MutationWithActivationId
       MutationSiteRange: FSharp.Compiler.Text.Range
       StartOffset: int
       EndOffset: int }
 
-type LocatedMutationGroup =
+/// TODO danlup: for a custom match clause, the offsets can cover the entire clause, while `MutationSiteRange` covers its pattern.
+/// Also, the current nested-site path creates groups with **one mutation each**. The second name describes the type’s
+/// shape, but we might reconsider whether that group type is needed at all
+type MutationWithRewriteRangeGroup =
     { StartOffset: int
       EndOffset: int
-      Candidates: LocatedMutation list }
+      Candidates: MutationWithRewriteRange list }

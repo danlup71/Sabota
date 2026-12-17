@@ -440,6 +440,8 @@ let private applyMutationsWithNestedSites (categoryName: string) (selectorEnviro
               StartOffset = startOffset
               EndOffset = endOffset })
 
+    // TODO danlup: Each group currently contains one mutation and repeats its offsets.
+    // Consider using located mutations directly; nested sites still require range containment handling.
     let groups =
         locatedCandidates
         |> List.map (fun located ->
@@ -448,7 +450,7 @@ let private applyMutationsWithNestedSites (categoryName: string) (selectorEnviro
               Candidates = [ located ] })
         |> List.sortBy (fun group -> group.StartOffset, group.EndOffset)
 
-    let strictlyContains (container: LocatedMutationGroup) (contained: LocatedMutationGroup) =
+    let strictlyContains (container: MutationWithRewriteRangeGroup) (contained: MutationWithRewriteRangeGroup) =
         container.StartOffset <= contained.StartOffset
         && contained.EndOffset <= container.EndOffset
         && (container.StartOffset < contained.StartOffset || contained.EndOffset < container.EndOffset)
@@ -462,11 +464,11 @@ let private applyMutationsWithNestedSites (categoryName: string) (selectorEnviro
 
     match unsupportedOverlap with
     | Some (first, second) ->
-        let candidateId (group:LocatedMutationGroup) = group.Candidates.Head.CandidateWithActivationId.Candidate.Id
+        let candidateId (group: MutationWithRewriteRangeGroup) = group.Candidates.Head.CandidateWithActivationId.Candidate.Id
         invalidArg (nameof batchFile) $"{categoryName} mutation ranges {candidateId first} and {candidateId second} overlap without nesting in '{batchFile.File}'."
     | None -> ()
 
-    let childGroups (parent: LocatedMutationGroup) =
+    let childGroups (parent: MutationWithRewriteRangeGroup) =
         let containedGroups = groups |> List.filter (strictlyContains parent)
         containedGroups
         |> List.filter (fun child ->
@@ -480,7 +482,7 @@ let private applyMutationsWithNestedSites (categoryName: string) (selectorEnviro
             + edit.ReplacementText
             + current.Substring(edit.EndOffset)) source
 
-    let rec renderGroup (group: LocatedMutationGroup) : MutationRewrite =
+    let rec renderGroup (group: MutationWithRewriteRangeGroup) : MutationRewrite =
         let first = group.Candidates.Head
         let originalSource = batchFile.Source.Substring(group.StartOffset, group.EndOffset - group.StartOffset)
         let children =
@@ -611,7 +613,8 @@ let private locateCandidateRewriteRanges (batchFile: SourceFileWithMutationCandi
               StartOffset = startOffset
               EndOffset = endOffset })
 
-let private candidateRewriteGroupKey (batchFile: SourceFileWithMutationCandidates) (locatedCandidate: LocatedMutation) =
+let private candidateRewriteGroupKey (batchFile: SourceFileWithMutationCandidates) (locatedCandidate:
+        MutationWithRewriteRange) =
     let candidate = locatedCandidate.CandidateWithActivationId.Candidate
     match getCategory candidate.Kind with
     | RelationalReversal ->
@@ -629,10 +632,10 @@ let private candidateRewriteGroupKey (batchFile: SourceFileWithMutationCandidate
 
 let private createMutatedCustomPatterns
     (batchFile: SourceFileWithMutationCandidates)
-    (first: LocatedMutation)
+    (first: MutationWithRewriteRange)
     (patternSource: string)
     (patternEndOffset: int)
-    (sameSiteCandidates: LocatedMutation list) =
+    (sameSiteCandidates: MutationWithRewriteRange list) =
     sameSiteCandidates
     |> List.map (fun located ->
         let indexedCandidate = located.CandidateWithActivationId
