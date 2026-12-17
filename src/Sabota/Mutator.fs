@@ -414,6 +414,8 @@ let private controlFlowConditionReplacement (batchFile: SourceFileWithMutationCa
     | BuiltIn NotConditionToCondition -> stripNotCondition condition
     | _ -> invalidArg (nameof batchFile) $"ControlFlow mutation {candidate.Id} in '{batchFile.File}' has an unsupported mutation kind."
 
+// Arithmetic, Conditional, Option, ReturnListValue, and ControlFlow mutations use this path.
+// Their sites can be nested; if overlapping will ever be detected we throw
 let private applyMutationsWithNestedSites (categoryName: string) (selectorEnvironmentVariable: string) (candidateReplacement:
         SourceFileWithMutationCandidates -> Mutation -> string -> string) (batchFile:
         SourceFileWithMutationCandidates) : string =

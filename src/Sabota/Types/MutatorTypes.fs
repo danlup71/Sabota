@@ -45,6 +45,9 @@ type MutationRewrite =
       CandidateLocationRanges: RewrittenCandidateLocationReferenced list
       ReplacementText: CodeFragment }
 
+// the rewrite ranges identify regions in the **original source**. To attribute custom build errors, Sabota 
+// separately tracks `RewrittenCandidateLocation` ranges in the **rewritten source**
+
 type MutationWithRewriteRange =
     { CandidateWithActivationId: MutationWithActivationId
       MutationSiteRange: FSharp.Compiler.Text.Range
