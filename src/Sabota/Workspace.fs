@@ -335,7 +335,6 @@ let private runTestsForMutationCandidates (categoryWorktree: CategoryWorktree) (
         batchFile.Candidates
         |> List.map (fun indexedCandidate ->
             let candidate = indexedCandidate.Candidate
-            instrumentPrintProgressPrefix progress overallProgress (candidate.Range.StartLine, string candidate.Kind)
 
             let testSw = instrumentStartTracking()
             let testOutcome =
@@ -344,7 +343,7 @@ let private runTestsForMutationCandidates (categoryWorktree: CategoryWorktree) (
                     collector
             testSw.Stop()
 
-            instrumentPrintProgressSuffix progress (testOutcome, testSw)
+            instrumentPrintProgress progress overallProgress (candidate.Range.StartLine, string candidate.Kind) (testOutcome, testSw)
             let outcome = Sabota.Report.mutationOutcomeFromRunnerOutcome candidate.SurvivorInterpretation testOutcome
             Sabota.Report.createMutationResult candidate batchFile.Source outcome))
 

@@ -99,13 +99,9 @@ let private outcomeLabel (outcome: RunnerOutcome) : string * ConsoleColor =
     | RunnerOutcome.OutcomeTestsPassed -> "SURVIVED", ConsoleColor.Red
     | RunnerOutcome.OutcomeTestsTimedOut -> "TIMED OUT", ConsoleColor.Yellow
 
-let internal instrumentPrintProgressPrefix (progress: MutationAnalysisProgress) (overallProgress: MutationAnalysisOverallProgress) (line: int, kind: string) =
+let internal instrumentPrintProgress (progress: MutationAnalysisProgress) (overallProgress: MutationAnalysisOverallProgress) (line: int, kind: string) (outcome: RunnerOutcome, testSw: Stopwatch) =
     progress.TestsCompleted <- progress.TestsCompleted + 1
     overallProgress.AnalyzedCandidates <- overallProgress.AnalyzedCandidates + 1
-    let prefix = $"  [category {progress.TestsCompleted}/{progress.TotalTests} | overall {overallProgress.AnalyzedCandidates}/{overallProgress.TotalCandidates}] ln. {line,-3} {kind,-20} -> "
-    stdWrite prefix
-
-let internal instrumentPrintProgressSuffix (progress: MutationAnalysisProgress) (outcome: RunnerOutcome, testSw: Stopwatch) =
     progress.TotalTestTime <- progress.TotalTestTime + testSw.Elapsed
     let label, color = outcomeLabel outcome
     let avgSeconds = progress.TotalTestTime.TotalSeconds / double progress.TestsCompleted
@@ -117,8 +113,11 @@ let internal instrumentPrintProgressSuffix (progress: MutationAnalysisProgress) 
         else
             0.0
     let lastSeconds = testSw.Elapsed.TotalSeconds
+    let prefix = $"  [category {progress.TestsCompleted}/{progress.TotalTests} | overall {overallProgress.AnalyzedCandidates}/{overallProgress.TotalCandidates}] ln. {line,-3} {kind,-20} -> "
+    let suffix = $" | Last: {formatSecondsToTime lastSeconds} | Avg: {formatSecondsToTime avgSeconds} | ETA: {formatSecondsToTime etaSeconds}"
+    stdWrite prefix
     write color label
-    stdPrint $" | Last: {formatSecondsToTime lastSeconds} | Avg: {formatSecondsToTime avgSeconds} | ETA: {formatSecondsToTime etaSeconds}"
+    stdPrint "%s" suffix
 
 let internal instrumentStartTracking() =
     Stopwatch.StartNew()
