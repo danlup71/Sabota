@@ -144,6 +144,13 @@ let Assert_Exist_File project file (ioMock: IoMockObject) =
     let filePath = ioMock.InMemoryFileSystem.IO.Path.Combine projectDirectory file
     Assert.True(ioMock.InMemoryFileSystem.IO.File.Exists filePath)
 
+let Assert_File_Content project file content (ioMock: IoMockObject) =
+    let projectDirectory =
+        ioMock.InMemoryFileSystem.IO.Path.GetDirectoryName project
+        |> Option.defaultValue ""
+    let filePath = ioMock.InMemoryFileSystem.IO.Path.Combine projectDirectory file
+    Assert.Equal(Some content, ioMock.InMemoryFileSystem.GetFileContent filePath)
+
 let InitializeSource project file (ioMock: IoMockObject) : IoMockObject =
     ioMock.Project <- ioMock.InMemoryFileSystem.IO.Path.Combine Stub.TestSourceDirectory project
     ioMock.File <- ioMock.InMemoryFileSystem.IO.Path.Combine Stub.TestSourceDirectory file

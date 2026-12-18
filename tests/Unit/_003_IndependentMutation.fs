@@ -76,24 +76,18 @@ let ``03. when project is copied to work folder, source files are present`` () =
 [<Fact>]
 let ``04. when project is copied to work folder, file content is preserved`` () =
     // Arrange
-    let ioMock = IoMock.Create()
-    let fileSystem = ioMock.InMemoryFileSystem
-    let sourceDir = @"C:\Projects\Sample1"
-    let sourceProject = fileSystem.IO.Path.Combine sourceDir Stub.TestProjectName
-    let sourceFile = fileSystem.IO.Path.Combine sourceDir Stub.SourceFile1Name
     let originalContent = "let a = true\nlet b = false"
-    fileSystem.AddDirectory sourceDir
-    fileSystem.AddFile sourceProject "<Project/>"
-    fileSystem.AddFile sourceFile originalContent
-    let workFolder = @"C:\Temp\run-123"
+    let ioMock =
+        IoMock.Create()
+        |> IoMock.InitializeSource Stub.TestProjectName Stub.SourceFile1Name
+        |> IoMock.AddDirectory Stub.TestSourceDirectory
+        |> IoMock.AddFileToPrj Stub.TestProjectContent originalContent
 
     // Act
-    let workProject = copyProjectToWorkFolderWithIO fileSystem.IO sourceProject workFolder
-    let workDir = fileSystem.IO.Path.GetDirectoryName workProject |> Option.defaultValue ""
-    let workSourceFile = fileSystem.IO.Path.Combine workDir Stub.SourceFile1Name
+    let workProject = copyProjectToWorkFolderWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestWorkFolder
 
     // Assert
-    Assert.Equal(Some originalContent, fileSystem.GetFileContent workSourceFile)
+    IoMock.Assert_File_Content workProject Stub.SourceFile1Name originalContent ioMock
 
 // --- mapFileToWorkFolder tests ---
 
