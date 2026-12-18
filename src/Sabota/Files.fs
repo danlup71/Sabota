@@ -443,15 +443,161 @@ let buildMutationBatch (filePath: string) (workingDirectory: string) (timeoutSec
       StandardError = error
       Diagnostics = parseCompilerDiagnostics (output + Environment.NewLine + error) }
 
+let private testRunnerFromGlobalJson (workingDirectory: string) : TestRunner option =
+    let globalJsonPath = Path.Combine(workingDirectory, "global.json")
+
+    if not (File.Exists globalJsonPath) then
+        Some VSTest
+    else
+        try
+            use document = System.Text.Json.JsonDocument.Parse(File.ReadAllText globalJsonPath)
+            let root = document.RootElement
+            let mutable testConfiguration = Unchecked.defaultof<System.Text.Json.JsonElement>
+            let mutable runnerElement = Unchecked.defaultof<System.Text.Json.JsonElement>
+
+            if not (root.TryGetProperty("test", &testConfiguration))
+               || not (testConfiguration.TryGetProperty("runner", &runnerElement)) then
+                Some VSTest
+            else
+                match runnerElement.GetString() with
+                | "VSTest" -> Some VSTest
+                | "Microsoft.Testing.Platform" -> Some MicrosoftTestingPlatform
+                | _ -> None
+        with _ ->
+            None
+
+let private tryGetDotnetSdkVersion (runProcess: int -> ProcessStartInfo -> ProcessExecutionOutcome) (workingDirectory: string) (timeoutSeconds: int) :
+    Version option =
+    try
+        let startInfo = ProcessStartInfo()
+        startInfo.FileName <- "dotnet"
+        startInfo.Arguments <- "--version"
+        startInfo.WorkingDirectory <- workingDirectory
+
+        match runProcess timeoutSeconds startInfo with
+        | ProcessExited(0, output, _) ->
+            let versionText = output.Trim()
+            if versionText.Contains("-", StringComparison.Ordinal) then
+                None
+            else
+                match Version.TryParse versionText with
+                | true, version -> Some version
+                | _ -> None
+        | _ -> None
+    with _ ->
+        None
+
+let private tryGetResolvedPackageVersion (filePath: string) (packageName: string) : Version option =
+    try
+        let projectDirectory = Path.GetDirectoryName filePath
+        if String.IsNullOrWhiteSpace projectDirectory then
+            None
+        else
+            let assetsPath = Path.Combine(projectDirectory, "obj", "project.assets.json")
+            if not (File.Exists assetsPath) then
+                None
+            else
+                use document = System.Text.Json.JsonDocument.Parse(File.ReadAllText assetsPath)
+                let mutable libraries = Unchecked.defaultof<System.Text.Json.JsonElement>
+
+                if not (document.RootElement.TryGetProperty("libraries", &libraries)) then
+                    None
+                else
+                    libraries.EnumerateObject()
+                    |> Seq.tryPick (fun library ->
+                        let separatorIndex = library.Name.LastIndexOf('/')
+                        if separatorIndex < 0
+                           || not (String.Equals(library.Name.Substring(0, separatorIndex), packageName, StringComparison.OrdinalIgnoreCase)) then
+                            None
+                        else
+                            let versionText = library.Name.Substring(separatorIndex + 1)
+                            if versionText.Contains("-", StringComparison.Ordinal) then
+                                None
+                            else
+                                match Version.TryParse versionText with
+                                | true, version -> Some version
+                                | _ -> None)
+    with _ ->
+        None
+
+let private packageVersionIsAtLeast (version: Version) (minimumVersion: int * int * int) : bool =
+    let minimumMajor, minimumMinor, minimumBuild = minimumVersion
+    (version.Major, version.Minor, version.Build) >= (minimumMajor, minimumMinor, minimumBuild)
+
+let private supportsXunitVSTestFailFast (filePath: string) : bool =
+    tryGetResolvedPackageVersion filePath "xunit.runner.visualstudio"
+    |> Option.exists (fun version -> packageVersionIsAtLeast version (2, 5, 1))
+
+let private supportsMtpMaximumFailedTests (filePath: string) : bool =
+    tryGetResolvedPackageVersion filePath "Microsoft.Testing.Platform"
+    |> Option.exists (fun version -> packageVersionIsAtLeast version (2, 4, 0))
+
+let private parseTestRunnerOverride (value: string) : TestRunner option =
+    match value.Trim() with
+    | value when String.Equals(value, "VSTest", StringComparison.OrdinalIgnoreCase) -> Some VSTest
+    | value when String.Equals(value, "Microsoft.Testing.Platform", StringComparison.OrdinalIgnoreCase) -> Some MicrosoftTestingPlatform
+    | _ -> None
+
+/// Select fail-fast arguments from the configured runner, resolved SDK, and test adapter.
+let resolveTestExecutionConfigurationWith
+    (runProcess: int -> ProcessStartInfo -> ProcessExecutionOutcome)
+    (getEnvironmentVariable: string -> string option)
+    (filePath: string)
+    (workingDirectory: string)
+    (timeoutSeconds: int)
+    : TestExecutionConfiguration option =
+    if not (File.Exists filePath) then
+        invalidArg (nameof filePath) $"File not found: {filePath}"
+
+    let sdkVersion = lazy (tryGetDotnetSdkVersion runProcess workingDirectory timeoutSeconds)
+    let runnerOverride = getEnvironmentVariable "DOTNET_TEST_RUNNER" |> Option.filter (String.IsNullOrWhiteSpace >> not)
+
+    let selectedRunner =
+        match runnerOverride with
+        | Some value ->
+            match sdkVersion.Value with
+            | Some version when version.Major >= 11 ->
+                parseTestRunnerOverride value
+                |> Option.orElseWith (fun () -> testRunnerFromGlobalJson workingDirectory)
+            | Some _ -> testRunnerFromGlobalJson workingDirectory
+            | None -> None
+        | None -> testRunnerFromGlobalJson workingDirectory
+
+    match selectedRunner with
+    | Some VSTest when supportsXunitVSTestFailFast filePath ->
+        Some
+            { DotnetTestArguments = []
+              TestRunnerArguments = [ "xUnit.StopOnFail=true" ] }
+    | Some MicrosoftTestingPlatform when supportsMtpMaximumFailedTests filePath ->
+        match sdkVersion.Value with
+        | Some version when version.Major >= 11 ->
+            Some
+                { DotnetTestArguments = [ "--maximum-failed-tests"; "1" ]
+                  TestRunnerArguments = [] }
+        | _ -> None
+    | _ -> None
+
+let resolveTestExecutionConfiguration (filePath: string) (workingDirectory: string) (timeoutSeconds: int) :
+    TestExecutionConfiguration option =
+    resolveTestExecutionConfigurationWith runProcessWithTimeout (fun name -> Environment.GetEnvironmentVariable(name) |> Option.ofObj) filePath workingDirectory timeoutSeconds
+
 /// Run one selected candidate against the already-built project containing rewritten mutation source.
-let testMutationWithoutBuildWith (runProcess: int -> string -> ActivationId -> ProcessStartInfo -> ProcessExecutionOutcome) (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: ActivationId) (collector: TimingCollector) :
+let testMutationWithoutBuildWith (executionConfiguration: TestExecutionConfiguration option) (runProcess: int -> string -> ActivationId -> ProcessStartInfo -> ProcessExecutionOutcome) (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: ActivationId) (collector: TimingCollector) :
     RunnerOutcome =
     if not (File.Exists filePath) then
         invalidArg (nameof filePath) $"File not found: {filePath}"
 
     let startInfo = ProcessStartInfo()
     startInfo.FileName <- "dotnet"
-    startInfo.Arguments <- $"test \"{filePath}\" --no-build --no-restore -- --stop-on-fail"  // net.11 --maximum-failed-tests 1
+    let dotnetTestArguments, testRunnerArguments =
+        executionConfiguration
+        |> Option.map (fun configuration -> configuration.DotnetTestArguments, configuration.TestRunnerArguments)
+        |> Option.defaultValue ([], [])
+    let argumentParts =
+        [ $"test \"{filePath}\""; "--no-build"; "--no-restore" ]
+        @ dotnetTestArguments
+        @ (if List.isEmpty testRunnerArguments then [] else "--" :: testRunnerArguments)
+    startInfo.Arguments <- String.concat " " argumentParts
     startInfo.WorkingDirectory <- workingDirectory
 
     let testSw = Stopwatch.StartNew()
@@ -461,9 +607,9 @@ let testMutationWithoutBuildWith (runProcess: int -> string -> ActivationId -> P
 
     classifyNoBuildTestProcessOutcome processOutcome
 
-let testMutationWithoutBuild (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: ActivationId) (collector: TimingCollector) :
+let testMutationWithoutBuild (executionConfiguration: TestExecutionConfiguration option) (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: ActivationId) (collector: TimingCollector) :
     RunnerOutcome =
-    testMutationWithoutBuildWith runProcessWithMutationIndex filePath workingDirectory timeoutSeconds selectorEnvironmentVariable runtimeIndex collector
+    testMutationWithoutBuildWith executionConfiguration runProcessWithMutationIndex filePath workingDirectory timeoutSeconds selectorEnvironmentVariable runtimeIndex collector
 
 /// Build the test project only once after copying the working tree.
 /// This allows using --no-restore during mutation iterations for better performance
@@ -539,38 +685,14 @@ let test (filePath: string) (solutionRoot: string) (timeoutSeconds: int) (splitM
         | None -> ()
         classifyTestProcessOutcome outcome
         
-/// Create a global.json in the work folder with the Microsoft.Testing.Platform test runner opt-in.
-/// This is required for .NET 10 SDK where VSTest target is no longer supported by MTP.
-/// We also merge any SDK settings from the solution's global.json if it exists.
+/// Copy the solution's global.json so worktree commands use the same SDK and test runner selection.
 let copyGlobalJson (solutionRoot: string) (workFolder: string) : unit =
     let targetGlobalJson = Path.Combine(workFolder, "global.json")
     let sourceGlobalJson = Path.Combine(solutionRoot, "global.json")
-    
-    if not (File.Exists targetGlobalJson) then
-    
-        let sdkConfig =
-            if File.Exists sourceGlobalJson then
-                let sourceContent = File.ReadAllText(sourceGlobalJson)
-                // Try to parse and extract SDK settings from the source global.json
-                try
-                    let parsed = System.Text.Json.JsonDocument.Parse(sourceContent)
-                    let sdkElement = parsed.RootElement.GetProperty("sdk")
-                    Some (System.Text.Json.JsonSerializer.Serialize(sdkElement))
-                with
-                | :? System.Text.Json.JsonException -> None
-                | _ -> None
-            else
-                None
-        
-        let json : string =
-            match sdkConfig with
-            | Some sdk ->
-                $"{{\"sdk\":%s{sdk},\"test\":{{\"runner\":\"Microsoft.Testing.Platform\"}}}}"
-            | None ->
-                "{\"test\":{\"runner\":\"Microsoft.Testing.Platform\"}}"
-        
-        File.WriteAllText(targetGlobalJson, json)
-        printColor ConsoleColor.Cyan $"global.json created in work folder: {targetGlobalJson}"
+
+    if not (File.Exists targetGlobalJson) && File.Exists sourceGlobalJson then
+        File.Copy(sourceGlobalJson, targetGlobalJson)
+        printColor ConsoleColor.Cyan $"global.json copied to work folder: {targetGlobalJson}"
         
         
 let normalizePath (workingDirectory: string) (path: string) =

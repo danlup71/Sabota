@@ -131,10 +131,181 @@ let ``07. no-build mutation test failures are never classified as build failures
     try
         let classifyOutput output =
             let runProcess _ _ _ _ = ProcessExited(1, output, "")
-            testMutationWithoutBuildWith runProcess projectPath baseDir 30 "SABOTA_CUSTOM" 43 (
+            testMutationWithoutBuildWith None runProcess projectPath baseDir 30 "SABOTA_CUSTOM" 43 (
                 instrumentCreateTimeCollector ())
 
         Assert.Equal(RunnerOutcome.OutcomeTestsFailed, classifyOutput "Failed: 1 test; error in assertion output")
         Assert.Equal(RunnerOutcome.OutcomeTestsFailed, classifyOutput ("Build FAILED" + Environment.NewLine + "error FS0001: incompatible replacement"))
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``08. VSTest xUnit projects receive the supported RunSettings option`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let projectPath = Path.Combine(baseDir, "Unit.fsproj")
+    File.WriteAllText(projectPath, "<Project />")
+    let assetsDirectory = Path.Combine(baseDir, "obj")
+    Directory.CreateDirectory(assetsDirectory) |> ignore
+    File.WriteAllText(
+        Path.Combine(assetsDirectory, "project.assets.json"),
+        """{"libraries":{"xunit.runner.visualstudio/4.0.0":{"type":"package"}}}""")
+    File.WriteAllText(Path.Combine(baseDir, "global.json"), """{"test":{"runner":"VSTest"}}""")
+
+    try
+        let runUnexpectedProcess _ _ = failwith "VSTest configuration should not require a process probe."
+        let configuration = resolveTestExecutionConfigurationWith runUnexpectedProcess (fun _ -> None) projectPath baseDir 30
+
+        Assert.Equal(
+            Some
+                { DotnetTestArguments = []
+                  TestRunnerArguments = [ "xUnit.StopOnFail=true" ] },
+            configuration)
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``09. MTP on .NET 11 receives the run-level failed-test limit`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let projectPath = Path.Combine(baseDir, "Unit.fsproj")
+    File.WriteAllText(projectPath, "<Project />")
+    let assetsDirectory = Path.Combine(baseDir, "obj")
+    Directory.CreateDirectory(assetsDirectory) |> ignore
+    File.WriteAllText(
+        Path.Combine(assetsDirectory, "project.assets.json"),
+        """{"libraries":{"Microsoft.Testing.Platform/2.4.0":{"type":"package"}}}""")
+    File.WriteAllText(Path.Combine(baseDir, "global.json"), """{"test":{"runner":"Microsoft.Testing.Platform"}}""")
+
+    try
+        let mutable sdkArguments = ""
+        let getSdkVersion _ (startInfo: ProcessStartInfo) =
+            sdkArguments <- startInfo.Arguments
+            ProcessExited(0, "11.0.100", "")
+        let configuration = resolveTestExecutionConfigurationWith getSdkVersion (fun _ -> None) projectPath baseDir 30
+
+        Assert.Equal("--version", sdkArguments)
+        Assert.Equal(
+            Some
+                { DotnetTestArguments = [ "--maximum-failed-tests"; "1" ]
+                  TestRunnerArguments = [] },
+            configuration)
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``10. unknown or failed test-runner detection disables fail-fast`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let projectPath = Path.Combine(baseDir, "Unit.fsproj")
+    File.WriteAllText(projectPath, "<Project />")
+    Directory.CreateDirectory(Path.Combine(baseDir, "obj")) |> ignore
+
+    try
+        File.WriteAllText(Path.Combine(baseDir, "global.json"), """{"test":{"runner":"Microsoft.Testing.Platform"}}""")
+        let runTimedOutSdkProbe _ _ = ProcessTimedOut("", "")
+        let failedSdkConfiguration =
+            resolveTestExecutionConfigurationWith runTimedOutSdkProbe (fun _ -> None) projectPath baseDir 30
+        Assert.Equal(None, failedSdkConfiguration)
+
+        File.WriteAllText(Path.Combine(baseDir, "global.json"), """{"test":{"runner":"UnknownRunner"}}""")
+        let runUnexpectedProcess _ _ = failwith "Unknown runner configuration should not require a process probe."
+        let unknownRunnerConfiguration =
+            resolveTestExecutionConfigurationWith runUnexpectedProcess (fun _ -> None) projectPath baseDir 30
+        Assert.Equal(None, unknownRunnerConfiguration)
+
+        File.WriteAllText(Path.Combine(baseDir, "global.json"), """{"test":{"runner":"VSTest"}}""")
+        let vSTestWithoutXunitAdapter =
+            resolveTestExecutionConfigurationWith runUnexpectedProcess (fun _ -> None) projectPath baseDir 30
+        Assert.Equal(None, vSTestWithoutXunitAdapter)
+
+        File.WriteAllText(Path.Combine(baseDir, "global.json"), """{"test":{"runner":"Microsoft.Testing.Platform"}}""")
+        File.WriteAllText(
+            Path.Combine(baseDir, "obj", "project.assets.json"),
+            """{"libraries":{"Microsoft.Testing.Platform/2.3.0":{"type":"package"}}}""")
+        let runSupportedSdkProbe _ _ = ProcessExited(0, "11.0.100", "")
+        let unsupportedMtpVersion =
+            resolveTestExecutionConfigurationWith runSupportedSdkProbe (fun _ -> None) projectPath baseDir 30
+        Assert.Equal(None, unsupportedMtpVersion)
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``11. .NET 11 runner override selects MTP and unknown overrides use global json`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let projectPath = Path.Combine(baseDir, "Unit.fsproj")
+    File.WriteAllText(projectPath, "<Project />")
+    let assetsDirectory = Path.Combine(baseDir, "obj")
+    Directory.CreateDirectory(assetsDirectory) |> ignore
+    File.WriteAllText(
+        Path.Combine(assetsDirectory, "project.assets.json"),
+        """{"libraries":{"Microsoft.Testing.Platform/2.4.0":{"type":"package"},"xunit.runner.visualstudio/4.0.0":{"type":"package"}}}""")
+    File.WriteAllText(Path.Combine(baseDir, "global.json"), """{"test":{"runner":"VSTest"}}""")
+
+    try
+        let runSdkProbe _ _ = ProcessExited(0, "11.0.100", "")
+        let mtpOverride =
+            resolveTestExecutionConfigurationWith runSdkProbe (fun name -> if name = "DOTNET_TEST_RUNNER" then Some "Microsoft.Testing.Platform" else None) projectPath baseDir 30
+        let unknownOverride =
+            resolveTestExecutionConfigurationWith runSdkProbe (fun name -> if name = "DOTNET_TEST_RUNNER" then Some "unknown" else None) projectPath baseDir 30
+
+        Assert.Equal(
+            Some
+                { DotnetTestArguments = [ "--maximum-failed-tests"; "1" ]
+                  TestRunnerArguments = [] },
+            mtpOverride)
+        Assert.Equal(
+            Some
+                { DotnetTestArguments = []
+                  TestRunnerArguments = [ "xUnit.StopOnFail=true" ] },
+            unknownOverride)
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``12. mutation test command places configured arguments on the correct side of the separator`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let projectPath = Path.Combine(baseDir, "Unit.fsproj")
+    File.WriteAllText(projectPath, "<Project />")
+
+    try
+        let captureArguments configuration =
+            let mutable arguments = ""
+            let runProcess _ _ _ (startInfo: ProcessStartInfo) =
+                arguments <- startInfo.Arguments
+                ProcessExited(0, "", "")
+
+            testMutationWithoutBuildWith configuration runProcess projectPath baseDir 30 "SABOTA_CUSTOM" 43 (
+                instrumentCreateTimeCollector ())
+            |> ignore
+            arguments
+
+        let commonArguments = $"test \"{projectPath}\" --no-build --no-restore"
+        let vstestConfiguration =
+            Some
+                { DotnetTestArguments = []
+                  TestRunnerArguments = [ "xUnit.StopOnFail=true" ] }
+        let mtpConfiguration =
+            Some
+                { DotnetTestArguments = [ "--maximum-failed-tests"; "1" ]
+                  TestRunnerArguments = [] }
+
+        Assert.Equal(commonArguments, captureArguments None)
+        Assert.Equal($"{commonArguments} -- xUnit.StopOnFail=true", captureArguments vstestConfiguration)
+        Assert.Equal($"{commonArguments} --maximum-failed-tests 1", captureArguments mtpConfiguration)
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``13. worktree global json preserves the configured test runner`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let sourceRoot = Path.Combine(baseDir, "source")
+    let workFolder = Path.Combine(baseDir, "work")
+    Directory.CreateDirectory(sourceRoot) |> ignore
+    Directory.CreateDirectory(workFolder) |> ignore
+    let globalJson = """{"sdk":{"version":"10.0.204"},"test":{"runner":"VSTest"}}"""
+    File.WriteAllText(Path.Combine(sourceRoot, "global.json"), globalJson)
+
+    try
+        copyGlobalJson sourceRoot workFolder
+
+        Assert.Equal(globalJson, File.ReadAllText(Path.Combine(workFolder, "global.json")))
     finally
         TestApp.CleanSimulatedEnvironment baseDir

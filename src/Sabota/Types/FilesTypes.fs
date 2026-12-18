@@ -9,6 +9,10 @@ type RunnerOutcome =
     | OutcomeTestsTimedOut
     | OutcomeBuildTimedOut
 
+type TestExecutionConfiguration =
+    { DotnetTestArguments: string list
+      TestRunnerArguments: string list }
+
 type ProcessExecutionOutcome =
     | ProcessExited of int * string * string
     | ProcessTimedOut of string * string
@@ -18,3 +22,7 @@ type RunnerBatchResult =
       StandardOutput: string
       StandardError: string
       Diagnostics: CompilerDiagnostic list }
+    
+type TestRunner =
+    | VSTest
+    | MicrosoftTestingPlatform    

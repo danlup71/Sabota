@@ -20,6 +20,10 @@ open Sabota.Types.AliasTypes
 open Sabota.UnionDiscovery
 open Sabota.WorkspaceTypes
 
+type private TestExecutionConfigurationState =
+    | NotResolved
+    | Resolved of TestExecutionConfiguration option
+
 let partitionMutationFilesByCategory (discoveries: SourceFileWithDiscoveredCandidates list) : MutationCategoryDiscovery list =
     let categories =
         discoveries
@@ -319,7 +323,7 @@ let private initializeMutationAnalysisProgress totalTests =
       TestsCompleted = 0
       TotalTestTime = TimeSpan.Zero }
 
-let private runTestsForMutationCandidates (categoryWorktree: CategoryWorktree) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (collector: TimingCollector) (progress: MutationAnalysisProgress) (batchFiles:
+let private runTestsForMutationCandidates (categoryWorktree: CategoryWorktree) (testExecutionConfiguration: TestExecutionConfiguration option) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (collector: TimingCollector) (progress: MutationAnalysisProgress) (batchFiles:
         SourceFileWithMutationCandidates list) : MutationResult list =
     batchFiles
     |> List.collect (fun batchFile ->
@@ -330,7 +334,7 @@ let private runTestsForMutationCandidates (categoryWorktree: CategoryWorktree) (
 
             let testSw = instrumentStartTracking()
             let testOutcome =
-                testMutationWithoutBuild categoryWorktree.TestProject categoryWorktree.Folder timeoutSeconds selectorEnvironmentVariable indexedCandidate.
+                testMutationWithoutBuild testExecutionConfiguration categoryWorktree.TestProject categoryWorktree.Folder timeoutSeconds selectorEnvironmentVariable indexedCandidate.
                                                                                                                                              ActivationId
                     collector
             testSw.Stop()
@@ -358,7 +362,16 @@ let assignActivationIds (discoveries: SourceFileWithDiscoveredCandidates list) :
           Source = discovery.Source
           Candidates = candidates })
 
-let private runCategoryBatchForCustom (workspace: Workspace) (collector: TimingCollector) (categoryDiscovery: MutationCategoryDiscovery) =
+let private testExecutionConfigurationForWorktree (categoryWorktree: CategoryWorktree) (timeoutSeconds: int) (existingConfiguration: TestExecutionConfigurationState) =
+    match existingConfiguration with
+    | Resolved configuration -> configuration, existingConfiguration
+    | NotResolved ->
+        let configuration = resolveTestExecutionConfiguration categoryWorktree.TestProject categoryWorktree.Folder timeoutSeconds
+        if Option.isNone configuration then
+            printColor ConsoleColor.Yellow "No supported fail-fast option was detected; mutation tests will run normally."
+        configuration, Resolved configuration
+
+let private runCategoryBatchForCustom (workspace: Workspace) (collector: TimingCollector) (categoryDiscovery: MutationCategoryDiscovery) (existingTestExecutionConfiguration: TestExecutionConfigurationState) =
     let categoryFolder = Path.Combine(workspace.Folder, categoryWorkspaceFolderName categoryDiscovery.Category)
     let selectorEnvironmentVariable = getMutationSelectorEnvironmentVariableName categoryDiscovery.Category
 
@@ -375,19 +388,21 @@ let private runCategoryBatchForCustom (workspace: Workspace) (collector: TimingC
         match buildStateResult with
         | Result.Error error -> Result.Error error
         | Result.Ok buildState ->
+            let testExecutionConfiguration, configurationState =
+                testExecutionConfigurationForWorktree categoryWorktree workspace.Config.TimeoutSeconds existingTestExecutionConfiguration
             let totalTests =
                 buildState.ActiveBatchFiles
                 |> List.sumBy (fun batchFile -> batchFile.Candidates.Length)
             let progress = initializeMutationAnalysisProgress totalTests
 
             let testResults =
-                runTestsForMutationCandidates categoryWorktree workspace.Config.TimeoutSeconds selectorEnvironmentVariable collector progress buildState.ActiveBatchFiles
+                runTestsForMutationCandidates categoryWorktree testExecutionConfiguration workspace.Config.TimeoutSeconds selectorEnvironmentVariable collector progress buildState.ActiveBatchFiles
 
-            Result.Ok(List.append buildState.FailedResults testResults)
+            Result.Ok(List.append buildState.FailedResults testResults, configurationState)
     finally
         deleteWorkFolder categoryFolder
 
-let private runCategoryBatchForBuiltIn (workspace: Workspace) (collector: TimingCollector) (categoryDiscovery: MutationCategoryDiscovery) =
+let private runCategoryBatchForBuiltIn (workspace: Workspace) (collector: TimingCollector) (categoryDiscovery: MutationCategoryDiscovery) (existingTestExecutionConfiguration: TestExecutionConfigurationState) =
     let categoryFolder = Path.Combine(workspace.Folder, categoryWorkspaceFolderName categoryDiscovery.Category)
     let selectorEnvironmentVariable = getMutationSelectorEnvironmentVariableName categoryDiscovery.Category
 
@@ -407,19 +422,21 @@ let private runCategoryBatchForBuiltIn (workspace: Workspace) (collector: Timing
             let output = capturedBuildOutput buildResult
             Result.Error (GenericError $"Mutation rewrite build failed for category '{categoryDiscovery.Category}' ({buildOutcome}); no candidate tests were run for this category.{Environment.NewLine}{output}")
         | None ->
+            let testExecutionConfiguration, configurationState =
+                testExecutionConfigurationForWorktree categoryWorktree workspace.Config.TimeoutSeconds existingTestExecutionConfiguration
             let testResults =
-                runTestsForMutationCandidates categoryWorktree workspace.Config.TimeoutSeconds selectorEnvironmentVariable collector progress batchFiles
+                runTestsForMutationCandidates categoryWorktree testExecutionConfiguration workspace.Config.TimeoutSeconds selectorEnvironmentVariable collector progress batchFiles
 
-            Result.Ok testResults
+            Result.Ok(testResults, configurationState)
     finally
         deleteWorkFolder categoryFolder
 
-let private runCategoryBatch (workspace: Workspace) (collector: TimingCollector) (categoryDiscovery: MutationCategoryDiscovery) =
+let private runCategoryBatch (workspace: Workspace) (collector: TimingCollector) (categoryDiscovery: MutationCategoryDiscovery) (existingTestExecutionConfiguration: TestExecutionConfigurationState) =
     let isCustom = categoryDiscovery.Category = MutationCategory.Custom
     if isCustom then
-        runCategoryBatchForCustom workspace collector categoryDiscovery
+        runCategoryBatchForCustom workspace collector categoryDiscovery existingTestExecutionConfiguration
     else
-        runCategoryBatchForBuiltIn workspace collector categoryDiscovery
+        runCategoryBatchForBuiltIn workspace collector categoryDiscovery existingTestExecutionConfiguration
 
 let private discoverUnionCasesForWorkspace (workspace: Workspace) (files: string list) =
     let solutionSourceFiles = discoverFiles (Directories [ workspace.Config.SolutionRoot ])
@@ -427,14 +444,18 @@ let private discoverUnionCasesForWorkspace (workspace: Workspace) (files: string
     discoverUnionCases unionCaseFiles
 
 let private runCategoryBatches (workspace: Workspace) (collector: TimingCollector) (discoveries: WorkspaceDiscovery) =
+    let initialResults = Result.Ok([], NotResolved)
+
     discoveries.CategoryDiscoveries
     |> List.fold (fun accumulatedResults categoryDiscovery ->
         match accumulatedResults with
         | Result.Error _ -> accumulatedResults
-        | Result.Ok priorResults ->
-            runCategoryBatch workspace collector categoryDiscovery
-            |> Result.map (fun categoryResults -> List.append priorResults categoryResults)
-    ) (Result.Ok [])
+        | Result.Ok(priorResults, existingTestExecutionConfiguration) ->
+            runCategoryBatch workspace collector categoryDiscovery existingTestExecutionConfiguration
+            |> Result.map (fun (categoryResults, configurationState) ->
+                List.append priorResults categoryResults, configurationState)
+    ) initialResults
+    |> Result.map fst
 
 
 /// Discover candidates once and retain their original source for mutation rewriting and reporting.
