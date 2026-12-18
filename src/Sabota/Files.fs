@@ -16,83 +16,102 @@ open Sabota.Console
 open Sabota.KernelFunctions
 open Sabota.PerformanceTypes
 open Sabota.Types.AliasTypes
+open Sabota.Types.IO
 open Sabota.WorkspaceTypes
 
 let outputBuildError = false
 
 /// Copy all files from a source directory to a target directory, overwriting existing files.
-let copyFiles (sourceDir: string) (targetDir: string) : unit =
-    Directory.GetFiles(sourceDir)
+let copyFilesWithIO (io: IO) (sourceDir: string) (targetDir: string) : unit =
+    io.Directory.GetFiles sourceDir "*" SearchOption.TopDirectoryOnly
     |> Array.iter (fun file ->
-        let fileName = Path.GetFileName file
-        let targetFile = Path.Combine(targetDir, fileName)
-        File.Copy(file, targetFile, overwrite = true)
+        let fileName = io.Path.GetFileName file
+        let targetFile = io.Path.Combine targetDir fileName
+        io.File.Copy file targetFile true
     )
 
+let copyFiles (sourceDir: string) (targetDir: string) : unit =
+    copyFilesWithIO system sourceDir targetDir
 
 /// Recursively copy a directory tree, skipping build artifacts, IDE metadata, and other excluded directories.
-let rec copyDirectoryRecursive (sourceDir: string) (targetDir: string) : unit =
-    Directory.CreateDirectory(targetDir) |> ignore
+let rec copyDirectoryRecursiveWithIO (io: IO) (sourceDir: string) (targetDir: string) : unit =
+    io.Directory.Create targetDir
 
     // Copy all files from source directory to target
-    copyFiles sourceDir targetDir
+    copyFilesWithIO io sourceDir targetDir
 
     // Recursively copy subdirectories, excluding build artifacts and IDE folders
     let excludedDirs = Set.ofList ["bin"; "obj"; ".git"; ".vs"; "sabota"; "CoverageResults"; "docs"; "legacy"; "debug"; "release"]
-    Directory.GetDirectories(sourceDir)
+    io.Directory.GetDirectories sourceDir
     |> Array.filter (fun dir ->
-        let dirName = Path.GetFileName dir
+        let dirName = io.Path.GetFileName dir
         not (excludedDirs.Contains dirName || dirName.StartsWith('.'))
     )
     |> Array.iter (fun dir ->
-        let dirName = Path.GetFileName dir
-        let targetSubDir = Path.Combine(targetDir, dirName)
-        copyDirectoryRecursive dir targetSubDir
+        let dirName = io.Path.GetFileName dir
+        let targetSubDir = io.Path.Combine targetDir dirName
+        copyDirectoryRecursiveWithIO io dir targetSubDir
     )
 
+let copyDirectoryRecursive (sourceDir: string) (targetDir: string) : unit =
+    copyDirectoryRecursiveWithIO system sourceDir targetDir
 
 /// Copy a single file to the work folder, preserving its directory structure relative to a base directory.
 /// If the file is outside the base directory, it is copied using its full path structure.
-let copyFileToWorkFolder (originalFile: string) (baseDir: string) (workDir: string) : string =
-    let relativePath = Path.GetRelativePath(baseDir, originalFile)
-    let workFile = Path.Combine(workDir, relativePath)
+let copyFileToWorkFolderWithIO (io: IO) (originalFile: string) (baseDir: string) (workDir: string) : string =
+    let relativePath = io.Path.GetRelativePath baseDir originalFile
+    let workFile = io.Path.Combine workDir relativePath
 
     // Ensure the target directory exists
     let workFileDir =
-        match Path.GetDirectoryName workFile with
-        | null -> Environment.CurrentDirectory
-        | dir -> dir
-    if not (Directory.Exists workFileDir) then
-        Directory.CreateDirectory(workFileDir) |> ignore
+        match io.Path.GetDirectoryName workFile with
+        | None -> io.Directory.GetCurrentDirectory()
+        | Some dir -> dir
+    if not (io.Directory.Exists workFileDir) then
+        io.Directory.Create workFileDir
 
     // Copy the file
-    File.Copy(originalFile, workFile, overwrite = true)
+    io.File.Copy originalFile workFile true
     workFile
+
+let copyFileToWorkFolder (originalFile: string) (baseDir: string) (workDir: string) : string =
+    copyFileToWorkFolderWithIO system originalFile baseDir workDir
+
+let mapFileToWorkFolderWithIO (io: IO) (originalFile: string) (sourceDir: string) (workDir: string) : string =
+    let relativePath = io.Path.GetRelativePath sourceDir originalFile
+    io.Path.Combine workDir relativePath
 
 let mapFileToWorkFolder (originalFile: string) (sourceDir: string) (workDir: string) : string =
-    let relativePath = Path.GetRelativePath(sourceDir, originalFile)
-    Path.Combine(workDir, relativePath)
+    mapFileToWorkFolderWithIO system originalFile sourceDir workDir
 
 /// Write generated text to the work folder, preserving the file's relative path.
-let writeTextToWorkFolder (originalFile: string) (sourceDir: string) (workDir: string) (content: string) : string =
-    let workFile = mapFileToWorkFolder originalFile sourceDir workDir
-    let workFileDirectory = Path.GetDirectoryName workFile
-    if not (String.IsNullOrEmpty workFileDirectory) then
-        Directory.CreateDirectory(workFileDirectory) |> ignore
-    File.WriteAllText(workFile, content)
+let writeTextToWorkFolderWithIO (io: IO) (originalFile: string) (sourceDir: string) (workDir: string) (content: string) : string =
+    let workFile = mapFileToWorkFolderWithIO io originalFile sourceDir workDir
+    match io.Path.GetDirectoryName workFile with
+    | Some workFileDirectory when not (String.IsNullOrEmpty workFileDirectory) ->
+        io.Directory.Create workFileDirectory
+    | _ -> ()
+    io.File.WriteAllText workFile content
     workFile
 
+let writeTextToWorkFolder (originalFile: string) (sourceDir: string) (workDir: string) (content: string) : string =
+    writeTextToWorkFolderWithIO system originalFile sourceDir workDir content
+
 /// Generate and write each built-in mutation batch file to the work folder.
-let writeBuiltInMutationBatchToWorkFolder (batchFiles: SourceFileWithMutationCandidates list) (sourceDir: string) (workDir: string) (contentForBatchFile:
+let writeBuiltInMutationBatchToWorkFolderWithIO (io: IO) (batchFiles: SourceFileWithMutationCandidates list) (sourceDir: string) (workDir: string) (contentForBatchFile:
         SourceFileWithMutationCandidates -> string) collector : unit =
     let instrumentSw = instrumentStartTracking()
     
     batchFiles
     |> List.iter (fun batchFile ->
         let content = contentForBatchFile batchFile
-        writeTextToWorkFolder batchFile.File sourceDir workDir content |> ignore)
+        writeTextToWorkFolderWithIO io batchFile.File sourceDir workDir content |> ignore)
     
     instrumentStopAndRecord collector "instrument mutation batch" instrumentSw |> ignore
+
+let writeBuiltInMutationBatchToWorkFolder (batchFiles: SourceFileWithMutationCandidates list) (sourceDir: string) (workDir: string) (contentForBatchFile:
+        SourceFileWithMutationCandidates -> string) collector : unit =
+    writeBuiltInMutationBatchToWorkFolderWithIO system batchFiles sourceDir workDir contentForBatchFile collector
 
 /// Check if a file path contains an excluded build directory name (debug, release, bin, obj).
 let isExcludedFile (file: string) : bool =
@@ -116,88 +135,108 @@ let deriveFileTarget (config: ConfigDefaults) : FileTarget =
 /// Discover all .fs files from a FileTarget, excluding build artifact directories.
 /// For File targets, returns the files as-is.
 /// For Directory targets, recursively scans for *.fs files, filtering out excluded directories.
-let discoverFiles (target: FileTarget) : string list =
+let discoverFilesWithIO (io: IO) (target: FileTarget) : string list =
     match target with
     | Files fs -> fs
     | Directories dirs ->
         dirs
         |> List.collect (fun d ->
-            Directory.GetFiles(d, "*.fs", SearchOption.AllDirectories)
+            io.Directory.GetFiles d "*.fs" SearchOption.AllDirectories
             |> Array.filter (fun f -> not (isExcludedFile f))
             |> Array.toList
         )
 
-let discoverFilesWithInstrumentation target collector : string list =
+let discoverFiles (target: FileTarget) : string list = discoverFilesWithIO system target
+
+let discoverFilesWithInstrumentationWithIO (io: IO) target collector : string list =
     let timer = instrumentStartTracking()
-    let files = discoverFiles target |> List.sort
+    let files = discoverFilesWithIO io target |> List.sort
     instrumentStopAndRecord collector "file discovery" timer |> ignore
     files
+
+let discoverFilesWithInstrumentation target collector : string list =
+    discoverFilesWithInstrumentationWithIO system target collector
 
 
 /// Discover the source files selected by an init command's explicit paths.
 /// When no file or directory target is specified, the solution root is used; with no paths, no files are returned.
-let discoverInitFiles (args: ParsedArgs) : string list =
+let discoverInitFilesWithIO (io: IO) (args: ParsedArgs) : string list =
     let target =
         match args.Target with
-        | Some (Files files) -> Files (List.map Path.GetFullPath files)
-        | Some (Directories dirs) -> Directories (List.map Path.GetFullPath dirs)
+        | Some (Files files) -> Files (List.map io.Path.GetFullPath files)
+        | Some (Directories dirs) -> Directories (List.map io.Path.GetFullPath dirs)
         | None ->
             match args.SolutionRoot with
-            | Some solutionRoot -> Directories [Path.GetFullPath solutionRoot]
+            | Some solutionRoot -> Directories [io.Path.GetFullPath solutionRoot]
             | None -> Files []
 
-    discoverFiles target
+    discoverFilesWithIO io target
+
+let discoverInitFiles (args: ParsedArgs) : string list = discoverInitFilesWithIO system args
 
 /// Clean up the work folder after all files are processed
-let deleteWorkFolder (workFolder: string) : unit =
-    if Directory.Exists workFolder then
-        Directory.Delete(workFolder, recursive = true)
+let deleteWorkFolderWithIO (io: IO) (workFolder: string) : unit =
+    if io.Directory.Exists workFolder then
+        io.Directory.Delete workFolder true
         printMessage ConsoleColor.Cyan $"Work folder deleted: {workFolder}"
 
+let deleteWorkFolder (workFolder: string) : unit = deleteWorkFolderWithIO system workFolder
+
 /// Restore the original file in the work folder for the next mutation
-let restoreFile (originalFile: string) (workFile: string) : unit =
-    if File.Exists originalFile && File.Exists workFile then
-        File.Copy(originalFile, workFile, overwrite = true)
+let restoreFileWithIO (io: IO) (originalFile: string) (workFile: string) : unit =
+    if io.File.Exists originalFile && io.File.Exists workFile then
+        io.File.Copy originalFile workFile true
+
+let restoreFile (originalFile: string) (workFile: string) : unit = restoreFileWithIO system originalFile workFile
 
 /// Copy a subdirectory (e.g., obj/ or bin/) from source to target, overwriting existing files.
-let rec copyArtifactDirectory (source: string) (target: string) : unit =
-    if not (Directory.Exists source) then
+let rec copyArtifactDirectoryWithIO (io: IO) (source: string) (target: string) : unit =
+    if not (io.Directory.Exists source) then
         ()
     else
-        Directory.CreateDirectory(target) |> ignore
-        copyFiles source target
-        Directory.GetDirectories(source)
+        io.Directory.Create target
+        copyFilesWithIO io source target
+        io.Directory.GetDirectories source
         |> Array.iter (fun dir ->
-            let dirName = Path.GetFileName dir
-            copyArtifactDirectory dir (Path.Combine(target, dirName))
+            let dirName = io.Path.GetFileName dir
+            copyArtifactDirectoryWithIO io dir (io.Path.Combine target dirName)
         )
 
+let copyArtifactDirectory (source: string) (target: string) : unit =
+    copyArtifactDirectoryWithIO system source target
+
 /// Cache build artifacts (obj/ and bin/) from a project directory to a cache location.
-let cacheBuildArtifacts (projectDir: string) (cacheDir: string) : unit =
-    Directory.CreateDirectory(cacheDir) |> ignore
+let cacheBuildArtifactsWithIO (io: IO) (projectDir: string) (cacheDir: string) : unit =
+    io.Directory.Create cacheDir
     ["obj"; "bin"]
     |> List.iter (fun subDir ->
-        let sourcePath = Path.Combine(projectDir, subDir)
-        let targetPath = Path.Combine(cacheDir, subDir)
-        if Directory.Exists sourcePath then
-            copyArtifactDirectory sourcePath targetPath
+        let sourcePath = io.Path.Combine projectDir subDir
+        let targetPath = io.Path.Combine cacheDir subDir
+        if io.Directory.Exists sourcePath then
+            copyArtifactDirectoryWithIO io sourcePath targetPath
             printColor ConsoleColor.Cyan $"Cached {subDir}/ artifacts from {projectDir}"
     )
 
+let cacheBuildArtifacts (projectDir: string) (cacheDir: string) : unit =
+    cacheBuildArtifactsWithIO system projectDir cacheDir
+
 /// Restore build artifacts (obj/ and bin/) from a cache location back to a project directory.
-let restoreBuildArtifacts (cacheDir: string) (projectDir: string) : unit =
-    if not (Directory.Exists cacheDir) then
+let restoreBuildArtifactsWithIO (io: IO) (cacheDir: string) (projectDir: string) : unit =
+    if not (io.Directory.Exists cacheDir) then
         ()
     ["obj"; "bin"]
     |> List.iter (fun subDir ->
-        let cachePath = Path.Combine(cacheDir, subDir)
-        let targetPath = Path.Combine(projectDir, subDir)
-        if Directory.Exists cachePath then
+        let cachePath = io.Path.Combine cacheDir subDir
+        let targetPath = io.Path.Combine projectDir subDir
+        if io.Directory.Exists cachePath then
             // Delete the current artifacts first to ensure a clean restore
-            if Directory.Exists targetPath then
-                Directory.Delete(targetPath, recursive = true)
-            copyArtifactDirectory cachePath targetPath
+            if io.Directory.Exists targetPath then
+                io.Directory.Delete targetPath true
+            copyArtifactDirectoryWithIO io cachePath targetPath
     )
+
+let restoreBuildArtifacts (cacheDir: string) (projectDir: string) : unit =
+    restoreBuildArtifactsWithIO system cacheDir projectDir
 
 /// Extract the inner expression from a "not (X)" text
 let stripNot (text: string) : string =
@@ -207,16 +246,16 @@ let stripNot (text: string) : string =
     else
         trimmed
 
-let applyMutation (mutation: Mutation) : unit =
+let applyMutationWithIO (io: IO) (mutation: Mutation) : unit =
     let filePath = mutation.File
     let r = mutation.Range
     let mutable replacement = mutation.Replacement
 
 
-    if not (File.Exists filePath) then
+    if not (io.File.Exists filePath) then
         invalidArg (nameof filePath) $"Source file not found: {filePath}"
 
-    let text = File.ReadAllText(filePath)
+    let text = io.File.ReadAllText filePath
     let lines = text.Split('\n')
 
     // FSharp.Compiler.Text range: lines are 1-based, columns are 0-based,
@@ -336,7 +375,9 @@ let applyMutation (mutation: Mutation) : unit =
             result
 
     // stdPrint $"\n{finalText}\n"
-    File.WriteAllText(filePath, finalText)
+    io.File.WriteAllText filePath finalText
+
+let applyMutation (mutation: Mutation) : unit = applyMutationWithIO system mutation
 
 
 let runProcessWithTimeout (timeoutSeconds: int) (startInfo: ProcessStartInfo) : ProcessExecutionOutcome =
@@ -406,9 +447,9 @@ let runProcessWithMutationIndex (timeoutSeconds: int) (selectorEnvironmentVariab
     runProcessWithTimeout timeoutSeconds startInfo
 
 /// Build the test project containing rewritten mutation source and retain output needed to diagnose failed candidates.
-let buildMutationBatch (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (collector: TimingCollector) :
+let buildMutationBatchWithIO (io: IO) (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (collector: TimingCollector) :
     RunnerBatchResult =
-    if not (File.Exists filePath) then
+    if not (io.File.Exists filePath) then
         invalidArg (nameof filePath) $"File not found: {filePath}"
 
     printMessage ConsoleColor.Cyan $"Building rewritten mutation test project: {filePath} {timestamp ()}"
@@ -441,14 +482,17 @@ let buildMutationBatch (filePath: string) (workingDirectory: string) (timeoutSec
       StandardError = error
       Diagnostics = parseCompilerDiagnostics (output + Environment.NewLine + error) }
 
-let private testRunnerFromGlobalJson (workingDirectory: string) : TestRunner option =
-    let globalJsonPath = Path.Combine(workingDirectory, "global.json")
+let buildMutationBatch (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (collector: TimingCollector) :
+    RunnerBatchResult = buildMutationBatchWithIO system filePath workingDirectory timeoutSeconds collector
 
-    if not (File.Exists globalJsonPath) then
+let private testRunnerFromGlobalJsonWithIO (io: IO) (workingDirectory: string) : TestRunner option =
+    let globalJsonPath = io.Path.Combine workingDirectory "global.json"
+
+    if not (io.File.Exists globalJsonPath) then
         Some VSTest
     else
         try
-            use document = System.Text.Json.JsonDocument.Parse(File.ReadAllText globalJsonPath)
+            use document = System.Text.Json.JsonDocument.Parse(io.File.ReadAllText globalJsonPath)
             let root = document.RootElement
             let mutable testConfiguration = Unchecked.defaultof<System.Text.Json.JsonElement>
             let mutable runnerElement = Unchecked.defaultof<System.Text.Json.JsonElement>
@@ -485,17 +529,17 @@ let private tryGetDotnetSdkVersion (runProcess: int -> ProcessStartInfo -> Proce
     with _ ->
         None
 
-let private tryGetResolvedPackageVersion (filePath: string) (packageName: string) : Version option =
+let private tryGetResolvedPackageVersionWithIO (io: IO) (filePath: string) (packageName: string) : Version option =
     try
-        let projectDirectory = Path.GetDirectoryName filePath
-        if String.IsNullOrWhiteSpace projectDirectory then
-            None
-        else
-            let assetsPath = Path.Combine(projectDirectory, "obj", "project.assets.json")
-            if not (File.Exists assetsPath) then
+        match io.Path.GetDirectoryName filePath with
+        | None -> None
+        | Some projectDirectory when String.IsNullOrWhiteSpace projectDirectory -> None
+        | Some projectDirectory ->
+            let assetsPath = io.Path.Combine (io.Path.Combine projectDirectory "obj") "project.assets.json"
+            if not (io.File.Exists assetsPath) then
                 None
             else
-                use document = System.Text.Json.JsonDocument.Parse(File.ReadAllText assetsPath)
+                use document = System.Text.Json.JsonDocument.Parse(io.File.ReadAllText assetsPath)
                 let mutable libraries = Unchecked.defaultof<System.Text.Json.JsonElement>
 
                 if not (document.RootElement.TryGetProperty("libraries", &libraries)) then
@@ -522,12 +566,12 @@ let private packageVersionIsAtLeast (version: Version) (minimumVersion: int * in
     let minimumMajor, minimumMinor, minimumBuild = minimumVersion
     (version.Major, version.Minor, version.Build) >= (minimumMajor, minimumMinor, minimumBuild)
 
-let private supportsXunitVSTestFailFast (filePath: string) : bool =
-    tryGetResolvedPackageVersion filePath "xunit.runner.visualstudio"
+let private supportsXunitVSTestFailFastWithIO (io: IO) (filePath: string) : bool =
+    tryGetResolvedPackageVersionWithIO io filePath "xunit.runner.visualstudio"
     |> Option.exists (fun version -> packageVersionIsAtLeast version (2, 5, 1))
 
-let private supportsMtpMaximumFailedTests (filePath: string) : bool =
-    tryGetResolvedPackageVersion filePath "Microsoft.Testing.Platform"
+let private supportsMtpMaximumFailedTestsWithIO (io: IO) (filePath: string) : bool =
+    tryGetResolvedPackageVersionWithIO io filePath "Microsoft.Testing.Platform"
     |> Option.exists (fun version -> packageVersionIsAtLeast version (2, 4, 0))
 
 let private parseTestRunnerOverride (value: string) : TestRunner option =
@@ -537,14 +581,15 @@ let private parseTestRunnerOverride (value: string) : TestRunner option =
     | _ -> None
 
 /// Select fail-fast arguments from the configured runner, resolved SDK, and test adapter.
-let resolveTestExecutionConfigurationWith
+let resolveTestExecutionConfigurationWithIO
+    (io: IO)
     (runProcess: int -> ProcessStartInfo -> ProcessExecutionOutcome)
     (getEnvironmentVariable: string -> string option)
     (filePath: string)
     (workingDirectory: string)
     (timeoutSeconds: int)
     : TestExecutionConfiguration option =
-    if not (File.Exists filePath) then
+    if not (io.File.Exists filePath) then
         invalidArg (nameof filePath) $"File not found: {filePath}"
 
     let sdkVersion = lazy (tryGetDotnetSdkVersion runProcess workingDirectory timeoutSeconds)
@@ -556,17 +601,17 @@ let resolveTestExecutionConfigurationWith
             match sdkVersion.Value with
             | Some version when version.Major >= 11 ->
                 parseTestRunnerOverride value
-                |> Option.orElseWith (fun () -> testRunnerFromGlobalJson workingDirectory)
-            | Some _ -> testRunnerFromGlobalJson workingDirectory
+                |> Option.orElseWith (fun () -> testRunnerFromGlobalJsonWithIO io workingDirectory)
+            | Some _ -> testRunnerFromGlobalJsonWithIO io workingDirectory
             | None -> None
-        | None -> testRunnerFromGlobalJson workingDirectory
+        | None -> testRunnerFromGlobalJsonWithIO io workingDirectory
 
     match selectedRunner with
-    | Some VSTest when supportsXunitVSTestFailFast filePath ->
+    | Some VSTest when supportsXunitVSTestFailFastWithIO io filePath ->
         Some
             { DotnetTestArguments = []
               TestRunnerArguments = [ "xUnit.StopOnFail=true" ] }
-    | Some MicrosoftTestingPlatform when supportsMtpMaximumFailedTests filePath ->
+    | Some MicrosoftTestingPlatform when supportsMtpMaximumFailedTestsWithIO io filePath ->
         match sdkVersion.Value with
         | Some version when version.Major >= 11 ->
             Some
@@ -575,14 +620,23 @@ let resolveTestExecutionConfigurationWith
         | _ -> None
     | _ -> None
 
+let resolveTestExecutionConfigurationWith
+    (runProcess: int -> ProcessStartInfo -> ProcessExecutionOutcome)
+    (getEnvironmentVariable: string -> string option)
+    (filePath: string)
+    (workingDirectory: string)
+    (timeoutSeconds: int)
+    : TestExecutionConfiguration option =
+    resolveTestExecutionConfigurationWithIO system runProcess getEnvironmentVariable filePath workingDirectory timeoutSeconds
+
 let resolveTestExecutionConfiguration (filePath: string) (workingDirectory: string) (timeoutSeconds: int) :
     TestExecutionConfiguration option =
-    resolveTestExecutionConfigurationWith runProcessWithTimeout (fun name -> Environment.GetEnvironmentVariable(name) |> Option.ofObj) filePath workingDirectory timeoutSeconds
+    resolveTestExecutionConfigurationWithIO system runProcessWithTimeout (fun name -> Environment.GetEnvironmentVariable(name) |> Option.ofObj) filePath workingDirectory timeoutSeconds
 
 /// Run one selected candidate against the already-built project containing rewritten mutation source.
-let testMutationWithoutBuildWith (executionConfiguration: TestExecutionConfiguration option) (runProcess: int -> string -> ActivationId -> ProcessStartInfo -> ProcessExecutionOutcome) (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: ActivationId) (collector: TimingCollector) :
+let testMutationWithoutBuildWithIO (io: IO) (executionConfiguration: TestExecutionConfiguration option) (runProcess: int -> string -> ActivationId -> ProcessStartInfo -> ProcessExecutionOutcome) (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: ActivationId) (collector: TimingCollector) :
     RunnerOutcome =
-    if not (File.Exists filePath) then
+    if not (io.File.Exists filePath) then
         invalidArg (nameof filePath) $"File not found: {filePath}"
 
     let startInfo = ProcessStartInfo()
@@ -605,15 +659,19 @@ let testMutationWithoutBuildWith (executionConfiguration: TestExecutionConfigura
 
     classifyNoBuildTestProcessOutcome processOutcome
 
+let testMutationWithoutBuildWith (executionConfiguration: TestExecutionConfiguration option) (runProcess: int -> string -> ActivationId -> ProcessStartInfo -> ProcessExecutionOutcome) (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: ActivationId) (collector: TimingCollector) :
+    RunnerOutcome =
+    testMutationWithoutBuildWithIO system executionConfiguration runProcess filePath workingDirectory timeoutSeconds selectorEnvironmentVariable runtimeIndex collector
+
 let testMutationWithoutBuild (executionConfiguration: TestExecutionConfiguration option) (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: ActivationId) (collector: TimingCollector) :
     RunnerOutcome =
     testMutationWithoutBuildWith executionConfiguration runProcessWithMutationIndex filePath workingDirectory timeoutSeconds selectorEnvironmentVariable runtimeIndex collector
 
 /// Build the test project only once after copying the working tree.
 /// This allows using --no-restore during mutation iterations for better performance
-let build (filePath: string) : unit =
+let buildWithIO (io: IO) (filePath: string) : unit =
     stdPrint $"Building test project: {filePath} {timestamp ()}"
-    if not (File.Exists filePath) then
+    if not (io.File.Exists filePath) then
         invalidArg (nameof filePath) $"File not found: {filePath}"
 
     let startInfo = ProcessStartInfo()
@@ -639,9 +697,11 @@ let build (filePath: string) : unit =
             stdPrint $"{error}"
         invalidArg (nameof filePath) "Initial build of test project failed"
 
-let test (filePath: string) (solutionRoot: string) (timeoutSeconds: int) (splitMode: bool) (collector: TimingCollector option) :
+let build (filePath: string) : unit = buildWithIO system filePath
+
+let testWithIO (io: IO) (filePath: string) (solutionRoot: string) (timeoutSeconds: int) (splitMode: bool) (collector: TimingCollector option) :
     RunnerOutcome =
-    if not (File.Exists filePath) then
+    if not (io.File.Exists filePath) then
         invalidArg (nameof filePath) $"File not found: {filePath}"
 
     if splitMode && collector.IsSome then
@@ -682,45 +742,52 @@ let test (filePath: string) (solutionRoot: string) (timeoutSeconds: int) (splitM
         | Some col -> record col "test" sw.Elapsed
         | None -> ()
         classifyTestProcessOutcome outcome
+
+let test (filePath: string) (solutionRoot: string) (timeoutSeconds: int) (splitMode: bool) (collector: TimingCollector option) :
+    RunnerOutcome = testWithIO system filePath solutionRoot timeoutSeconds splitMode collector
         
 /// Copy the solution's global.json so worktree commands use the same SDK and test runner selection.
-let copyGlobalJson (solutionRoot: string) (workFolder: string) : unit =
-    let targetGlobalJson = Path.Combine(workFolder, "global.json")
-    let sourceGlobalJson = Path.Combine(solutionRoot, "global.json")
+let copyGlobalJsonWithIO (io: IO) (solutionRoot: string) (workFolder: string) : unit =
+    let targetGlobalJson = io.Path.Combine workFolder "global.json"
+    let sourceGlobalJson = io.Path.Combine solutionRoot "global.json"
 
-    if not (File.Exists targetGlobalJson) && File.Exists sourceGlobalJson then
-        File.Copy(sourceGlobalJson, targetGlobalJson)
+    if not (io.File.Exists targetGlobalJson) && io.File.Exists sourceGlobalJson then
+        io.File.Copy sourceGlobalJson targetGlobalJson false
         printMessage ConsoleColor.Cyan $"global.json copied to work folder: {targetGlobalJson}"
-        
-        
-let normalizePath (workingDirectory: string) (path: string) =
+
+let copyGlobalJson (solutionRoot: string) (workFolder: string) : unit =
+    copyGlobalJsonWithIO system solutionRoot workFolder
+
+let normalizePathWithIO (io: IO) (workingDirectory: string) (path: string) =
     try
         let fullPath =
-            if Path.IsPathRooted path then path
-            else Path.Combine(workingDirectory, path)
-        Path.GetFullPath fullPath
+            if io.Path.IsPathRooted path then path
+            else io.Path.Combine workingDirectory path
+        io.Path.GetFullPath fullPath
     with
     | :? ArgumentException
     | :? NotSupportedException -> ""
-        
-        
+
+let normalizePath (workingDirectory: string) (path: string) =
+    normalizePathWithIO system workingDirectory path
+
 /// Fix ProjectReference paths in a copied .fsproj file so they point to the correct
 /// locations inside the work folder's solution directory.
 /// The test project is copied to workFolder/<testDirName>/ but the solution is at
 /// workFolder/<solutionDirName>/. We need to rewrite relative ProjectReference paths
 /// so they resolve correctly from the test project's new location.
-let fixProjectReferences (originalTestPrj: string) (workTestPrj: string) (solutionRoot: string) (workFolder: string) : unit =
-    let solutionDirName = Path.GetFileName solutionRoot
-    let workSolutionDir = Path.Combine(workFolder, solutionDirName)
+let fixProjectReferencesWithIO (io: IO) (originalTestPrj: string) (workTestPrj: string) (solutionRoot: string) (workFolder: string) : unit =
+    let solutionDirName = io.Path.GetFileName solutionRoot
+    let workSolutionDir = io.Path.Combine workFolder solutionDirName
     
-    if not (File.Exists workTestPrj) then
+    if not (io.File.Exists workTestPrj) then
         invalidArg (nameof workTestPrj) $"Project file not found: {workTestPrj}"
 
     let originalTestDir =
-        match Path.GetDirectoryName originalTestPrj with
-        | null -> Environment.CurrentDirectory
-        | dir -> dir
-    let doc = XDocument.Load(workTestPrj)
+        match io.Path.GetDirectoryName originalTestPrj with
+        | None -> io.Directory.GetCurrentDirectory()
+        | Some dir -> dir
+    let doc = io.File.LoadXmlDocument workTestPrj
     
     // SDK-style .fsproj files don't use the MSBuild XML namespace
     let references = doc.Descendants(XName.Get("ProjectReference"))
@@ -734,72 +801,86 @@ let fixProjectReferences (originalTestPrj: string) (workTestPrj: string) (soluti
             let originalRelativePath = attr.Value
             // The original path is relative to the original test project's directory.
             // Resolve it to an absolute path in the original solution.
-            let originalProjectPath = Path.GetFullPath(Path.Combine(originalTestDir, originalRelativePath))
+            let originalProjectPath = io.Path.GetFullPath(io.Path.Combine originalTestDir originalRelativePath)
             
             // Now find where this project should be in the work folder.
             // The project is inside the solution, so we compute its path relative to the solution root
             // and then place it under workSolutionDir.
-            let relativeToSolution = Path.GetRelativePath(solutionRoot, originalProjectPath)
-            let workProjectPath = Path.Combine(workSolutionDir, relativeToSolution)
+            let relativeToSolution = io.Path.GetRelativePath solutionRoot originalProjectPath
+            let workProjectPath = io.Path.Combine workSolutionDir relativeToSolution
             
             // Finally, compute the new relative path from the copied test project to the work project.
             let copiedTestDir =
-                match Path.GetDirectoryName workTestPrj with
-                | null -> Environment.CurrentDirectory
-                | dir -> dir
-            let newRelativePath = Path.GetRelativePath(copiedTestDir, workProjectPath)
+                match io.Path.GetDirectoryName workTestPrj with
+                | None -> io.Directory.GetCurrentDirectory()
+                | Some dir -> dir
+            let newRelativePath = io.Path.GetRelativePath copiedTestDir workProjectPath
             
             attr.Value <- newRelativePath
     )
 
-    doc.Save(workTestPrj)
-        
+    io.File.SaveXmlDocument workTestPrj doc
+
+let fixProjectReferences (originalTestPrj: string) (workTestPrj: string) (solutionRoot: string) (workFolder: string) : unit =
+    fixProjectReferencesWithIO system originalTestPrj workTestPrj solutionRoot workFolder
+
 /// Create the parent folder for this analysis run's isolated category worktrees.
-let createWorkFolder () : string =
-    let tempDir = Path.GetTempPath()
-    let sabotaDir = Path.Combine(tempDir, "sabota")
-    Directory.CreateDirectory(sabotaDir) |> ignore
+let createWorkFolderWithIO (io: IO) : string =
+    let tempDir = io.Path.GetTempPath()
+    let sabotaDir = io.Path.Combine tempDir "sabota"
+    io.Directory.Create sabotaDir
 
     let timestamp = DateTime.Now.ToString("yyyyMMdd-HHmmss-ff")
-    let workFolder = Path.Combine(sabotaDir, $"run-{timestamp}")
-    Directory.CreateDirectory(workFolder) |> ignore
+    let workFolder = io.Path.Combine sabotaDir $"run-{timestamp}"
+    io.Directory.Create workFolder
 
     printMessage ConsoleColor.Cyan $"Work folder created: {workFolder}"
     workFolder
 
-let copySolutionToWorkFolder (solutionRoot: string) (workFolder: string) : string =
-    let solutionDirName = Path.GetFileName solutionRoot
+let createWorkFolder () : string = createWorkFolderWithIO system
 
-    let targetSolutionDir = Path.Combine(workFolder, solutionDirName)
-    copyDirectoryRecursive solutionRoot targetSolutionDir
+let copySolutionToWorkFolderWithIO (io: IO) (solutionRoot: string) (workFolder: string) : string =
+    let solutionDirName = io.Path.GetFileName solutionRoot
+
+    let targetSolutionDir = io.Path.Combine workFolder solutionDirName
+    copyDirectoryRecursiveWithIO io solutionRoot targetSolutionDir
 
     printMessage ConsoleColor.Cyan $"Solution copied to work folder: {targetSolutionDir}"
     targetSolutionDir
 
+let copySolutionToWorkFolder (solutionRoot: string) (workFolder: string) : string =
+    copySolutionToWorkFolderWithIO system solutionRoot workFolder
+
 /// Copy the test project's directory tree to the work folder (it may be outside the solution root)
-let copyProjectToWorkFolder (sourceProjectPath: string) (workFolder: string) : string =
+let copyProjectToWorkFolderWithIO (io: IO) (sourceProjectPath: string) (workFolder: string) : string =
     let sourceDir =
-        match Path.GetDirectoryName sourceProjectPath with
-        | null -> Environment.CurrentDirectory
-        | dir -> dir
-    let sourceDirName = Path.GetFileName sourceDir
+        match io.Path.GetDirectoryName sourceProjectPath with
+        | None -> io.Directory.GetCurrentDirectory()
+        | Some dir -> dir
+    let sourceDirName = io.Path.GetFileName sourceDir
 
-    let targetDir = Path.Combine(workFolder, sourceDirName)
-    copyDirectoryRecursive sourceDir targetDir
+    let targetDir = io.Path.Combine workFolder sourceDirName
+    copyDirectoryRecursiveWithIO io sourceDir targetDir
 
-    let targetProjectPath = Path.Combine(targetDir, Path.GetFileName sourceProjectPath)
+    let targetProjectPath = io.Path.Combine targetDir (io.Path.GetFileName sourceProjectPath)
     printMessage ConsoleColor.Cyan $"Project copied to work folder: {targetProjectPath}"
     targetProjectPath
 
-let prepareCategoryWorktree (workspace: Workspace) (workFolder: string) : CategoryWorktree =
-    Directory.CreateDirectory(workFolder) |> ignore
+let copyProjectToWorkFolder (sourceProjectPath: string) (workFolder: string) : string =
+    copyProjectToWorkFolderWithIO system sourceProjectPath workFolder
 
-    let workSolutionDir = copySolutionToWorkFolder workspace.Config.SolutionRoot workFolder
-    let workTestProject = copyProjectToWorkFolder workspace.Config.TestProject workFolder
+let prepareCategoryWorktreeWithIO (io: IO) (workspace: Workspace) (workFolder: string) : CategoryWorktree =
+    io.Directory.Create workFolder
 
-    fixProjectReferences workspace.Config.TestProject workTestProject workspace.Config.SolutionRoot workFolder
-    copyGlobalJson workspace.Config.SolutionRoot workFolder
+    let workSolutionDir = copySolutionToWorkFolderWithIO io workspace.Config.SolutionRoot workFolder
+    let workTestProject = copyProjectToWorkFolderWithIO io workspace.Config.TestProject workFolder
+
+    fixProjectReferencesWithIO io workspace.Config.TestProject workTestProject workspace.Config.SolutionRoot workFolder
+    copyGlobalJsonWithIO io workspace.Config.SolutionRoot workFolder
 
     { Folder = workFolder
       SolutionDir = workSolutionDir
-      TestProject = workTestProject }        
+      TestProject = workTestProject }
+
+let prepareCategoryWorktree (workspace: Workspace) (workFolder: string) : CategoryWorktree =
+    prepareCategoryWorktreeWithIO system workspace workFolder

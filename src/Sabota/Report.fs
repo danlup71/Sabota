@@ -7,6 +7,7 @@ open Sabota.Console
 open Sabota.KernelFunctions
 open Sabota.MutationCandidates
 open Sabota.MutationTypes
+open Sabota.Types.IO
 open Sabota.WorkspaceTypes
 
 
@@ -281,12 +282,12 @@ let stripAnsi (s: string) : string =
                 i <- i + 1
         sb.ToString()
         
-let generateHtmlReportToDirectory (resultDir: string) (results: MutationResult list) (executionTime: TimeSpan) : string =
-    Directory.CreateDirectory(resultDir) |> ignore
+let generateHtmlReportToDirectoryWithIO (io: IO) (resultDir: string) (results: MutationResult list) (executionTime: TimeSpan) : string =
+    io.Directory.Create resultDir
 
     let timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss")
     let fileName = $"%s{timestamp}.htm"
-    let filePath = Path.Combine(resultDir, fileName)
+    let filePath = io.Path.Combine resultDir fileName
 
     let total = results.Length
     let killedCount = results |> List.filter (fun r -> r.Outcome.Status = Killed) |> List.length
@@ -651,14 +652,20 @@ let generateHtmlReportToDirectory (resultDir: string) (results: MutationResult l
 
     let html = header + rows + footer
 
-    File.WriteAllText(filePath, html)
-    Path.GetFullPath(filePath)
+    io.File.WriteAllText filePath html
+    io.Path.GetFullPath filePath
+
+let generateHtmlReportToDirectory (resultDir: string) (results: MutationResult list) (executionTime: TimeSpan) : string =
+    generateHtmlReportToDirectoryWithIO system resultDir results executionTime
+
+let generateHtmlReportWithIO (io: IO) (results: MutationResult list) (executionTime: TimeSpan) : string =
+    generateHtmlReportToDirectoryWithIO io "sabota_result" results executionTime
 
 let generateHtmlReport (results: MutationResult list) (executionTime: TimeSpan) : string =
-    generateHtmlReportToDirectory "sabota_result" results executionTime
+    generateHtmlReportWithIO system results executionTime
 
 /// Print a colored summary of mutation results and generate the HTML report
-let reportResults runResult : unit =
+let reportResultsWithIO (io: IO) runResult : unit =
     
     let result = runResult.runResult
     let executionTime = runResult.executionTime
@@ -673,8 +680,10 @@ let reportResults runResult : unit =
     printColor ConsoleColor.DarkGray $"BUILD FAILED {buildFailed} !"
     printColor ConsoleColor.Yellow $"TIMED OUT {timedOut} !"
 
-    let reportPath = generateHtmlReport result executionTime
+    let reportPath = generateHtmlReportWithIO io result executionTime
     let forwardPath = reportPath.Replace("\\", "/")
     let linkTarget = $"file:///%s{forwardPath}"
     let clickable = $"\x1b]8;;%s{linkTarget}\x1b\\%s{reportPath}\x1b]8;;\x1b\\"
     printColor ConsoleColor.Cyan $"\nHTML report generated: {clickable}"
+
+let reportResults runResult : unit = reportResultsWithIO system runResult

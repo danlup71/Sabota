@@ -9,6 +9,7 @@ open Sabota.KernelFunctions
 open Sabota.MultiError
 open Sabota.MutationTypes
 open Sabota.ArgsTypes
+open Sabota.Types.IO
 
 let parseArgs (args : string[]) : ParseResult =
     let mutable testProject = None
@@ -85,7 +86,7 @@ let parseArgs (args : string[]) : ParseResult =
     else
         Ok parsedArgs
 
-let validateSettings (configPath : string) (cli : ParsedArgs) (config : ConfigDefaults) : Result<ConfigDefaults, MultiError> =
+let validateSettingsWithIO (io: IO) (configPath : string) (cli : ParsedArgs) (config : ConfigDefaults) : Result<ConfigDefaults, MultiError> =
     let testProject = defaultArg cli.TestProject config.TestProject
     let solutionRoot = defaultArg cli.SolutionRoot config.SolutionRoot
     let invalidPath (error : exn) =
@@ -98,17 +99,17 @@ let validateSettings (configPath : string) (cli : ParsedArgs) (config : ConfigDe
     else
         try
             let resolvePath fromCommandLine path =
-                if fromCommandLine then Path.GetFullPath path
-                else resolvePathRelativeToConfig configPath path
+                if fromCommandLine then io.Path.GetFullPath path
+                else resolvePathRelativeToConfigWithIO io configPath path
 
             let testProject = resolvePath cli.TestProject.IsSome testProject
             let solutionRoot = resolvePath cli.SolutionRoot.IsSome solutionRoot
             let fileOpt, directoryOpt =
                 match cli.Target with
                 | Some (Files files) ->
-                    Some (files |> List.map Path.GetFullPath |> String.concat ","), None
+                    Some (files |> List.map io.Path.GetFullPath |> String.concat ","), None
                 | Some (Directories directories) ->
-                    None, Some (directories |> List.map Path.GetFullPath |> String.concat ",")
+                    None, Some (directories |> List.map io.Path.GetFullPath |> String.concat ",")
                 | None ->
                     match config.File, config.Directory with
                     | Some file, _ -> Some (resolvePath false file), None
@@ -138,8 +139,11 @@ let validateSettings (configPath : string) (cli : ParsedArgs) (config : ConfigDe
         | :? NotSupportedException as error -> invalidPath error
         | :? PathTooLongException as error -> invalidPath error
 
-let loadSettings () : Result<ConfigDefaults, MultiError> =
-    migrateOldConfig () |> ignore
+let validateSettings (configPath : string) (cli : ParsedArgs) (config : ConfigDefaults) : Result<ConfigDefaults, MultiError> =
+    validateSettingsWithIO system configPath cli config
+
+let loadSettingsWithIO (io: IO) : Result<ConfigDefaults, MultiError> =
+    migrateOldConfigWithIO io |> ignore
 
     let cliResult : Result<ParsedArgs, MultiError> =
         match parseArgs (Environment.GetCommandLineArgs()) with
@@ -152,35 +156,37 @@ let loadSettings () : Result<ConfigDefaults, MultiError> =
     let configResult =
         cliResult
         |> Result.map (fun cli ->
-            let configPath = defaultArg cli.ConfigPath (defaultConfigPath ())
-            let config = loadConfig configPath
+            let configPath = defaultArg cli.ConfigPath (defaultConfigPathWithIO io)
+            let config = loadConfigWithIO io configPath
             cli, config, configPath
         )
 
     configResult
-    |> Result.bind (fun (cli, config, configPath) -> validateSettings configPath cli config)
+    |> Result.bind (fun (cli, config, configPath) -> validateSettingsWithIO io configPath cli config)
+
+let loadSettings () : Result<ConfigDefaults, MultiError> = loadSettingsWithIO system
 
 
 /// Check that all resolved paths exist on disk and have the correct extensions.
-let validatePaths (testProject : string) (solutionRoot : string) (target : FileTarget) : Result<ParsedArgs, MultiError> =
+let validatePathsWithIO (io: IO) (testProject : string) (solutionRoot : string) (target : FileTarget) : Result<ParsedArgs, MultiError> =
     let errors =
         [
             if not (testProject.EndsWith(".fsproj", StringComparison.OrdinalIgnoreCase)) then
                 $"Test project must be an F# project file (.fsproj): {testProject}"
-            if not (File.Exists testProject) then
+            if not (io.File.Exists testProject) then
                 $"Test project not found: {testProject}"
-            if not (Directory.Exists solutionRoot) then
+            if not (io.Directory.Exists solutionRoot) then
                 $"Solution root not found: {solutionRoot}"
             match target with
             | Files files ->
                 for f in files do
-                    if not (File.Exists f) then
+                    if not (io.File.Exists f) then
                         $"File not found: {f}"
                     elif not (f.EndsWith(".fs", StringComparison.OrdinalIgnoreCase)) then
                         $"File must be an F# source file (.fs): {f}"
             | Directories dirs ->
                 for d in dirs do
-                    if not (Directory.Exists d) then
+                    if not (io.Directory.Exists d) then
                         $"Directory not found: {d}"
         ]
 
@@ -194,6 +200,9 @@ let validatePaths (testProject : string) (solutionRoot : string) (target : FileT
         }
     else
         Result.Error (ValidationError (String.Join("\n", errors)))
+
+let validatePaths (testProject : string) (solutionRoot : string) (target : FileTarget) : Result<ParsedArgs, MultiError> =
+    validatePathsWithIO system testProject solutionRoot target
 
 let printVersion() =
     let version =

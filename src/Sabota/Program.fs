@@ -5,13 +5,16 @@ open Sabota.Files
 open Sabota.Report
 open Sabota.UnionDiscovery
 open Sabota.Workspace
+open Sabota.Types.IO
+
+let io = system
 
 // src/Sabota/bin/Debug/net10.0/Sabota.exe -t resources/Test1/Test1.fsproj -p resources/Sample1/Sample1.fsproj -f resources/Sample1/Sample3.fs
 
 let run() =
-    loadSettings ()
-    |> Result.bind createWorkspace
-    |> Result.bind runMutationAnalysis
+    loadSettingsWithIO io
+    |> Result.bind (createWorkspaceWithIO io)
+    |> Result.bind (runMutationAnalysisWithIO io)
 
 match parseArgs (System.Environment.GetCommandLineArgs()) with
 | Help ->
@@ -23,11 +26,11 @@ match parseArgs (System.Environment.GetCommandLineArgs()) with
     exit 0
 
 | Init args ->
-    let filesToDiscover = discoverInitFiles args
-    let discoveredUnionCases = discoverUnionCases filesToDiscover
+    let filesToDiscover = discoverInitFilesWithIO io args
+    let discoveredUnionCases = discoverUnionCasesWithIO io filesToDiscover
     discoveredUnionCases
     |> discoverCustomMutations
-    |> createOrUpdateConfig
+    |> createOrUpdateConfigWithIO io
     |> ignore
     exit 0
 
@@ -35,7 +38,7 @@ match parseArgs (System.Environment.GetCommandLineArgs()) with
     try
         match run() with
         | Result.Ok runResult ->
-            reportResults runResult
+            reportResultsWithIO io runResult
             exit 0
 
         | Result.Error err ->

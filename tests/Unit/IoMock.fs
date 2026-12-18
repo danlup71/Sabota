@@ -1,0 +1,150 @@
+module IoMock
+
+open System
+open System.IO
+open System.Xml.Linq
+open Xunit
+
+type InMemoryFileSystem = {
+    IO : Sabota.Types.IO.IO
+    AddDirectory : string -> unit
+    AddFile : string -> string -> unit
+    GetFileContent : string -> string option
+}
+
+type IoMockObject = {
+    InMemoryFileSystem : InMemoryFileSystem
+    mutable Project : string
+    mutable File : string
+}
+
+/// Create an isolated filesystem whose files and directories are stored in memory.
+let private createInMemoryFileSystem () : InMemoryFileSystem =
+    let mutable directories = Set.empty
+    let mutable files = Map.empty
+
+    let path : Sabota.Types.IO.PathOperations =
+        { Combine = fun first second -> Path.Combine(first, second)
+          ChangeExtension = fun filePath extension -> Path.ChangeExtension(filePath, extension)
+          GetDirectoryName = fun filePath -> Path.GetDirectoryName filePath |> Option.ofObj
+          GetFileName = fun filePath -> Path.GetFileName filePath
+          GetFullPath = fun filePath -> Path.GetFullPath(filePath, @"C:\Temp")
+          GetRelativePath = fun fromPath toPath -> Path.GetRelativePath(fromPath, toPath)
+          GetTempPath = fun () -> @"C:\Temp"
+          IsPathRooted = fun filePath -> Path.IsPathRooted filePath }
+
+    let isDescendantOf (directory : string) (pathToCheck : string) =
+        let relativePath = path.GetRelativePath directory pathToCheck
+        relativePath <> "."
+        && relativePath <> ".."
+        && not (relativePath.StartsWith(".." + string Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        && not (path.IsPathRooted relativePath)
+
+    let addDirectoryAndParents directory =
+        let rec addDirectory currentDirectory =
+            if not (Set.contains currentDirectory directories) then
+                directories <- Set.add currentDirectory directories
+
+                match path.GetDirectoryName currentDirectory with
+                | Some parentDirectory when not (String.IsNullOrEmpty parentDirectory) && parentDirectory <> currentDirectory ->
+                    addDirectory parentDirectory
+                | _ -> ()
+
+        addDirectory directory
+
+    let directory : Sabota.Types.IO.DirectoryOperations =
+        { Create = addDirectoryAndParents
+          Delete = fun deletedDirectory recursive ->
+              let hasChildren =
+                  directories |> Set.exists (isDescendantOf deletedDirectory)
+                  || files |> Map.exists (fun filePath _ -> isDescendantOf deletedDirectory filePath)
+
+              if hasChildren && not recursive then
+                  raise (IOException $"Directory is not empty: {deletedDirectory}")
+
+              directories <- Set.filter (fun existingDirectory ->
+                  existingDirectory <> deletedDirectory
+                  && not (isDescendantOf deletedDirectory existingDirectory)) directories
+
+              if recursive then
+                  files <- Map.filter (fun filePath _ -> not (isDescendantOf deletedDirectory filePath)) files
+          Exists = fun directoryPath -> Set.contains directoryPath directories
+          GetCurrentDirectory = fun () -> @"C:\Temp"
+          GetDirectories = fun parentDirectory ->
+              directories
+              |> Set.filter (fun childDirectory -> path.GetDirectoryName childDirectory = Some parentDirectory)
+              |> Set.toArray
+          GetFiles = fun parentDirectory pattern searchOption ->
+              let matchesPattern (fileName : string) =
+                  pattern = "*"
+                  || fileName.Equals(pattern, StringComparison.OrdinalIgnoreCase)
+                  || (pattern.StartsWith("*.", StringComparison.Ordinal)
+                      && fileName.EndsWith(pattern.Substring(1), StringComparison.OrdinalIgnoreCase))
+
+              files
+              |> Map.toSeq
+              |> Seq.map fst
+              |> Seq.filter (fun filePath ->
+                  let isInRequestedDirectory =
+                      match searchOption with
+                      | SearchOption.TopDirectoryOnly -> path.GetDirectoryName filePath = Some parentDirectory
+                      | SearchOption.AllDirectories ->
+                          path.GetDirectoryName filePath = Some parentDirectory
+                          || isDescendantOf parentDirectory filePath
+                      | _ -> false
+
+                  isInRequestedDirectory && matchesPattern (path.GetFileName filePath))
+              |> Seq.toArray }
+
+    let file : Sabota.Types.IO.FileOperations =
+        { Copy = fun source target overwrite ->
+              match Map.tryFind source files with
+              | None -> raise (FileNotFoundException($"File not found: {source}"))
+              | Some _ when Map.containsKey target files && not overwrite ->
+                  raise (IOException $"File already exists: {target}")
+              | Some content -> files <- Map.add target content files
+          Exists = fun filePath -> Map.containsKey filePath files
+          LoadXmlDocument = fun filePath -> XDocument.Parse(Map.find filePath files)
+          Move = fun source target ->
+              let content = Map.find source files
+              files <- files |> Map.remove source |> Map.add target content
+          ReadAllText = fun filePath -> Map.find filePath files
+          SaveXmlDocument = fun filePath document -> files <- Map.add filePath (document.ToString()) files
+          WriteAllText = fun filePath content -> files <- Map.add filePath content files }
+
+    let io : Sabota.Types.IO.IO = { Path = path; Directory = directory; File = file }
+
+    { IO = io
+      AddDirectory = addDirectoryAndParents
+      AddFile = fun filePath content -> files <- Map.add filePath content files
+      GetFileContent = fun filePath -> Map.tryFind filePath files }
+
+let Create () : IoMockObject =
+    let inMemoryFileSystem = createInMemoryFileSystem ()
+    { InMemoryFileSystem = inMemoryFileSystem
+      Project = String.Empty
+      File = String.Empty }
+
+let AddDirectory directory (ioMock: IoMockObject) : IoMockObject =
+    ioMock.InMemoryFileSystem.AddDirectory directory
+    ioMock
+
+let AddFileToPrj projectContent fileContent (ioMock: IoMockObject) : IoMockObject =
+    ioMock.InMemoryFileSystem.AddFile ioMock.Project projectContent
+    ioMock.InMemoryFileSystem.AddFile ioMock.File fileContent
+    ioMock
+
+let Assert_Exist_Project project (ioMock: IoMockObject) =
+    Assert.True(ioMock.InMemoryFileSystem.IO.File.Exists project)
+
+let Assert_Exist_File project file (ioMock: IoMockObject) =
+    let projectDirectory =
+        ioMock.InMemoryFileSystem.IO.Path.GetDirectoryName project
+        |> Option.defaultValue ""
+    let filePath = ioMock.InMemoryFileSystem.IO.Path.Combine projectDirectory file
+    Assert.True(ioMock.InMemoryFileSystem.IO.File.Exists filePath)
+
+let InitializeSource project file (ioMock: IoMockObject) : IoMockObject =
+    ioMock.Project <- ioMock.InMemoryFileSystem.IO.Path.Combine Stub.TestSourceDirectory project
+    ioMock.File <- ioMock.InMemoryFileSystem.IO.Path.Combine Stub.TestSourceDirectory file
+    ioMock

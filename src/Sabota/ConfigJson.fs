@@ -6,6 +6,7 @@ open System.Text.Json.Nodes
 open Sabota.ConfigDtoTypes
 open Sabota.Console
 open Sabota.MutationTypes
+open Sabota.Types.IO
 
 exception ConfigLoadException of string
 
@@ -16,12 +17,12 @@ let failConfigLoad (message : string) : 'a =
     stdPrint $"%s{message}"
     raise (ConfigLoadException message)
 
-let deserializeConfigurationFile (path : string) : SabotaConfig =
-    if not (File.Exists path) then
+let deserializeConfigurationFileWithIO (io: IO) (path : string) : SabotaConfig =
+    if not (io.File.Exists path) then
         failConfigLoad $"Config file not found at '{path}'. Please run 'sabota init' to create it."
     else
         try
-            let json = File.ReadAllText path
+            let json = io.File.ReadAllText path
             match JsonSerializer.Deserialize<SabotaConfig>(json, createJsonSerializerOptions()) |> Option.ofObj with
             | Some config -> config
             | None -> failConfigLoad $"Malformed config file at '{path}': The configuration root must be a JSON object."
@@ -41,8 +42,11 @@ let deserializeConfigurationFile (path : string) : SabotaConfig =
         | :? IOException as error ->
             failConfigLoad $"Could not read config file at '{path}': {error.Message}"
 
-let updateCustomMutations (path : string) (mutations : MutationDefinition list) : unit =
-    let config = JsonNode.Parse(File.ReadAllText path).AsObject()
+let deserializeConfigurationFile (path : string) : SabotaConfig =
+    deserializeConfigurationFileWithIO system path
+
+let updateCustomMutationsWithIO (io: IO) (path : string) (mutations : MutationDefinition list) : unit =
+    let config = JsonNode.Parse(io.File.ReadAllText path).AsObject()
     let customMutations = JsonArray()
     config["customMutations"] <- customMutations
 
@@ -56,4 +60,7 @@ let updateCustomMutations (path : string) (mutations : MutationDefinition list) 
         customMutations.Add(mutation)
 
     let options = JsonSerializerOptions(WriteIndented = true)
-    File.WriteAllText(path, JsonSerializer.Serialize(config, options))
+    io.File.WriteAllText path (JsonSerializer.Serialize(config, options))
+
+let updateCustomMutations (path : string) (mutations : MutationDefinition list) : unit =
+    updateCustomMutationsWithIO system path mutations

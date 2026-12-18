@@ -641,6 +641,15 @@ let NonExistentDirName = "no_dir"
 /// Test file name used in independent mutation tests.
 let TestFsName = "test.fs"
 
+/// Source directory used in copy tests.
+let TestSourceDirectory = @"C:\Projects\Sample1"
+
+/// Project file content used in copy tests.
+let TestProjectContent = "<Project/>"
+
+/// Work folder used in copy tests.
+let TestWorkFolder = @"C:\Temp\run-123"
+
 /// First source file name used in multi-file mutation tests.
 let SourceFile1Name = "file1.fs"
 

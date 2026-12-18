@@ -5,6 +5,7 @@ open System.Text.RegularExpressions
 open FSharp.Compiler.Syntax
 open FSharp.Compiler.Text
 open Sabota.MutationTypes
+open Sabota.Types.IO
 
 let private getTextForRange (source: string) (r: range) =
     let lines = source.Split('\n')
@@ -128,12 +129,15 @@ let unionCaseDeclarationRangesInParsedInput (parsedInput: ParsedInput) : range l
     | ParsedInput.SigFile _ -> []
 
 /// Discover discriminated-union cases declared in the selected F# source files.
-let discoverUnionCases (files: string list) : DiscoveredUnionCase list =
+let discoverUnionCasesWithIO (io: IO) (files: string list) : DiscoveredUnionCase list =
     files
-    |> List.filter File.Exists
+    |> List.filter io.File.Exists
     |> List.collect (fun file ->
-        let source = File.ReadAllText file
+        let source = io.File.ReadAllText file
         CompilerDiagnostics.parseFile file source
         |> _.ParseTree
         |> discoverUnionCasesInParsedInput source)
     |> List.distinctBy _.Name
+
+let discoverUnionCases (files: string list) : DiscoveredUnionCase list =
+    discoverUnionCasesWithIO system files

@@ -9,6 +9,7 @@ open Sabota.Console
 open Sabota.MutationCandidates
 open Sabota.MutationTypes
 open Sabota.SyntaxOperator
+open Sabota.Types.IO
 open Sabota.VisitorTypes
 
 // TODO danlup after prototyping refactor out with a proper algorithm. On top of that is getting worst after unionDiscovery
@@ -723,11 +724,15 @@ let findMutationCandidatesWithSource (discoveredUnionCases: DiscoveredUnionCase 
     Mutation list =
     findMutationCandidatesWithSemanticCheck discoveredUnionCases allowedCustomMutations allowedBuiltInCategories file source parsedInput None
 
-let findMutationCandidates (allowedCustomMutations: Map<string, MutationDefinition>) (allowedBuiltInCategories: MutationCategory list) (file: string) (parsedInput: ParsedInput) :
+let findMutationCandidatesWithIO (io: IO) (allowedCustomMutations: Map<string, MutationDefinition>) (allowedBuiltInCategories: MutationCategory list) (file: string) (parsedInput: ParsedInput) :
     Mutation list =
     let source =
-        if System.IO.File.Exists(file) then System.IO.File.ReadAllText(file)
+        if io.File.Exists file then io.File.ReadAllText file
         else ""
 
     let discoveredUnionCases = UnionDiscovery.discoverUnionCasesInParsedInput source parsedInput
     findMutationCandidatesWithSource discoveredUnionCases allowedCustomMutations allowedBuiltInCategories file source parsedInput
+
+let findMutationCandidates (allowedCustomMutations: Map<string, MutationDefinition>) (allowedBuiltInCategories: MutationCategory list) (file: string) (parsedInput: ParsedInput) :
+    Mutation list =
+    findMutationCandidatesWithIO system allowedCustomMutations allowedBuiltInCategories file parsedInput
