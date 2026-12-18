@@ -393,7 +393,10 @@ let private runCategoryBatchForCustom (workspace: Workspace) (collector: TimingC
         match buildStateResult with
         | Result.Error error -> Result.Error error
         | Result.Ok buildState ->
-            overallProgress.AnalyzedCandidates <- overallProgress.AnalyzedCandidates + buildState.FailedResults.Length
+            let failedMutationCount = buildState.FailedResults.Length
+            overallProgress.AnalyzedCandidates <- overallProgress.AnalyzedCandidates + failedMutationCount
+            if failedMutationCount > 0 then
+                printColor ConsoleColor.Yellow $"  -> Build failed; detected {failedMutationCount} Build Failed Mutation(s), added to analyzed candidates ({overallProgress.AnalyzedCandidates}/{overallProgress.TotalCandidates})."
             let testExecutionConfiguration, configurationState =
                 testExecutionConfigurationForWorktree categoryWorktree workspace.Config.TimeoutSeconds existingTestExecutionConfiguration
             let totalTests =

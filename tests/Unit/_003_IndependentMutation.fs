@@ -1217,6 +1217,7 @@ let ``40. custom candidates sharing a source range keep separate selector and di
 
     Assert.Equal(AttributedToCandidate 1, attributeCompilerDiagnostic Environment.CurrentDirectory [ sourceMap ] parenthesisDiagnostic)
 
+[<Fact>]
 let ``41. custom batch removes an attributable compiler failure and retries from original sources`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let solutionRoot = Path.Combine(baseDir, "Product")
@@ -1280,6 +1281,8 @@ let ``41. custom batch removes an attributable compiler failure and retries from
 
         let buildCount = System.Text.RegularExpressions.Regex.Matches(capturedOutput.ToString(), "Building rewritten mutation test project:").Count
         Assert.Equal(2, buildCount)
+        Assert.Contains("Rewritten mutation build failed", capturedOutput.ToString())
+        Assert.DoesNotContain("error FS0039", capturedOutput.ToString())
     finally
         Console.SetOut(originalOutput)
         TestApp.CleanSimulatedEnvironment baseDir

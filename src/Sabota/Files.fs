@@ -434,8 +434,6 @@ let buildMutationBatch (filePath: string) (workingDirectory: string) (timeoutSec
             Some OutcomeBuildTimedOut, output, error
         | ProcessExited(_, output, error) ->
             printColor ConsoleColor.Red $"  -> Rewritten mutation build failed {timestamp ()}"
-            if not (String.IsNullOrWhiteSpace output) then stdPrint $"%s{output}"
-            if not (String.IsNullOrWhiteSpace error) then stdPrint $"%s{error}"
             Some RunnerOutcome.OutcomeBuildFailed, output, error
 
     { Failure = failure
