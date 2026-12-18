@@ -36,7 +36,7 @@ let private conditionalFunctionReplacement = function
     | BuiltIn OrToAnd -> "op_BooleanAnd"
     | kind -> invalidArg (nameof kind) $"Mutation kind '{kind}' is not a Conditional operator mutation."
 
-let internal arithmeticOperatorReplacement (batchFile: SourceFileWithMutationCandidates) (candidate: Mutation) (originalOperator: string) =
+let internal arithmeticOperatorReplacement (batchFile: SourceFileWithMutationCandidates) (candidate: Mutation) (originalOperator: Operator) =
     if originalOperator.Trim() = candidate.Original then
         candidate.Replacement
     else
@@ -53,7 +53,7 @@ let internal arithmeticOperatorReplacement (batchFile: SourceFileWithMutationCan
             else qualifiedPrefix
         replacementPrefix + functionName
 
-let internal conditionalOperatorReplacement (batchFile: SourceFileWithMutationCandidates) (candidate: Mutation) (originalOperator: string) =
+let internal conditionalOperatorReplacement (batchFile: SourceFileWithMutationCandidates) (candidate: Mutation) (originalOperator: Operator) =
     if originalOperator.Trim() = candidate.Original then
         candidate.Replacement
     else
