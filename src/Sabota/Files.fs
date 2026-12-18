@@ -152,7 +152,7 @@ let discoverInitFiles (args: ParsedArgs) : string list =
 let deleteWorkFolder (workFolder: string) : unit =
     if Directory.Exists workFolder then
         Directory.Delete(workFolder, recursive = true)
-        printColor ConsoleColor.Cyan $"Work folder deleted: {workFolder}"
+        printMessage ConsoleColor.Cyan $"Work folder deleted: {workFolder}"
 
 /// Restore the original file in the work folder for the next mutation
 let restoreFile (originalFile: string) (workFile: string) : unit =
@@ -411,7 +411,7 @@ let buildMutationBatch (filePath: string) (workingDirectory: string) (timeoutSec
     if not (File.Exists filePath) then
         invalidArg (nameof filePath) $"File not found: {filePath}"
 
-    stdPrint $"Building rewritten mutation test project: {filePath} {timestamp ()}"
+    printMessage ConsoleColor.Cyan $"Building rewritten mutation test project: {filePath} {timestamp ()}"
     let startInfo = ProcessStartInfo()
     startInfo.FileName <- "dotnet"
     startInfo.Arguments <- $"build \"{filePath}\""
@@ -425,15 +425,15 @@ let buildMutationBatch (filePath: string) (workingDirectory: string) (timeoutSec
     let failure, output, error =
         match processOutcome with
         | ProcessExited(0, output, error) ->
-            printColor ConsoleColor.DarkGreen $"  -> Rewritten mutation build succeeded {timestamp ()}"
+            printMessage ConsoleColor.DarkGreen $"  -> Rewritten mutation build succeeded {timestamp ()}"
             None, output, error
         | ProcessTimedOut(output, error) ->
-            printColor ConsoleColor.Yellow $"  -> Rewritten mutation build timed out {timestamp ()}"
+            printMessage ConsoleColor.Yellow $"  -> Rewritten mutation build timed out {timestamp ()}"
             if not (String.IsNullOrWhiteSpace output) then stdPrint $"%s{output}"
             if not (String.IsNullOrWhiteSpace error) then stdPrint $"%s{error}"
             Some OutcomeBuildTimedOut, output, error
         | ProcessExited(_, output, error) ->
-            printColor ConsoleColor.Red $"  -> Rewritten mutation build failed {timestamp ()}"
+            printMessage ConsoleColor.Red $"  -> Rewritten mutation build failed {timestamp ()}"
             Some RunnerOutcome.OutcomeBuildFailed, output, error
 
     { Failure = failure
@@ -690,7 +690,7 @@ let copyGlobalJson (solutionRoot: string) (workFolder: string) : unit =
 
     if not (File.Exists targetGlobalJson) && File.Exists sourceGlobalJson then
         File.Copy(sourceGlobalJson, targetGlobalJson)
-        printColor ConsoleColor.Cyan $"global.json copied to work folder: {targetGlobalJson}"
+        printMessage ConsoleColor.Cyan $"global.json copied to work folder: {targetGlobalJson}"
         
         
 let normalizePath (workingDirectory: string) (path: string) =
@@ -764,7 +764,7 @@ let createWorkFolder () : string =
     let workFolder = Path.Combine(sabotaDir, $"run-{timestamp}")
     Directory.CreateDirectory(workFolder) |> ignore
 
-    printColor ConsoleColor.Cyan $"Work folder created: {workFolder}"
+    printMessage ConsoleColor.Cyan $"Work folder created: {workFolder}"
     workFolder
 
 let copySolutionToWorkFolder (solutionRoot: string) (workFolder: string) : string =
@@ -773,7 +773,7 @@ let copySolutionToWorkFolder (solutionRoot: string) (workFolder: string) : strin
     let targetSolutionDir = Path.Combine(workFolder, solutionDirName)
     copyDirectoryRecursive solutionRoot targetSolutionDir
 
-    printColor ConsoleColor.Cyan $"Solution copied to work folder: {targetSolutionDir}"
+    printMessage ConsoleColor.Cyan $"Solution copied to work folder: {targetSolutionDir}"
     targetSolutionDir
 
 /// Copy the test project's directory tree to the work folder (it may be outside the solution root)
@@ -788,7 +788,7 @@ let copyProjectToWorkFolder (sourceProjectPath: string) (workFolder: string) : s
     copyDirectoryRecursive sourceDir targetDir
 
     let targetProjectPath = Path.Combine(targetDir, Path.GetFileName sourceProjectPath)
-    printColor ConsoleColor.Cyan $"Project copied to work folder: {targetProjectPath}"
+    printMessage ConsoleColor.Cyan $"Project copied to work folder: {targetProjectPath}"
     targetProjectPath
 
 let prepareCategoryWorktree (workspace: Workspace) (workFolder: string) : CategoryWorktree =

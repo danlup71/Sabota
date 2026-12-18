@@ -2466,6 +2466,9 @@ let ``27. categories build in isolated batches and select their own runtime indi
         Assert.Contains("category-BOOLEAN", capturedOutput.ToString())
         Assert.Contains("category-EQUALITY", capturedOutput.ToString())
         Assert.DoesNotContain("category-1", capturedOutput.ToString())
+        Assert.Contains("\r  [", capturedOutput.ToString())
+        Assert.Contains("\rPreparing isolated batch for category Boolean", capturedOutput.ToString())
+        Assert.Contains("\rBuilding rewritten mutation test project:", capturedOutput.ToString())
         Assert.Contains("| 2/3]", capturedOutput.ToString())
         Assert.Contains("| 3/3]", capturedOutput.ToString())
         Assert.True(
@@ -2544,7 +2547,7 @@ let ``27. categories build in isolated batches and select their own runtime indi
         Assert.Equal(1, relationalReversalBuildCount)
 
         let arithmeticWorkspace =
-            match createWorkspace { config with Categories = [ MutationCategory.Arithmetic ] } with
+            match createWorkspace { config with TimeoutSeconds = defaultTestTimeoutSeconds - 1; Categories = [ MutationCategory.Arithmetic ] } with
             | Result.Ok workspace -> workspace
             | Result.Error error -> failwith $"Could not prepare the Arithmetic workspace: {error}"
 
@@ -2572,6 +2575,10 @@ let ``27. categories build in isolated batches and select their own runtime indi
         let arithmeticBuildCount =
             System.Text.RegularExpressions.Regex.Matches(arithmeticOutput.ToString(), "Building rewritten mutation test project:").Count
         Assert.Equal(1, arithmeticBuildCount)
+        Assert.Contains("  [", arithmeticOutput.ToString())
+        Assert.DoesNotContain("\r  [", arithmeticOutput.ToString())
+        Assert.DoesNotContain("\rPreparing isolated batch", arithmeticOutput.ToString())
+        Assert.DoesNotContain("\rBuilding rewritten mutation test project:", arithmeticOutput.ToString())
 
         let conditionalWorkspace =
             match createWorkspace { config with Categories = [ MutationCategory.Conditional ] } with
@@ -3089,19 +3096,23 @@ let ``37. nested ControlFlow selectors change only their selected conditions`` (
         TestApp.CleanSimulatedEnvironment baseDir
 
 [<Fact>]
-let ``38. progress output can append or overwrite a result line`` () =
+let ``console status output respects append or overwrite mode`` () =
     let originalOutput = Console.Out
     use capturedOutput = new StringWriter()
 
     try
         Console.SetOut(capturedOutput)
-        Sabota.Console.printProgressLine true "  -> " ConsoleColor.DarkGreen "KILLED" " | details"
-        Sabota.Console.printProgressLine true "  -> " ConsoleColor.Red "OK" " | details"
-        Sabota.Console.finishProgressLine true
-        Sabota.Console.printProgressLine false "  -> " ConsoleColor.DarkGreen "KILLED" " | details"
+        Sabota.Console.configureOutput true
+        Sabota.Console.printMessage ConsoleColor.Cyan "Long setup message"
+        Sabota.Console.printMessage ConsoleColor.Cyan "Short"
+        Sabota.Console.finishOutputLine ()
+        Sabota.Console.configureOutput false
+        Sabota.Console.printMessage ConsoleColor.Cyan "Append"
     finally
+        Sabota.Console.configureOutput false
         Console.SetOut(originalOutput)
 
     Assert.Equal(
-        $"\r  -> KILLED | details\r  -> OK | details    {Environment.NewLine}  -> KILLED | details{Environment.NewLine}",
+        $"\rLong setup message\rShort{String(' ', 13)}{Environment.NewLine}Append{Environment.NewLine}",
         capturedOutput.ToString())
+

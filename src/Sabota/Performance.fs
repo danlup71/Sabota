@@ -92,19 +92,10 @@ let instrumentPrintMutationDiscoverySummary (summary: DiscoverySummary) (categor
     )
     printColor ConsoleColor.Gray "**************************************************"
 
-let private outcomeLabel (outcome: RunnerOutcome) : string * ConsoleColor =
-    match outcome with
-    | RunnerOutcome.OutcomeBuildFailed -> "BUILD FAILED", ConsoleColor.DarkGray
-    | RunnerOutcome.OutcomeBuildTimedOut -> "BUILD TIMED OUT", ConsoleColor.Yellow
-    | RunnerOutcome.OutcomeTestsFailed -> "KILLED", ConsoleColor.DarkGreen
-    | RunnerOutcome.OutcomeTestsPassed -> "SURVIVED", ConsoleColor.Red
-    | RunnerOutcome.OutcomeTestsTimedOut -> "TIMED OUT", ConsoleColor.Yellow
-
-let internal instrumentPrintProgress (overwrite: bool) (progress: MutationAnalysisProgress) (overallProgress: MutationAnalysisOverallProgress) (line: int, kind: MutationKind) (outcome: RunnerOutcome, testSw: Stopwatch) =
+let internal instrumentPrintProgress (progress: MutationAnalysisProgress) (overallProgress: MutationAnalysisOverallProgress) (line: int, kind: MutationKind) (outcome: RunnerOutcome, testSw: Stopwatch) =
     progress.TestsCompleted <- progress.TestsCompleted + 1
     overallProgress.AnalyzedCandidates <- overallProgress.AnalyzedCandidates + 1
     progress.TotalTestTime <- progress.TotalTestTime + testSw.Elapsed
-    let label, color = outcomeLabel outcome
     let kindName =
         match kind with
         | BuiltIn builtInKind -> string builtInKind
@@ -118,9 +109,15 @@ let internal instrumentPrintProgress (overwrite: bool) (progress: MutationAnalys
         else
             0.0
     let lastSeconds = testSw.Elapsed.TotalSeconds
-    let prefix = $"  [{kindName} {progress.TestsCompleted}/{progress.TotalTests} | {overallProgress.AnalyzedCandidates}/{overallProgress.TotalCandidates}] ln. {line,-3}  -> "
-    let suffix = $" | Last: {formatSecondsToTime lastSeconds} | Avg: {formatSecondsToTime avgSeconds} | ETA: {formatSecondsToTime etaSeconds}"
-    printProgressLine overwrite prefix color label suffix
+    printProgress
+        { MutationName = kindName
+          Progress = progress
+          OverallProgress = overallProgress
+          SourceLine = line
+          Outcome = outcome
+          Last = formatSecondsToTime lastSeconds
+          Average = formatSecondsToTime avgSeconds
+          Eta = formatSecondsToTime etaSeconds }
 
 let internal instrumentStartTracking() =
     Stopwatch.StartNew()

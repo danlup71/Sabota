@@ -25,9 +25,6 @@ type private TestExecutionConfigurationState =
     | NotResolved
     | Resolved of TestExecutionConfiguration option
 
-let private overwriteMutationProgress = true
-
-
 let partitionMutationFilesByCategory (discoveries: SourceFileWithDiscoveredCandidates list) : MutationCategoryDiscovery list =
     let categories =
         discoveries
@@ -57,6 +54,7 @@ let createWorkspace (config:ConfigDefaults) =
     let target = deriveFileTarget config
     validatePaths config.TestProject config.SolutionRoot target
     |> Result.map (fun _ ->
+        configureOutput (config.TimeoutSeconds >= defaultTestTimeoutSeconds)
         { Folder = createWorkFolder ()
           Config = config
           Target = target })
@@ -142,7 +140,7 @@ let private buildCustomMutationAttemptWith (buildBatch: string -> string -> int 
 
     instrumentStopAndRecord collector "instrument custom mutation batch" instrumentSw |> ignore
 
-    stdPrint $"Custom build purpose: {buildReason}"
+    printMessage ConsoleColor.Cyan $"Custom build purpose: {buildReason}"
     activeBatchFiles, sourceMaps, buildBatch testProject workFolder timeoutSeconds collector
 
 let private activeCustomMutationBatchFiles (batchFiles: SourceFileWithMutationCandidates list) (activeRuntimeIndexes: ActivationId list) =
@@ -347,11 +345,11 @@ let private runTestsForMutationCandidates (categoryWorktree: CategoryWorktree) (
                         collector
                 testSw.Stop()
 
-                instrumentPrintProgress overwriteMutationProgress progress overallProgress (candidate.Range.StartLine, candidate.Kind) (testOutcome, testSw)
+                instrumentPrintProgress progress overallProgress (candidate.Range.StartLine, candidate.Kind) (testOutcome, testSw)
                 let outcome = Sabota.Report.mutationOutcomeFromRunnerOutcome candidate.SurvivorInterpretation testOutcome
                 Sabota.Report.createMutationResult candidate batchFile.Source outcome))
     finally
-        finishProgressLine overwriteMutationProgress
+        finishOutputLine ()
 
 /// Assign one-based activation IDs in file discovery order and candidate source order.
 let assignActivationIds (discoveries: SourceFileWithDiscoveredCandidates list) : SourceFileWithMutationCandidates list =
@@ -389,7 +387,7 @@ let private runCategoryBatchForCustom (workspace: Workspace) (collector: TimingC
         let categoryWorktree = prepareCategoryWorktree workspace categoryFolder
         let batchFiles = assignActivationIds categoryDiscovery.Files
 
-        printColor ConsoleColor.Cyan $"Preparing isolated batch for category {categoryDiscovery.Category}"
+        printMessage ConsoleColor.Cyan $"Preparing isolated batch for category {categoryDiscovery.Category}"
 
         let buildStateResult =
             buildCustomMutationBatchUntilCompiles workspace.Config.SolutionRoot categoryWorktree.Folder categoryWorktree.SolutionDir categoryWorktree.TestProject workspace.Config.TimeoutSeconds batchFiles collector
@@ -401,7 +399,7 @@ let private runCategoryBatchForCustom (workspace: Workspace) (collector: TimingC
             let failedMutationCount = buildState.FailedResults.Length
             overallProgress.AnalyzedCandidates <- overallProgress.AnalyzedCandidates + failedMutationCount
             if failedMutationCount > 0 then
-                printColor ConsoleColor.Yellow $"  -> Build failed; detected {failedMutationCount} Build Failed Mutation(s), added to analyzed candidates ({overallProgress.AnalyzedCandidates}/{overallProgress.TotalCandidates})."
+                printMessage ConsoleColor.Yellow $"  -> Build failed; detected {failedMutationCount} Build Failed Mutation(s), added to analyzed candidates ({overallProgress.AnalyzedCandidates}/{overallProgress.TotalCandidates})."
             let testExecutionConfiguration, configurationState =
                 testExecutionConfigurationForWorktree categoryWorktree workspace.Config.TimeoutSeconds existingTestExecutionConfiguration
             let totalTests =
@@ -426,7 +424,7 @@ let private runCategoryBatchForBuiltIn (workspace: Workspace) (collector: Timing
         let totalTests = batchFiles |> List.sumBy (fun batchFile -> batchFile.Candidates.Length)
         let progress = initializeMutationAnalysisProgress totalTests
 
-        printColor ConsoleColor.Cyan $"Preparing isolated batch for category {categoryDiscovery.Category}"
+        printMessage ConsoleColor.Cyan $"Preparing isolated batch for category {categoryDiscovery.Category}"
 
         writeBuiltInMutationBatchToWorkFolder batchFiles workspace.Config.SolutionRoot categoryWorktree.SolutionDir applyBuiltInMutations collector
         let buildResult = buildMutationBatch categoryWorktree.TestProject categoryWorktree.Folder workspace.Config.TimeoutSeconds collector
@@ -485,6 +483,7 @@ let private findDiscoveriesWithInstrumentation config discoveredUnionCases files
     }
 
 let runMutationAnalysis workspace :Result<RunResult,MultiError> =
+    configureOutput (workspace.Config.TimeoutSeconds >= defaultTestTimeoutSeconds)
     let collector = instrumentCreateTimeCollector ()
     let timer = instrumentStartTracking()
 

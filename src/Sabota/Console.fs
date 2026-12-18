@@ -1,8 +1,22 @@
 module Sabota.Console
 
 open System
+open Sabota.FilesTypes
+open Sabota.WorkspaceTypes
+
+let mutable private overwriteOutput = false
+let mutable private previousProgressLineLength = 0
+
+let configureOutput (overwrite: bool) =
+    overwriteOutput <- overwrite
+
+let finishOutputLine () =
+    if overwriteOutput && previousProgressLineLength > 0 then
+        Console.WriteLine()
+        previousProgressLineLength <- 0
 
 let printColor (color: ConsoleColor) text =
+    finishOutputLine ()
     Console.ForegroundColor <- color
     let result = printfn text
     Console.ResetColor()
@@ -17,32 +31,64 @@ let stdWrite (text: string) =
     Console.Write text
  
 let stdPrint text =
+    finishOutputLine ()
     printfn text
 
-let mutable private previousProgressLineLength = 0
+type internal ProgressLine =
+    { MutationName: string
+      Progress: MutationAnalysisProgress
+      OverallProgress: MutationAnalysisOverallProgress
+      SourceLine: int
+      Outcome: RunnerOutcome
+      Last: string
+      Average: string
+      Eta: string }
 
-let printProgressLine (overwrite: bool) (prefix: string) (color: ConsoleColor) (label: string) (suffix: string) =
-    if overwrite then
+let private outcomeLabel (outcome: RunnerOutcome) : string * ConsoleColor =
+    match outcome with
+    | RunnerOutcome.OutcomeBuildFailed -> "BUILD FAILED", ConsoleColor.DarkGray
+    | RunnerOutcome.OutcomeBuildTimedOut -> "BUILD TIMED OUT", ConsoleColor.Yellow
+    | RunnerOutcome.OutcomeTestsFailed -> "KILLED", ConsoleColor.DarkGreen
+    | RunnerOutcome.OutcomeTestsPassed -> "SURVIVED", ConsoleColor.Red
+    | RunnerOutcome.OutcomeTestsTimedOut -> "TIMED OUT", ConsoleColor.Yellow
+
+let printMessage (color: ConsoleColor) (text: string) =
+    if overwriteOutput then
         Console.Write "\r"
-        stdWrite prefix
-        write color label
-        stdWrite suffix
+    else
+        previousProgressLineLength <- 0
 
-        let lineLength = prefix.Length + label.Length + suffix.Length
+    write color text
+
+    if overwriteOutput then
+        if previousProgressLineLength > text.Length then
+            Console.Write(String(' ', previousProgressLineLength - text.Length))
+        previousProgressLineLength <- text.Length
+    else
+        Console.WriteLine()
+
+let internal printProgress (progress: ProgressLine) =
+    let prefix =
+        $"  [{progress.MutationName} {progress.Progress.TestsCompleted}/{progress.Progress.TotalTests} | {progress.OverallProgress.AnalyzedCandidates}/{progress.OverallProgress.TotalCandidates}] ln. {progress.SourceLine,-3}  -> "
+    let suffix = $" | Last: {progress.Last} | Avg: {progress.Average} | ETA: {progress.Eta}"
+    let label, color = outcomeLabel progress.Outcome
+    let lineLength = prefix.Length + label.Length + suffix.Length
+
+    if overwriteOutput then
+        Console.Write "\r"
+    else
+        previousProgressLineLength <- 0
+
+    stdWrite prefix
+    write color label
+    stdWrite suffix
+
+    if overwriteOutput then
         if previousProgressLineLength > lineLength then
             Console.Write(String(' ', previousProgressLineLength - lineLength))
         previousProgressLineLength <- lineLength
     else
-        previousProgressLineLength <- 0
-        stdWrite prefix
-        write color label
-        stdWrite suffix
         Console.WriteLine()
-
-let finishProgressLine (overwrite: bool) =
-    if overwrite && previousProgressLineLength > 0 then
-        Console.WriteLine()
-        previousProgressLineLength <- 0
 
 let estdPrint text =
     eprintfn text
