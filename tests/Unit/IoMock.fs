@@ -137,6 +137,9 @@ let AddFileToPrj projectContent fileContent (ioMock: IoMockObject) : IoMockObjec
 let Assert_Exist_Project project (ioMock: IoMockObject) =
     Assert.True(ioMock.InMemoryFileSystem.IO.File.Exists project)
 
+let Assert_Not_Exist_Folder folder (ioMock: IoMockObject) =
+    Assert.False(ioMock.InMemoryFileSystem.IO.Directory.Exists folder)
+
 let Assert_Exist_File project file (ioMock: IoMockObject) =
     let projectDirectory =
         ioMock.InMemoryFileSystem.IO.Path.GetDirectoryName project

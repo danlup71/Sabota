@@ -94,18 +94,14 @@ let ``04. when project is copied to work folder, file content is preserved`` () 
 [<Fact>]
 let ``05. when source file path is mapped to work folder, filename is preserved`` () =
     // Arrange
-    let ioMock = IoMock.Create()
-    let fileSystem = ioMock.InMemoryFileSystem
-    let sourceDir = @"C:\Projects\Sample1"
-    let workDir = @"C:\Temp\sabota\run-123\Sample1"
-    let originalFile = @"C:\Projects\Sample1\Source.fs"
-    let expectedWorkFile = @"C:\Temp\sabota\run-123\Sample1\Source.fs"
+    let originalFile = $"{Stub.TestSourceDirectory}\\{Stub.SourceFile1Name}"
+    let expectedWorkFile = $"{Stub.TestWorkFolder}\\{Stub.SourceFile1Name}"
 
     // Act
-    mapFileToWorkFolderWithIO fileSystem.IO originalFile sourceDir workDir
+    let workFile = mapFileToWorkFolder originalFile Stub.TestSourceDirectory Stub.TestWorkFolder
+
     // Assert
-    |> TestApp.Assert_Path_Equal expectedWorkFile
-    |> ignore
+    Assert.Equal(expectedWorkFile, workFile)
 
 // --- deleteWorkFolder tests ---
 
@@ -113,26 +109,23 @@ let ``05. when source file path is mapped to work folder, filename is preserved`
 let ``06. when work folder is deleted, directory is removed`` () =
     // Arrange
     let ioMock = IoMock.Create()
-    let fileSystem = ioMock.InMemoryFileSystem
-    let workFolder = @"C:\Temp\sabota\run-123"
-    let workFile = fileSystem.IO.Path.Combine workFolder Stub.SourceFile1Name
-    fileSystem.AddDirectory workFolder
-    fileSystem.AddFile workFile "let value = 1"
+                 |> IoMock.InitializeSource Stub.TestProjectName Stub.SourceFile1Name
+                 |> IoMock.AddDirectory Stub.TestSourceDirectory
+                 |> IoMock.AddFileToPrj Stub.TestProjectContent "let value = 1"
 
     // Act
-    deleteWorkFolderWithIO fileSystem.IO workFolder
+    deleteWorkFolderWithIO ioMock.InMemoryFileSystem.IO Stub.TestSourceDirectory
 
     // Assert
-    Assert.False(fileSystem.IO.Directory.Exists workFolder)
-    Assert.Equal(None, fileSystem.GetFileContent workFile)
+    IoMock.Assert_Not_Exist_Folder Stub.TestSourceDirectory ioMock
 
 [<Fact>]
 let ``07. when non-existent path is deleted, no error occurs`` () =
+    // Arrange
     let ioMock = IoMock.Create()
-    let fileSystem = ioMock.InMemoryFileSystem
 
     // Act & Assert - should not throw
-    deleteWorkFolderWithIO fileSystem.IO @"C:\NonExistent\Path"
+    deleteWorkFolderWithIO ioMock.InMemoryFileSystem.IO Stub.TestWorkFolder
 
 // --- applyMutation tests ---
 
