@@ -3,8 +3,8 @@ module Sabota.ConfigJson
 open System.IO
 open System.Text.Json
 open System.Text.Json.Nodes
-open Sabota.ConfigDto
 open Sabota.ConfigDtoTypes
+open Sabota.Console
 open Sabota.MutationTypes
 
 exception ConfigLoadException of string
@@ -13,7 +13,7 @@ let createJsonSerializerOptions () =
     JsonSerializerOptions(PropertyNameCaseInsensitive = true)
 
 let failConfigLoad (message : string) : 'a =
-    printfn "%s" message
+    stdPrint $"%s{message}"
     raise (ConfigLoadException message)
 
 let deserializeConfigurationFile (path : string) : SabotaConfig =

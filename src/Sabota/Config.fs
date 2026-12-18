@@ -6,6 +6,7 @@ open System.IO
 open Sabota.ConfigDto
 open Sabota.ConfigDtoTypes
 open Sabota.ConfigJson
+open Sabota.Console
 open Sabota.KernelFunctions
 open Sabota.MutationTypes
 
@@ -23,11 +24,11 @@ let migrateOldConfig () : bool =
     if File.Exists oldPath && not (File.Exists newPath) then
         try
             File.Move(oldPath, newPath)
-            printfn $"Info: renamed old config file '%s{oldConfigFileName}' to '%s{newConfigFileName}'"
+            stdPrint $"Info: renamed old config file '%s{oldConfigFileName}' to '%s{newConfigFileName}'"
             true
         with
         | :? IOException ->
-            printfn $"Warning: could not rename old config file '%s{oldConfigFileName}' to '%s{newConfigFileName}'"
+            stdPrint $"Warning: could not rename old config file '%s{oldConfigFileName}' to '%s{newConfigFileName}'"
             false
     else
         false
@@ -92,14 +93,14 @@ let createOrUpdateConfig (discoveredMutations: MutationDefinition list) : bool =
     if File.Exists configurationFile then
         updateCustomMutations configurationFile discoveredMutations
 
-        printfn $"Updated existing config file at '%s{configurationFile}'"
+        stdPrint $"Updated existing config file at '%s{configurationFile}'"
         false
     else
         let categoriesJson = categoryMapToJson stringToCategory
         let customMutationsJson = customMutationsToJson serializeString discoveredMutations
         let json = createJsonConfg "Path_To_UnitTest.fsproj" "Path_To_Solution_Folder" defaultTestTimeoutSeconds categoriesJson customMutationsJson
         File.WriteAllText(configurationFile, json)
-        printfn $"Created config file at '%s{configurationFile}'"
+        stdPrint $"Created config file at '%s{configurationFile}'"
         true
 
 let parseCategories (categories : Dictionary<string, bool>) : MutationCategory list =

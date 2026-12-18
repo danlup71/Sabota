@@ -4,6 +4,7 @@ open System
 open System.IO
 open Sabota.Config
 open Sabota.ConfigDto
+open Sabota.Console
 open Sabota.KernelFunctions
 open Sabota.MultiError
 open Sabota.MutationTypes
@@ -113,13 +114,13 @@ let validateSettings (configPath : string) (cli : ParsedArgs) (config : ConfigDe
                     | Some file, _ -> Some (resolvePath false file), None
                     | _, Some directory -> None, Some (resolvePath false directory)
                     | None, None ->
-                        printfn "Neither -f nor -d provided; using solution root (-s) as directory target."
+                        stdPrint "Neither -f nor -d provided; using solution root (-s) as directory target."
                         None, Some solutionRoot
 
             let categories =
                 match cli.Categories with
                 | Some value ->
-                    printfn $"Using categories from CLI argument: %s{value}"
+                    stdPrint $"Using categories from CLI argument: %s{value}"
                     CsvStringToCategoryList value
                 | None -> config.Categories
 
@@ -201,39 +202,39 @@ let printVersion() =
         |> function
             | Some v -> sprintf "%d.%d.%d" v.Major v.Minor v.Build
             | None -> "0.0.0"
-    printfn "Sabota %s" version
+    stdPrint "Sabota %s" version
 
 let printUsage() =
-    printfn "Usage: Sabota [command] [options]"
-    printfn ""
-    printfn "Commands:"
-    printfn "  init          Create a sabota.json config file in the current directory (if not present)."
-    printfn "  help          Show this help message."
-    printfn "  --help        Show this help message."
-    printfn "  --version     Show version information."
-    printfn ""
-    printfn "Options:"
-    printfn "  -t <project>  Path to the unit test project (.fsproj)."
-    printfn "  -s <root>     Path to the solution root directory."
-    printfn "  -f <files>    Comma-separated list of F# source files to mutate."
-    printfn "  -d <dirs>     Comma-separated list of directories to scan for files."
-    printfn "  -c <cats>     Comma-separated mutation categories to enable."
-    printfn "  -config <p>   Path to a custom config file (default: sabota.json in current directory)."
-    printfn ""
-    printfn "Configuration:"
-    printfn "  Settings can be stored in sabota.json. CLI arguments always take precedence."
-    printfn "  Use 'sabota init' to create a config file with all categories enabled."
-    printfn ""
-    printfn "Target:"
-    printfn "  If neither -f nor -d is provided, the solution root (-s) is used as the directory target."
+    stdPrint "Usage: Sabota [command] [options]"
+    stdPrint ""
+    stdPrint "Commands:"
+    stdPrint "  init          Create a sabota.json config file in the current directory (if not present)."
+    stdPrint "  help          Show this help message."
+    stdPrint "  --help        Show this help message."
+    stdPrint "  --version     Show version information."
+    stdPrint ""
+    stdPrint "Options:"
+    stdPrint "  -t <project>  Path to the unit test project (.fsproj)."
+    stdPrint "  -s <root>     Path to the solution root directory."
+    stdPrint "  -f <files>    Comma-separated list of F# source files to mutate."
+    stdPrint "  -d <dirs>     Comma-separated list of directories to scan for files."
+    stdPrint "  -c <cats>     Comma-separated mutation categories to enable."
+    stdPrint "  -config <p>   Path to a custom config file (default: sabota.json in current directory)."
+    stdPrint ""
+    stdPrint "Configuration:"
+    stdPrint "  Settings can be stored in sabota.json. CLI arguments always take precedence."
+    stdPrint "  Use 'sabota init' to create a config file with all categories enabled."
+    stdPrint ""
+    stdPrint "Target:"
+    stdPrint "  If neither -f nor -d is provided, the solution root (-s) is used as the directory target."
 
 let printError err =
     match err with
     | ParseError msg
     | ValidationError msg
     | GenericError msg ->
-        eprintfn $"Error: %s{msg}"
+        estdPrint $"Error: %s{msg}"
     | MissingTestProject msg
     | MissingSolutionRoot msg ->
-        eprintfn $"Error: %s{msg}"
+        estdPrint $"Error: %s{msg}"
         printUsage()

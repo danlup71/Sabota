@@ -3,8 +3,8 @@ module Sabota.Performance
 open System
 open System.Diagnostics
 open Sabota.FilesTypes
+open Sabota.Console
 open Sabota.KernelFunctions
-open Sabota.MutationTypes
 open Sabota.PerformanceTypes
 open Sabota.VisitorTypes
 open Sabota.WorkspaceTypes
@@ -48,13 +48,8 @@ let private formatTime (ts : TimeSpan) : string =
 let instrumentPrintTimingSummary (collector : TimingCollector) (overallElapsed : TimeSpan) : unit =
     let entries = collector.entries |> Seq.toList
 
-    let printfnColor (color: ConsoleColor) text : unit =
-        Console.ForegroundColor <- color
-        printfn text
-        Console.ResetColor()
-
     if List.isEmpty entries then
-        printfnColor ConsoleColor.Cyan $"\nPerformance: no timing data collected (overall {formatTime overallElapsed})"
+        printColor ConsoleColor.Cyan $"\nPerformance: no timing data collected (overall {formatTime overallElapsed})"
     else
         let groups = groupByPhase entries
         let measuredTotal =
@@ -62,29 +57,29 @@ let instrumentPrintTimingSummary (collector : TimingCollector) (overallElapsed :
             |> List.fold (fun acc (_, _, total, _) -> acc + total) TimeSpan.Zero
         let overhead = overallElapsed - measuredTotal
 
-        printfnColor ConsoleColor.Cyan $"\n===== Performance Summary ====="
-        printfnColor ConsoleColor.Cyan $"Overall time: {formatTime overallElapsed}"
-        printfn ""
+        printColor ConsoleColor.Cyan $"\n===== Performance Summary ====="
+        printColor ConsoleColor.Cyan $"Overall time: {formatTime overallElapsed}"
+        stdPrint ""
 
         // Header
-        printfn "  %-35s %8s %12s %12s" "Phase" "Count" "Total" "Avg"
-        printfn "  %s" (String('-', 72))
+        stdPrint "  %-35s %8s %12s %12s" "Phase" "Count" "Total" "Avg"
+        stdPrint $"  %s{String('-', 72)}"
 
         // Per-phase rows
         groups
         |> List.iter (fun (phase, count, total, avg) ->
-            printfn "  %-35s %8d %12s %12s" phase count (formatTime total) (formatTime avg)
+            stdPrint $"  %-35s{phase} %8d{count} %12s{formatTime total} %12s{formatTime avg}"
         )
 
-        printfn "  %s" (String('-', 72))
-        
+        stdPrint $"  %s{String('-', 72)}"
+
         // Overhead
         if overhead > TimeSpan.Zero then
-            printfn "  %-25s %12s" "Unmeasured overhead" (formatTime overhead)
+            stdPrint "  %-25s %12s" "Unmeasured overhead" (formatTime overhead)
         else
-            printfn "  %-25s %12s" "Unmeasured overhead" "0ms"
+            stdPrint "  %-25s %12s" "Unmeasured overhead" "0ms"
 
-        printfnColor ConsoleColor.Cyan "==============================="
+        printColor ConsoleColor.Cyan "==============================="
 
 let instrumentPrintMutationDiscoverySummary (summary: DiscoverySummary) (categoryDiscoveries: MutationCategoryDiscovery list) =
     printColor ConsoleColor.Gray "**************************************************"
@@ -107,7 +102,7 @@ let private outcomeLabel (outcome: RunnerOutcome) : string * ConsoleColor =
 let internal instrumentPrintProgressPrefix (progress: MutationAnalysisProgress) (line: int, kind: string) =
     progress.TestsCompleted <- progress.TestsCompleted + 1
     let prefix = $"  [{progress.TestsCompleted}/{progress.TotalTests}] ln. {line,-3} {kind,-20} -> "
-    Console.Write prefix
+    stdWrite prefix
 
 let internal instrumentPrintProgressSuffix (progress: MutationAnalysisProgress) (outcome: RunnerOutcome, testSw: Stopwatch) =
     progress.TotalTestTime <- progress.TotalTestTime + testSw.Elapsed
@@ -121,10 +116,8 @@ let internal instrumentPrintProgressSuffix (progress: MutationAnalysisProgress) 
         else
             0.0
     let lastSeconds = testSw.Elapsed.TotalSeconds
-    Console.ForegroundColor <- color
-    Console.Write label
-    Console.ResetColor()
-    printfn $" | Last: {formatSecondsToTime lastSeconds} | Avg: {formatSecondsToTime avgSeconds} | ETA: {formatSecondsToTime etaSeconds}"
+    write color label
+    stdPrint $" | Last: {formatSecondsToTime lastSeconds} | Avg: {formatSecondsToTime avgSeconds} | ETA: {formatSecondsToTime etaSeconds}"
 
 let internal instrumentStartTracking() =
     Stopwatch.StartNew()

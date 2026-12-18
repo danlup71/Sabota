@@ -3,6 +3,7 @@
 open System
 open System.IO
 open Sabota.FilesTypes
+open Sabota.Console
 open Sabota.KernelFunctions
 open Sabota.MutationCandidates
 open Sabota.MutationTypes

@@ -7,6 +7,7 @@ open Sabota.CompilerDiagnosticsTypes
 open Sabota.CustomMutationBuildTypes
 open Sabota.Diagnostic
 open Sabota.DiagnosticTypes
+open Sabota.Console
 open Sabota.KernelFunctions
 open Sabota.Files
 open Sabota.FilesTypes
@@ -138,7 +139,7 @@ let private buildCustomMutationAttemptWith (buildBatch: string -> string -> int 
 
     instrumentStopAndRecord collector "instrument custom mutation batch" instrumentSw |> ignore
 
-    printfn $"Custom build purpose: {buildReason}"
+    stdPrint $"Custom build purpose: {buildReason}"
     activeBatchFiles, sourceMaps, buildBatch testProject workFolder timeoutSeconds collector
 
 let private activeCustomMutationBatchFiles (batchFiles: SourceFileWithMutationCandidates list) (activeRuntimeIndexes: ActivationId list) =
@@ -373,7 +374,7 @@ let private testExecutionConfigurationForWorktree (categoryWorktree: CategoryWor
 
 let private runCategoryBatchForCustom (workspace: Workspace) (collector: TimingCollector) (categoryDiscovery: MutationCategoryDiscovery) (existingTestExecutionConfiguration: TestExecutionConfigurationState) =
     let categoryFolder = Path.Combine(workspace.Folder, categoryWorkspaceFolderName categoryDiscovery.Category)
-    let selectorEnvironmentVariable = getMutationSelectorEnvironmentVariableName categoryDiscovery.Category
+    let mutationSelector = getMutationSelectorEnvironmentVariableName categoryDiscovery.Category
 
     try
         let categoryWorktree = prepareCategoryWorktree workspace categoryFolder
@@ -396,7 +397,7 @@ let private runCategoryBatchForCustom (workspace: Workspace) (collector: TimingC
             let progress = initializeMutationAnalysisProgress totalTests
 
             let testResults =
-                runTestsForMutationCandidates categoryWorktree testExecutionConfiguration workspace.Config.TimeoutSeconds selectorEnvironmentVariable collector progress buildState.ActiveBatchFiles
+                runTestsForMutationCandidates categoryWorktree testExecutionConfiguration workspace.Config.TimeoutSeconds mutationSelector collector progress buildState.ActiveBatchFiles
 
             Result.Ok(List.append buildState.FailedResults testResults, configurationState)
     finally
@@ -404,7 +405,7 @@ let private runCategoryBatchForCustom (workspace: Workspace) (collector: TimingC
 
 let private runCategoryBatchForBuiltIn (workspace: Workspace) (collector: TimingCollector) (categoryDiscovery: MutationCategoryDiscovery) (existingTestExecutionConfiguration: TestExecutionConfigurationState) =
     let categoryFolder = Path.Combine(workspace.Folder, categoryWorkspaceFolderName categoryDiscovery.Category)
-    let selectorEnvironmentVariable = getMutationSelectorEnvironmentVariableName categoryDiscovery.Category
+    let mutationSelector = getMutationSelectorEnvironmentVariableName categoryDiscovery.Category
 
     try
         let categoryWorktree = prepareCategoryWorktree workspace categoryFolder
@@ -425,7 +426,7 @@ let private runCategoryBatchForBuiltIn (workspace: Workspace) (collector: Timing
             let testExecutionConfiguration, configurationState =
                 testExecutionConfigurationForWorktree categoryWorktree workspace.Config.TimeoutSeconds existingTestExecutionConfiguration
             let testResults =
-                runTestsForMutationCandidates categoryWorktree testExecutionConfiguration workspace.Config.TimeoutSeconds selectorEnvironmentVariable collector progress batchFiles
+                runTestsForMutationCandidates categoryWorktree testExecutionConfiguration workspace.Config.TimeoutSeconds mutationSelector collector progress batchFiles
 
             Result.Ok(testResults, configurationState)
     finally

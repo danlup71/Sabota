@@ -2,6 +2,7 @@ module Sabota.ConfigDto
 
 open System.Collections.Generic
 open System.Text.Json
+open Sabota.Console
 open Sabota.MutationTypes
 open Sabota.ConfigDtoTypes
 
@@ -34,7 +35,7 @@ let CsvStringToCategoryList (categoriesCsv: string) : MutationCategory list =
         match stringToCategory.TryGetValue name with
         | true, category -> Some category
         | _ ->
-            printfn $"Warning: unknown category '{name}'"
+            stdPrint $"Warning: unknown category '{name}'"
             None
     )
     |> Array.toList

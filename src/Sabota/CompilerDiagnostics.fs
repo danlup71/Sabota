@@ -4,6 +4,7 @@ open System
 open System.Globalization
 open System.IO
 open FSharp.Compiler.CodeAnalysis
+open Sabota.Console
 open Sabota.Types.AliasTypes
 open Sabota.CompilerDiagnosticsTypes
 
@@ -37,10 +38,10 @@ let tryTypeCheckSourceForMutationDiscovery (file: FilePath) (source: SourceCode)
         match checkAnswer with
         | FSharpCheckFileAnswer.Succeeded checkResults -> Some checkResults
         | FSharpCheckFileAnswer.Aborted ->
-            eprintfn $"Unable to type-check %s{file}; arithmetic mutation candidates are excluded."
+            estdPrint $"Unable to type-check %s{file}; arithmetic mutation candidates are excluded."
             None
     with error ->
-        eprintfn $"Unable to type-check %s{file}: %s{error.Message}; arithmetic mutation candidates are excluded."
+        estdPrint $"Unable to type-check %s{file}: %s{error.Message}; arithmetic mutation candidates are excluded."
         None
 
 type private CompilerDiagnosticParser =

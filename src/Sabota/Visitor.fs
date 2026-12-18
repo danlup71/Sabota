@@ -5,6 +5,7 @@ open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.Symbols
 open FSharp.Compiler.Text
 
+open Sabota.Console
 open Sabota.MutationCandidates
 open Sabota.MutationTypes
 open Sabota.SyntaxOperator
@@ -317,7 +318,7 @@ let private arithmeticUseIsEligible (context: CandidateDiscoveryContext) (names:
 
             isEligible
         | None ->
-            eprintfn
+            estdPrint
                 "Unable to resolve arithmetic operator in %s at %d:%d; excluding this candidate. Ensure the source's dependencies are available during type checking."
                 context.File
                 operatorRange.StartLine

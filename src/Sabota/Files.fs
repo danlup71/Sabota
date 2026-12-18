@@ -4,7 +4,6 @@ open System
 open System.Diagnostics
 open System.IO
 open System.Xml.Linq
-open Sabota.Args
 open Sabota.ArgsTypes
 open Sabota.CompilerDiagnostics
 open Sabota.CompilerDiagnosticsTypes
@@ -13,6 +12,7 @@ open Sabota.MutatorTypes
 open Sabota.MutationTypes
 open Sabota.Performance
 open Sabota.FilesTypes
+open Sabota.Console
 open Sabota.KernelFunctions
 open Sabota.PerformanceTypes
 open Sabota.Types.AliasTypes
@@ -335,7 +335,7 @@ let applyMutation (mutation: Mutation) : unit =
         else
             result
 
-    // printfn $"\n{finalText}\n"
+    // stdPrint $"\n{finalText}\n"
     File.WriteAllText(filePath, finalText)
 
 
@@ -411,7 +411,7 @@ let buildMutationBatch (filePath: string) (workingDirectory: string) (timeoutSec
     if not (File.Exists filePath) then
         invalidArg (nameof filePath) $"File not found: {filePath}"
 
-    printfn $"Building rewritten mutation test project: {filePath} {timestamp ()}"
+    stdPrint $"Building rewritten mutation test project: {filePath} {timestamp ()}"
     let startInfo = ProcessStartInfo()
     startInfo.FileName <- "dotnet"
     startInfo.Arguments <- $"build \"{filePath}\""
@@ -429,13 +429,13 @@ let buildMutationBatch (filePath: string) (workingDirectory: string) (timeoutSec
             None, output, error
         | ProcessTimedOut(output, error) ->
             printColor ConsoleColor.Yellow $"  -> Rewritten mutation build timed out {timestamp ()}"
-            if not (String.IsNullOrWhiteSpace output) then printfn $"%s{output}"
-            if not (String.IsNullOrWhiteSpace error) then printfn $"%s{error}"
+            if not (String.IsNullOrWhiteSpace output) then stdPrint $"%s{output}"
+            if not (String.IsNullOrWhiteSpace error) then stdPrint $"%s{error}"
             Some OutcomeBuildTimedOut, output, error
         | ProcessExited(_, output, error) ->
             printColor ConsoleColor.Red $"  -> Rewritten mutation build failed {timestamp ()}"
-            if not (String.IsNullOrWhiteSpace output) then printfn $"%s{output}"
-            if not (String.IsNullOrWhiteSpace error) then printfn $"%s{error}"
+            if not (String.IsNullOrWhiteSpace output) then stdPrint $"%s{output}"
+            if not (String.IsNullOrWhiteSpace error) then stdPrint $"%s{error}"
             Some RunnerOutcome.OutcomeBuildFailed, output, error
 
     { Failure = failure
@@ -614,7 +614,7 @@ let testMutationWithoutBuild (executionConfiguration: TestExecutionConfiguration
 /// Build the test project only once after copying the working tree.
 /// This allows using --no-restore during mutation iterations for better performance
 let build (filePath: string) : unit =
-    printfn $"Building test project: {filePath} {timestamp ()}"
+    stdPrint $"Building test project: {filePath} {timestamp ()}"
     if not (File.Exists filePath) then
         invalidArg (nameof filePath) $"File not found: {filePath}"
 
@@ -637,8 +637,8 @@ let build (filePath: string) : unit =
     | _ ->
         printColor ConsoleColor.Red $"  -> Build failed {timestamp ()}"
         if outputBuildError then
-            printfn $"{output}"
-            printfn $"{error}"
+            stdPrint $"{output}"
+            stdPrint $"{error}"
         invalidArg (nameof filePath) "Initial build of test project failed"
 
 let test (filePath: string) (solutionRoot: string) (timeoutSeconds: int) (splitMode: bool) (collector: TimingCollector option) :
