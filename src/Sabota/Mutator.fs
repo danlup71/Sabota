@@ -1,83 +1,11 @@
 ﻿module Sabota.Mutator
 
 open System
-open System.IO
-open Sabota.FilesTypes
-open Sabota.MuationDefinitions
 open Sabota.MutationCandidates
 open Sabota.MutationTypes
 open Sabota.DiagnosticTypes
 open Sabota.MutatorTypes
 open Sabota.Types.AliasTypes
-open Sabota.VisitorTypes
-open Sabota.Visitor
-open Sabota.WorkspaceTypes
-
-
-let stripNotCondition (text: string) =
-    let condition = text.Trim()
-    if not (condition.StartsWith("not", StringComparison.Ordinal)) then
-        invalidArg (nameof text) "ControlFlow source does not start with 'not'."
-
-    let argument = condition.Substring(3)
-    if String.IsNullOrWhiteSpace argument then
-        invalidArg (nameof text) "ControlFlow source has no condition after 'not'."
-
-    if argument.Length > 0 && not (Char.IsWhiteSpace argument[0] || argument[0] = '(') then
-        invalidArg (nameof text) "ControlFlow source has no separator after 'not'."
-
-    let argument = argument.TrimStart()
-    if argument.StartsWith("(") && argument.EndsWith(")") then
-        argument.Substring(1, argument.Length - 2).Trim()
-    else
-        argument
-
-let mutationOutcomeFromRunnerOutcome (survivorInterpretation: string) (testOutcome: RunnerOutcome) : MutationOutcome =
-    match testOutcome with
-    | OutcomeBuildFailed ->
-        {
-            Status = MutationStatus.BuildFailed
-            Interpretation = "Build failed."
-        }
-    | OutcomeTestsFailed ->
-        {
-            Status = MutationStatus.Killed
-            Interpretation = "Tests detected the behavioural change."
-        }
-    | OutcomeTestsPassed ->
-        {
-            Status = MutationStatus.Survived
-            Interpretation = survivorInterpretation
-        }
-    | OutcomeTestsTimedOut ->
-        {
-            Status = MutationStatus.TimedOut
-            Interpretation = "Test execution timed out."
-        }
-    | OutcomeBuildTimedOut ->
-        {
-            Status = MutationStatus.TimedOut
-            Interpretation = "Build execution timed out."
-        }
-    
-/// Assign one-based runtime indices in file discovery order and candidate source order.
-let assignRuntimeIndices (discoveries: SourceFileWithDiscoveredCandidates list) : SourceFileWithMutationCandidates list =
-    let mutable nextRuntimeIndex = 1
-
-    discoveries
-    |> List.map (fun discovery ->
-        let candidates =
-            discovery.Candidates
-            |> List.map (fun candidate ->
-                let indexedCandidate =
-                    { ActivationId = nextRuntimeIndex
-                      Candidate = candidate }
-                nextRuntimeIndex <- nextRuntimeIndex + 1
-                indexedCandidate)
-
-        { File = discovery.File
-          Source = discovery.Source
-          Candidates = candidates })
 
 let private sourceOffset (source: string) (line: int) (column: int) : int =
     let lines = source.Split('\n')
@@ -97,72 +25,9 @@ let private sourceOffset (source: string) (line: int) (column: int) : int =
 
     precedingLineLength + column
 
-let private arithmeticFunctionReplacement = function
-    | BuiltIn PlusToMinus -> "op_Subtraction"
-    | BuiltIn MinusToPlus -> "op_Addition"
-    | BuiltIn TimesToDivide -> "op_Division"
-    | BuiltIn DivideToTimes -> "op_Multiply"
-    | kind -> invalidArg (nameof kind) $"Mutation kind '{kind}' is not an Arithmetic operator mutation."
-
-let private conditionalFunctionReplacement = function
-    | BuiltIn AndToOr -> "op_BooleanOr"
-    | BuiltIn OrToAnd -> "op_BooleanAnd"
-    | kind -> invalidArg (nameof kind) $"Mutation kind '{kind}' is not a Conditional operator mutation."
-
-let private arithmeticOperatorReplacement (batchFile: SourceFileWithMutationCandidates) (candidate: Mutation) (originalOperator: string) =
-    if originalOperator.Trim() = candidate.Original then
-        candidate.Replacement
-    else
-        let functionName = arithmeticFunctionReplacement candidate.Kind
-        let separator = originalOperator.LastIndexOf('.')
-        let qualifiedPrefix =
-            if separator < 0 then ""
-            else originalOperator.Substring(0, separator + 1)
-        let originalFunctionName = originalOperator.Substring(separator + 1)
-        if not (originalFunctionName.StartsWith("op_", StringComparison.Ordinal)) then
-            invalidArg (nameof batchFile) $"Arithmetic mutation {candidate.Id} in '{batchFile.File}' does not select an operator token or operator function."
-        let replacementPrefix =
-            if qualifiedPrefix = "LanguagePrimitives." then "Operators."
-            else qualifiedPrefix
-        replacementPrefix + functionName
-
-let private conditionalOperatorReplacement (batchFile: SourceFileWithMutationCandidates) (candidate: Mutation) (originalOperator: string) =
-    if originalOperator.Trim() = candidate.Original then
-        candidate.Replacement
-    else
-        let functionName = conditionalFunctionReplacement candidate.Kind
-        let separator = originalOperator.LastIndexOf('.')
-        let qualifiedPrefix =
-            if separator < 0 then ""
-            else originalOperator.Substring(0, separator + 1)
-        let originalFunctionName = originalOperator.Substring(separator + 1)
-        if not (originalFunctionName.StartsWith("op_", StringComparison.Ordinal)) then
-            invalidArg (nameof batchFile) $"Conditional mutation {candidate.Id} in '{batchFile.File}' does not select an operator token or operator function."
-        let replacementPrefix =
-            if qualifiedPrefix = "LanguagePrimitives." then "Operators."
-            else qualifiedPrefix
-        replacementPrefix + functionName
-
-let private completeExpressionReplacement (categoryName: string) (batchFile: SourceFileWithMutationCandidates) (candidate:
-        Mutation) (_: string) =
-    if String.IsNullOrWhiteSpace candidate.Replacement then
-        invalidArg (nameof batchFile) $"{categoryName} mutation {candidate.Id} in '{batchFile.File}' has an empty replacement."
-
-    candidate.Replacement
-
-let private controlFlowConditionReplacement (batchFile: SourceFileWithMutationCandidates) (candidate: Mutation) (conditionSource: string) =
-    let condition = conditionSource.Trim()
-    if String.IsNullOrWhiteSpace condition then
-        invalidArg (nameof batchFile) $"ControlFlow mutation {candidate.Id} in '{batchFile.File}' has an empty condition."
-
-    match candidate.Kind with
-    | BuiltIn ConditionToNotCondition -> $"not ({condition})"
-    | BuiltIn NotConditionToCondition -> stripNotCondition condition
-    | _ -> invalidArg (nameof batchFile) $"ControlFlow mutation {candidate.Id} in '{batchFile.File}' has an unsupported mutation kind."
-
 // Arithmetic, Conditional, Option, ReturnListValue, and ControlFlow mutations use this path.
 // Their sites can be nested, but overlapping ranges must be nested or are rejected.
-let private locateNestedSiteMutationRanges
+let private locateNestedSiteMutationsForRewrite
     (categoryName: string)
     (batchFile: SourceFileWithMutationCandidates)
     : MutationWithRewriteRange list =
@@ -211,7 +76,7 @@ let private strictlyContainsNestedSiteGroup
     && contained.EndOffset <= container.EndOffset
     && (container.StartOffset < contained.StartOffset || contained.EndOffset < container.EndOffset)
 
-let rec private findFirstUnsupportedNestedSiteOverlap
+let rec private tryFindFirstUnsupportedNestedSiteOverlap
     (remainingGroups: MutationWithRewriteRangeGroup list)
     : (MutationWithRewriteRangeGroup * MutationWithRewriteRangeGroup) option =
     match remainingGroups with
@@ -224,7 +89,7 @@ let rec private findFirstUnsupportedNestedSiteOverlap
 
         match conflictingGroup with
         | Some second -> Some (first, second)
-        | None -> findFirstUnsupportedNestedSiteOverlap laterGroups
+        | None -> tryFindFirstUnsupportedNestedSiteOverlap laterGroups
     | [] -> None
 
 let private validateNestedSiteGroups
@@ -232,7 +97,7 @@ let private validateNestedSiteGroups
     (batchFile: SourceFileWithMutationCandidates)
     (groups: MutationWithRewriteRangeGroup list)
     : unit =
-    let unsupportedOverlap = findFirstUnsupportedNestedSiteOverlap groups
+    let unsupportedOverlap = tryFindFirstUnsupportedNestedSiteOverlap groups
 
     match unsupportedOverlap with
     | Some (first, second) ->
@@ -264,7 +129,7 @@ let private applyMutationRewrites (source: string) (rewrites: MutationRewrite li
         + edit.ReplacementText
         + current.Substring(edit.EndOffset)) source
 
-let private renderMutationSelectionExpression
+let private createMutationSelectionExpression
     (selectorEnvironmentVariable: string)
     (source: string)
     (mutationSiteStartColumn: int)
@@ -304,7 +169,7 @@ let private renderMutationSelectionExpression
 
         "(" + buildConditional mutatedExpressions + ")"
 
-let rec private renderNestedSiteGroup
+let rec private createNestedSiteRewrite
     (categoryName: string)
     (selectorEnvironmentVariable: string)
     (candidateReplacement: SourceFileWithMutationCandidates -> Mutation -> string -> string)
@@ -322,7 +187,7 @@ let rec private renderNestedSiteGroup
               CandidateIds = child.Candidates |> List.map (fun located -> located.CandidateWithActivationId.Candidate.Id)
               CandidateExpressions = []
               CandidateLocationRanges = []
-              ReplacementText = (renderNestedSiteGroup categoryName selectorEnvironmentVariable candidateReplacement batchFile groups child).ReplacementText })
+              ReplacementText = (createNestedSiteRewrite categoryName selectorEnvironmentVariable candidateReplacement batchFile groups child).ReplacementText })
 
     let originalExpression = applyMutationRewrites originalSource children |> fun expression -> expression.Trim()
     if String.IsNullOrWhiteSpace originalExpression then
@@ -366,7 +231,7 @@ let rec private renderNestedSiteGroup
         else originalSource.Substring(originalSource.Length - trailingWhitespaceLength)
 
     let guardedExpression =
-        renderMutationSelectionExpression
+        createMutationSelectionExpression
             selectorEnvironmentVariable
             batchFile.Source
             first.MutationSiteRange.StartColumn
@@ -383,17 +248,17 @@ let rec private renderNestedSiteGroup
 let private applyMutationsWithNestedSites (categoryName: string) (selectorEnvironmentVariable: string) (candidateReplacement:
         SourceFileWithMutationCandidates -> Mutation -> string -> string) (batchFile:
         SourceFileWithMutationCandidates) : string =
-    let locatedCandidates = locateNestedSiteMutationRanges categoryName batchFile
+    let locatedCandidates = locateNestedSiteMutationsForRewrite categoryName batchFile
     let groups = groupNestedSiteMutationRanges locatedCandidates
     validateNestedSiteGroups categoryName batchFile groups
     let rootGroups = findRootNestedSiteGroups groups
     let rootRewrites =
         rootGroups
-        |> List.map (renderNestedSiteGroup categoryName selectorEnvironmentVariable candidateReplacement batchFile groups)
+        |> List.map (createNestedSiteRewrite categoryName selectorEnvironmentVariable candidateReplacement batchFile groups)
 
     applyMutationRewrites batchFile.Source rootRewrites
 
-let private locateCandidateRewriteRanges (batchFile: SourceFileWithMutationCandidates) =
+let private locateMutationsForRewrite (batchFile: SourceFileWithMutationCandidates) =
         batchFile.Candidates
         |> List.map (fun indexedCandidate ->
             let candidate = indexedCandidate.Candidate
@@ -476,7 +341,7 @@ let private createMutatedCustomPatterns
 
         indexedCandidate, replacementPattern)
 
-let private renderCustomMatchClauses
+let private createCustomMatchClausesWithLocations
     (batchFile: SourceFileWithMutationCandidates)
     (first: MutationWithRewriteRange)
     (sameSiteCandidates: MutationWithRewriteRange list)
@@ -527,7 +392,7 @@ let private renderCustomMatchClauses
     let replacementPatterns =
         createMutatedCustomPatterns batchFile first patternSource patternEndOffset sameSiteCandidates
 
-    let renderClause patternText conditionText =
+    let createClause patternText conditionText =
         match guardParts with
         | None ->
             let prefix = patternText + " when ("
@@ -540,7 +405,7 @@ let private renderCustomMatchClauses
         replacementPatterns
         |> List.map (fun (indexedCandidate, patternText) ->
             let condition = $"{selectorExpression} = \"{indexedCandidate.ActivationId}\""
-            let clauseText, conditionStart = renderClause patternText condition
+            let clauseText, conditionStart = createClause patternText condition
             clauseText,
             [ { ActivationId = indexedCandidate.ActivationId
                 StartOffset = 0
@@ -555,7 +420,7 @@ let private renderCustomMatchClauses
             let runtimeIndex = located.CandidateWithActivationId.ActivationId
             runtimeIndex, $"{selectorExpression} <> \"{runtimeIndex}\"")
     let fallbackCondition = fallbackConditions |> List.map snd |> String.concat " && "
-    let fallbackClause, fallbackConditionStart = renderClause patternSource fallbackCondition
+    let fallbackClause, fallbackConditionStart = createClause patternSource fallbackCondition
     let fallbackLocations =
         let selectorLocations =
             fallbackConditions
@@ -637,10 +502,10 @@ let private createMutationRewrites locatedCandidates batchFile selectorEnvironme
 
         let customMatchClauses =
             first.CandidateWithActivationId.Candidate.CustomMatchClauseContext
-            |> Option.map (renderCustomMatchClauses batchFile first sameSiteCandidates selectorEnvironmentVariable)
+            |> Option.map (createCustomMatchClausesWithLocations batchFile first sameSiteCandidates selectorEnvironmentVariable)
 
         let guardedExpression =
-            renderMutationSelectionExpression
+            createMutationSelectionExpression
                 selectorEnvironmentVariable
                 batchFile.Source
                 first.MutationSiteRange.StartColumn
@@ -657,14 +522,6 @@ let private createMutationRewrites locatedCandidates batchFile selectorEnvironme
             |> Option.map fst
             |> Option.defaultValue (leadingWhitespace + guardedExpression + trailingWhitespace) })
     |> List.sortBy (fun edit -> edit.StartOffset)
-
-let private createRewrittenSource (edits: MutationRewrite list) (batchFile: SourceFileWithMutationCandidates) =
-    edits
-    |> List.sortByDescending (fun edit -> edit.StartOffset)
-    |> List.fold (fun (source: string) (edit: MutationRewrite) ->
-        source.Substring(0, edit.StartOffset)
-        + edit.ReplacementText
-        + source.Substring(edit.EndOffset)) batchFile.Source
 
 let private tryLocateMutationBranchInRewrittenSource
     (selectorEnvironmentVariable: string)
@@ -755,7 +612,7 @@ let private locateCandidatesInRewrittenSource (selectorEnvironmentVariable: stri
 let private applyMutationsWithNonOverlappingRewritesAndLocations (selectorEnvironmentVariable: string) (batchFile:
         SourceFileWithMutationCandidates) :
     RewrittenSourceWithLocations =
-    let locatedCandidates = locateCandidateRewriteRanges batchFile
+    let locatedCandidates = locateMutationsForRewrite batchFile
 
     let edits = createMutationRewrites locatedCandidates batchFile selectorEnvironmentVariable
 
@@ -769,47 +626,45 @@ let private applyMutationsWithNonOverlappingRewritesAndLocations (selectorEnviro
         let candidateIds edit = edit.CandidateIds |> List.map string |> String.concat ", "
         invalidArg (nameof batchFile) $"Mutation ranges {candidateIds first} and {candidateIds second} overlap in '{batchFile.File}'; these rewrites cannot be combined."
     | None ->
-        let rewrittenSource = createRewrittenSource edits batchFile
+        let rewrittenSource = applyMutationRewrites batchFile.Source edits
 
         let candidateLocations = locateCandidatesInRewrittenSource selectorEnvironmentVariable edits batchFile
 
         { Source = rewrittenSource
           CandidateLocations = candidateLocations }
 
-let private applyMutationsWithNonOverlappingRewrites (selectorEnvironmentVariable: string) (batchFile:
-        SourceFileWithMutationCandidates) : string =
-    (applyMutationsWithNonOverlappingRewritesAndLocations selectorEnvironmentVariable batchFile).Source
+let private applyMutationsWithNonOverlappingRewrites (mutationSelector: ActivationVariable) (batchFile:
+        SourceFileWithMutationCandidates) : SourceCode =
+    (applyMutationsWithNonOverlappingRewritesAndLocations mutationSelector batchFile).Source
 
-let private sameMutationCategory firstKind secondKind =
-    getCategory firstKind = getCategory secondKind
-
-let applyMutations (batchFile: SourceFileWithMutationCandidates) : string =
+let applyBuiltInMutations (batchFile: SourceFileWithMutationCandidates) : SourceCode =
     match batchFile.Candidates with
     | [] -> batchFile.Source
     | first :: _ ->
         let category = getCategory first.Candidate.Kind
-        if batchFile.Candidates |> List.exists (fun indexed -> not (sameMutationCategory first.Candidate.Kind indexed.Candidate.Kind)) then
+        if batchFile.Candidates |> List.exists (fun indexed -> getCategory indexed.Candidate.Kind <> category) then
             invalidArg (nameof batchFile) "A runtime mutation batch file must contain candidates from only one category."
 
-        let selectorEnvironmentVariable = getMutationSelectorEnvironmentVariable category
+        let selectorEnvironmentVariableName = getMutationSelectorEnvironmentVariableName category
         match category with
         | Arithmetic ->
-            applyMutationsWithNestedSites "Arithmetic" selectorEnvironmentVariable arithmeticOperatorReplacement batchFile
+            applyMutationsWithNestedSites "Arithmetic" selectorEnvironmentVariableName MutationExpressions.arithmeticOperatorReplacement batchFile
         | Conditional ->
-            applyMutationsWithNestedSites "Conditional" selectorEnvironmentVariable conditionalOperatorReplacement batchFile
+            applyMutationsWithNestedSites "Conditional" selectorEnvironmentVariableName MutationExpressions.conditionalOperatorReplacement batchFile
         | Option ->
-            applyMutationsWithNestedSites "Option" selectorEnvironmentVariable (completeExpressionReplacement "Option") batchFile
+            applyMutationsWithNestedSites "Option" selectorEnvironmentVariableName (MutationExpressions.completeExpressionReplacement "Option") batchFile
         | ReturnListValue ->
-            applyMutationsWithNestedSites "ReturnListValue" selectorEnvironmentVariable (completeExpressionReplacement "ReturnListValue") batchFile
+            applyMutationsWithNestedSites "ReturnListValue" selectorEnvironmentVariableName (MutationExpressions.completeExpressionReplacement "ReturnListValue") batchFile
         | ControlFlow ->
-            applyMutationsWithNestedSites "ControlFlow" selectorEnvironmentVariable controlFlowConditionReplacement batchFile
+            applyMutationsWithNestedSites "ControlFlow" selectorEnvironmentVariableName MutationExpressions.controlFlowConditionReplacement batchFile
         | Equality
         | RelationalBoundary
         | RelationalReversal
-        | Boolean
-        | MutationCategory.Custom -> applyMutationsWithNonOverlappingRewrites selectorEnvironmentVariable batchFile
+        | Boolean -> applyMutationsWithNonOverlappingRewrites selectorEnvironmentVariableName batchFile
+        | MutationCategory.Custom ->
+            invalidArg (nameof batchFile) "applyBuiltInMutations handles built-in mutation categories only; use applyCustomMutations for custom candidates."
 
-let applyCustomMutationsWithLocations (batchFile: SourceFileWithMutationCandidates) : RewrittenSourceWithLocations =
+let applyCustomMutations (batchFile: SourceFileWithMutationCandidates) : RewrittenSourceWithLocations =
     match batchFile.Candidates with
     | [] ->
         { Source = batchFile.Source
@@ -821,7 +676,7 @@ let applyCustomMutationsWithLocations (batchFile: SourceFileWithMutationCandidat
         let category = getCategory first.Candidate.Kind
         match category with
         | MutationCategory.Custom ->
-            let selectorEnvironmentVariable = getMutationSelectorEnvironmentVariable category
+            let selectorEnvironmentVariable = getMutationSelectorEnvironmentVariableName category
             applyMutationsWithNonOverlappingRewritesAndLocations selectorEnvironmentVariable batchFile
         | _ -> invalidArg (nameof batchFile) "A custom runtime mutation batch must contain only custom candidates."
 
@@ -840,29 +695,21 @@ let processFile (file : string) (workFolder : string) (workTestPrj : string) (al
     | Some cache -> restoreBuildArtifacts cache workFolder
     | None -> ()
 
-    // Time file parsing
-    let parseSw = Stopwatch.StartNew()
     let source = File.ReadAllText(file)
-
     let parseResult = CompilerDiagnostics.parseFile file source
-    stopAndRecord collector "parse file" parseSw |> ignore
 
     let checkResults = CompilerDiagnostics.tryTypeCheckSourceForMutationDiscovery file source
 
     // Time candidate discovery
-    let candidatesSw = Stopwatch.StartNew()
     let candidates =
         findMutationCandidatesWithSemanticCheck discoveredUnionCases allowedCustomMutations allowedBuiltInCategories file source parseResult.ParseTree checkResults
         |> List.map (enrich allowedCustomMutations)
-    stopAndRecord collector "find candidates" candidatesSw |> ignore
 
     let fileName = Path.GetFileName file
     printColor ConsoleColor.DarkGray $"mutating {fileName}: {List.length candidates} candidates found"
 
     // Time file copy
-    let copySw = Stopwatch.StartNew()
     let workFile = copyFileToWorkFolder file solutionRoot workFolder
-    stopAndRecord collector "copy file" copySw |> ignore
 
     let results =
         candidates
@@ -870,24 +717,15 @@ let processFile (file : string) (workFolder : string) (workTestPrj : string) (al
             // Apply mutation to the COPY in the work folder
             let workCandidate = { candidate with File = workFile }
 
-            // Time apply mutation
-            let applySw = Stopwatch.StartNew()
             applyMutation workCandidate
-            stopAndRecord collector "apply mutation" applySw |> ignore
 
             // Print prefix before testing
             onTestPrefix (candidate.Range.StartLine, string candidate.Kind)
-            // Time test execution
-            let testSw : Stopwatch = Stopwatch.StartNew()
             let testOutcome = test workTestPrj solutionRoot timeoutSeconds splitMode (Some collector)
-            testSw.Stop()
             onTestSuffix (testOutcome, testSw)
-            let outcome = mutationOutcomeFromTestRunnerOutcome candidate.SurvivorInterpretation testOutcome
+            let outcome = Sabota.Report.mutationOutcomeFromRunnerOutcome candidate.SurvivorInterpretation testOutcome
 
-            // Time restore file
-            let restoreSw = Stopwatch.StartNew()
             restoreFile file workFile
-            stopAndRecord collector "restore file" restoreSw |> ignore
 
             Sabota.Report.createMutationResult candidate source outcome
         )

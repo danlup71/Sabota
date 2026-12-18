@@ -110,7 +110,7 @@ let getCategory = function
     | BuiltIn kind -> getBuiltInCategory kind
     | MutationKind.Custom _ -> MutationCategory.Custom
 
-let getMutationSelectorEnvironmentVariable (category: MutationCategory) =
+let getMutationSelectorEnvironmentVariableName (category: MutationCategory) =
     match category with
     | Equality -> "SABOTA_EQUALITY"
     | RelationalBoundary -> "SABOTA_RELATIONAL_BOUNDARY"

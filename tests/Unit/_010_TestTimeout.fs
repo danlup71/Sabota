@@ -3,7 +3,6 @@ module Tests._010_TestTimeout
 open System
 open System.Diagnostics
 open System.IO
-open Sabota.Mutator
 open Sabota.Files
 open Sabota.FilesTypes
 open Sabota.MutationTypes
@@ -56,7 +55,7 @@ let ``03. when a test process times out, the mutation is classified as timed out
     // Arrange
     RunnerOutcome.OutcomeTestsTimedOut
     // Act
-    |> mutationOutcomeFromRunnerOutcome ""
+    |> Sabota.Report.mutationOutcomeFromRunnerOutcome ""
     // Assert
     |> TestApp.Assert_MutationOutcome_Status_Equal MutationStatus.TimedOut
     |> ignore
@@ -77,7 +76,7 @@ let ``04. when a build process exceeds its timeout, the mutation reports a build
     runBuildWithTimeout Stub.ShortTestTimeoutSeconds startInfo
     // Assert
     |> TestApp.Assert_BuildProcessOutcome_TimedOut
-    |> mutationOutcomeFromRunnerOutcome ""
+    |> Sabota.Report.mutationOutcomeFromRunnerOutcome ""
     |> TestApp.Assert_MutationOutcome_Status_Equal TimedOut
     |> TestApp.Assert_MutationOutcome_Interpretation_Equal "Build execution timed out."
     |> ignore

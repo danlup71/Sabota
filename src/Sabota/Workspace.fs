@@ -127,7 +127,7 @@ let private buildCustomMutationAttemptWith (buildBatch: string -> string -> int 
     let sourceMaps: RewrittenMutationSourceMap list =
         activeBatchFiles
         |> List.map (fun batchFile ->
-            let rewrittenFile = applyCustomMutationsWithLocations batchFile
+            let rewrittenFile = applyCustomMutations batchFile
             let workFile = writeTextToWorkFolder batchFile.File solutionRoot solutionDir rewrittenFile.Source
             { File = workFile
               RewrittenSource = rewrittenFile })
@@ -310,7 +310,7 @@ let buildCustomMutationBatchUntilCompiles (solutionRoot: string) (workFolder: st
     buildCustomMutationBatchUntilCompilesWith buildMutationBatch solutionRoot workFolder solutionDir testProject timeoutSeconds batchFiles collector
 
 let private categoryWorkspaceFolderName category =
-    let environmentVariableName = getMutationSelectorEnvironmentVariable category
+    let environmentVariableName = getMutationSelectorEnvironmentVariableName category
     let categoryName = environmentVariableName.Substring("SABOTA_".Length)
     $"category-{categoryName}"
 
@@ -336,16 +336,35 @@ let private runTestsForMutationCandidates (categoryWorktree: CategoryWorktree) (
             testSw.Stop()
 
             instrumentPrintProgressSuffix progress (testOutcome, testSw)
-            let outcome = mutationOutcomeFromRunnerOutcome candidate.SurvivorInterpretation testOutcome
+            let outcome = Sabota.Report.mutationOutcomeFromRunnerOutcome candidate.SurvivorInterpretation testOutcome
             Sabota.Report.createMutationResult candidate batchFile.Source outcome))
+
+/// Assign one-based activation IDs in file discovery order and candidate source order.
+let assignActivationIds (discoveries: SourceFileWithDiscoveredCandidates list) : SourceFileWithMutationCandidates list =
+    let mutable nextActivationId = 1
+
+    discoveries
+    |> List.map (fun discovery ->
+        let candidates =
+            discovery.Candidates
+            |> List.map (fun candidate ->
+                let indexedCandidate =
+                    { ActivationId = nextActivationId
+                      Candidate = candidate }
+                nextActivationId <- nextActivationId + 1
+                indexedCandidate)
+
+        { File = discovery.File
+          Source = discovery.Source
+          Candidates = candidates })
 
 let private runCategoryBatchForCustom (workspace: Workspace) (collector: TimingCollector) (categoryDiscovery: MutationCategoryDiscovery) =
     let categoryFolder = Path.Combine(workspace.Folder, categoryWorkspaceFolderName categoryDiscovery.Category)
-    let selectorEnvironmentVariable = getMutationSelectorEnvironmentVariable categoryDiscovery.Category
+    let selectorEnvironmentVariable = getMutationSelectorEnvironmentVariableName categoryDiscovery.Category
 
     try
         let categoryWorktree = prepareCategoryWorktree workspace categoryFolder
-        let batchFiles = assignRuntimeIndices categoryDiscovery.Files
+        let batchFiles = assignActivationIds categoryDiscovery.Files
 
         printColor ConsoleColor.Cyan $"Preparing isolated batch for category {categoryDiscovery.Category}"
 
@@ -370,17 +389,17 @@ let private runCategoryBatchForCustom (workspace: Workspace) (collector: TimingC
 
 let private runCategoryBatchForBuiltIn (workspace: Workspace) (collector: TimingCollector) (categoryDiscovery: MutationCategoryDiscovery) =
     let categoryFolder = Path.Combine(workspace.Folder, categoryWorkspaceFolderName categoryDiscovery.Category)
-    let selectorEnvironmentVariable = getMutationSelectorEnvironmentVariable categoryDiscovery.Category
+    let selectorEnvironmentVariable = getMutationSelectorEnvironmentVariableName categoryDiscovery.Category
 
     try
         let categoryWorktree = prepareCategoryWorktree workspace categoryFolder
-        let batchFiles = assignRuntimeIndices categoryDiscovery.Files
+        let batchFiles = assignActivationIds categoryDiscovery.Files
         let totalTests = batchFiles |> List.sumBy (fun batchFile -> batchFile.Candidates.Length)
         let progress = initializeMutationAnalysisProgress totalTests
 
         printColor ConsoleColor.Cyan $"Preparing isolated batch for category {categoryDiscovery.Category}"
 
-        writeBuiltInMutationBatchToWorkFolder batchFiles workspace.Config.SolutionRoot categoryWorktree.SolutionDir applyMutations collector
+        writeBuiltInMutationBatchToWorkFolder batchFiles workspace.Config.SolutionRoot categoryWorktree.SolutionDir applyBuiltInMutations collector
         let buildResult = buildMutationBatch categoryWorktree.TestProject categoryWorktree.Folder workspace.Config.TimeoutSeconds collector
 
         match buildResult.Failure with

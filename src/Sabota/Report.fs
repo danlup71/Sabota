@@ -2,11 +2,40 @@
 
 open System
 open System.IO
+open Sabota.FilesTypes
 open Sabota.KernelFunctions
 open Sabota.MutationCandidates
 open Sabota.MutationTypes
 open Sabota.WorkspaceTypes
 
+
+let mutationOutcomeFromRunnerOutcome (survivorInterpretation: string) (testOutcome: RunnerOutcome) : MutationOutcome =
+    match testOutcome with
+    | OutcomeBuildFailed ->
+        {
+            Status = MutationStatus.BuildFailed
+            Interpretation = "Build failed."
+        }
+    | OutcomeTestsFailed ->
+        {
+            Status = MutationStatus.Killed
+            Interpretation = "Tests detected the behavioural change."
+        }
+    | OutcomeTestsPassed ->
+        {
+            Status = MutationStatus.Survived
+            Interpretation = survivorInterpretation
+        }
+    | OutcomeTestsTimedOut ->
+        {
+            Status = MutationStatus.TimedOut
+            Interpretation = "Test execution timed out."
+        }
+    | OutcomeBuildTimedOut ->
+        {
+            Status = MutationStatus.TimedOut
+            Interpretation = "Build execution timed out."
+        }
 
 /// Generate a link to the file at the given line number
 let generateLink (file: string) (range: FSharp.Compiler.Text.Range) : string =
@@ -42,7 +71,7 @@ let generatePreviewOriginal (source: string) (range: FSharp.Compiler.Text.Range)
 
 /// Extract the condition after a leading "not" for the mutation preview.
 let stripNotForPreview (text: string) : string =
-    Sabota.Mutator.stripNotCondition text
+    Sabota.MutationExpressions.createConditionRemovingNot text
 
 /// Generate a code snippet with the mutation highlighted using HTML span tags
 /// The mutated token is wrapped in <span class="mutation-highlight"> for red bold styling in the HTML report

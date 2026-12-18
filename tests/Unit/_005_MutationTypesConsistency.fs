@@ -48,7 +48,7 @@ let ``built-in categories have distinct selector variables and custom mutations 
           MutationKind.Custom "custom_name" ]
 
     for category, expectedName in builtInMappings do
-        Assert.Equal(expectedName, getMutationSelectorEnvironmentVariable category)
+        Assert.Equal(expectedName, getMutationSelectorEnvironmentVariableName category)
 
     let builtInSelectorNames = builtInMappings |> List.map snd
     Assert.Equal(builtInSelectorNames.Length, builtInSelectorNames |> List.distinct |> List.length)
@@ -56,7 +56,7 @@ let ``built-in categories have distinct selector variables and custom mutations 
     let customCategories = customKinds |> List.map getCategory
     Assert.Equal<MutationCategory list>([ MutationCategory.Custom; MutationCategory.Custom ], customCategories)
     Assert.Equal(1, customCategories |> List.distinct |> List.length)
-    let customSelectorNames = customCategories |> List.map getMutationSelectorEnvironmentVariable
+    let customSelectorNames = customCategories |> List.map getMutationSelectorEnvironmentVariableName
     Assert.All(customSelectorNames, fun name -> Assert.Equal("SABOTA_CUSTOM", name))
     Assert.DoesNotContain("SABOTA_CUSTOM", builtInSelectorNames)
 
