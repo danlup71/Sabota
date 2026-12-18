@@ -409,7 +409,7 @@ let ``19. when a union case mutation is previewed, surrounding parentheses and p
             [ filePath; declarationFilePath ]
             |> Sabota.UnionDiscovery.discoverUnionCases
         let candidate =
-            Sabota.Mutator.discoverMutationsForFileWithUnionCases
+            Sabota.Discovery.getUnionCasesCandidates
                 Stub.CustomExternalPayloadUnionMutationDefinitions
                 discoveredUnionCases
                 filePath

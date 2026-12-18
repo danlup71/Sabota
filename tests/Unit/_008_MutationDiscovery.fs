@@ -3,13 +3,13 @@ module Tests._008_MutationDiscovery
 open System
 open System.IO
 open Sabota.MutationTypes
-open Sabota.Mutator
+open Sabota.Discovery
 open Xunit
 open Sabota.MutationCandidates
 open TestApp
 
-let discoverMutationsForFile = Sabota.Mutator.discoverMutationsForFile Map.empty
-let discoverAllMutations = Sabota.Mutator.discoverAllMutations Map.empty
+let discoverMutationsForFile = Sabota.Discovery.discoverMutationsForFile Map.empty
+let discoverAllMutations = Sabota.Discovery.discoverAllMutations Map.empty
 
 // --- discoverMutationsForFile tests ---
 
@@ -374,7 +374,7 @@ let ``15. when an enabled custom definition matches source text, the candidate i
     try
         // Act
         let candidates =
-            Sabota.Mutator.discoverMutationsForFile
+            Sabota.Discovery.discoverMutationsForFile
                 Stub.ConfiguredCustomMutationDefinitions
                 filePath
                 Stub.AllMutationCategories
@@ -415,7 +415,7 @@ let ``16. when a custom union case appears in code and text, only the syntax exp
     try
         // Act
         let candidates =
-            Sabota.Mutator.discoverMutationsForFile
+            Sabota.Discovery.discoverMutationsForFile
                 Stub.CustomUnionCaseMutationDefinitions
                 filePath
                 [ MutationCategory.Custom ]
@@ -446,7 +446,7 @@ let ``17. when a method and a union case share a name, only the union case is mu
     try
         // Act
         let candidates =
-            Sabota.Mutator.discoverMutationsForFile
+            Sabota.Discovery.discoverMutationsForFile
                 Stub.CustomUnionCaseMethodCollisionMutationDefinitions
                 filePath
                 [ MutationCategory.Custom ]
@@ -475,7 +475,7 @@ let ``18. when a case label is shared across union types, only the qualified uni
     try
         // Act
         let candidates =
-            Sabota.Mutator.discoverMutationsForFile
+            Sabota.Discovery.discoverMutationsForFile
                 Stub.CustomDuplicateUnionCaseMutationDefinitions
                 filePath
                 [ MutationCategory.Custom ]
@@ -504,7 +504,7 @@ let ``19. when a payload-bearing union case is replaced by a compatible case, it
     try
         // Act
         let candidates =
-            Sabota.Mutator.discoverMutationsForFile
+            Sabota.Discovery.discoverMutationsForFile
                 Stub.CustomPayloadUnionMutationDefinitions
                 filePath
                 [ MutationCategory.Custom ]
@@ -538,7 +538,7 @@ let ``20. when a generated union mutation is applied at an external use site, tu
     try
         // Act
         let summary =
-            Sabota.Mutator.discoverAllMutations
+            Sabota.Discovery.discoverAllMutations
                 Stub.CustomExternalPayloadUnionMutationDefinitions
                 [ filePath; declarationFilePath ]
                 [ MutationCategory.Custom ]
@@ -553,7 +553,7 @@ let ``20. when a generated union mutation is applied at an external use site, tu
             [ filePath; declarationFilePath ]
             |> Sabota.UnionDiscovery.discoverUnionCases
         let candidates =
-            Sabota.Mutator.discoverMutationsForFileWithUnionCases
+            Sabota.Discovery.getUnionCasesCandidates
                 Stub.CustomExternalPayloadUnionMutationDefinitions
                 discoveredUnionCases
                 filePath
@@ -583,7 +583,7 @@ let ``21. when a generated mutation matches a DU declaration, only executable us
     try
         // Act
         let candidates =
-            Sabota.Mutator.discoverMutationsForFile
+            Sabota.Discovery.discoverMutationsForFile
                 Stub.CustomNoOpUnionMutationDefinitions
                 filePath
                 [ MutationCategory.Custom ]
@@ -615,7 +615,7 @@ let ``22. when a generated replacement belongs to another union, the original ca
             [ filePath; replacementFilePath ]
             |> Sabota.UnionDiscovery.discoverUnionCases
         let candidates =
-            Sabota.Mutator.discoverMutationsForFileWithUnionCases
+            Sabota.Discovery.getUnionCasesCandidates
                 Stub.CustomNoOpUnionMutationDefinitions
                 discoveredUnionCases
                 filePath
@@ -645,7 +645,7 @@ let ``23. when a custom label does not follow the generated convention, a cross-
             [ filePath; replacementFilePath ]
             |> Sabota.UnionDiscovery.discoverUnionCases
         let candidates =
-            Sabota.Mutator.discoverMutationsForFileWithUnionCases
+            Sabota.Discovery.getUnionCasesCandidates
                 customMutations
                 discoveredUnionCases
                 filePath
@@ -668,7 +668,7 @@ let ``24. when generated mutation names repeat across modules, the scoped mutati
     try
         // Act
         let candidates =
-            Sabota.Mutator.discoverMutationsForFile
+            Sabota.Discovery.discoverMutationsForFile
                 Stub.CustomScopedUnionMutationDefinitions
                 filePath
                 [ MutationCategory.Custom ]
@@ -710,7 +710,7 @@ let ``25. when a custom union case appears in a match pattern, the case label is
     try
         // Act
         let candidates =
-            Sabota.Mutator.discoverMutationsForFile
+            Sabota.Discovery.discoverMutationsForFile
                 mutations
                 filePath
                 [ MutationCategory.Custom ]
@@ -753,7 +753,7 @@ let ``26. when a legacy unqualified case name is ambiguous, compatible same-unio
     try
         // Act
         let candidates =
-            Sabota.Mutator.discoverMutationsForFile
+            Sabota.Discovery.discoverMutationsForFile
                 mutations
                 filePath
                 [ MutationCategory.Custom ]
@@ -797,7 +797,7 @@ let ``27. when a qualified custom case name is used unqualified, only its module
     try
         // Act
         let candidates =
-            Sabota.Mutator.discoverMutationsForFile
+            Sabota.Discovery.discoverMutationsForFile
                 mutations
                 filePath
                 [ MutationCategory.Custom ]
@@ -843,7 +843,7 @@ let ``28. a qualified case from another union is not a custom mutation candidate
     try
         // Act
         let candidates =
-            Sabota.Mutator.discoverMutationsForFile
+            Sabota.Discovery.discoverMutationsForFile
                 mutations
                 filePath
                 [ MutationCategory.Custom ]
@@ -879,7 +879,7 @@ let ``29. an ambiguous unqualified case in another union's match is not a custom
     try
         // Act
         let candidates =
-            Sabota.Mutator.discoverMutationsForFile
+            Sabota.Discovery.discoverMutationsForFile
                 mutations
                 filePath
                 [ MutationCategory.Custom ]
@@ -915,7 +915,7 @@ let ``30. a qualified custom case replacement is shortened inside an Ok expressi
     try
         // Act
         let candidates =
-            Sabota.Mutator.discoverMutationsForFile
+            Sabota.Discovery.discoverMutationsForFile
                 mutations
                 filePath
                 [ MutationCategory.Custom ]
@@ -964,7 +964,7 @@ let ``custom candidate resolves its DU identity when configured case names are a
     try
         let discoveredUnionCases = Sabota.UnionDiscovery.discoverUnionCases [ filePath ]
         let candidates =
-            Sabota.Mutator.discoverMutationsForFileWithUnionCases
+            Sabota.Discovery.getUnionCasesCandidates
                 mutations
                 discoveredUnionCases
                 filePath

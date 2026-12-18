@@ -17,7 +17,7 @@ let private findArithmeticMutationCandidates (source: string) =
     let file = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, source)
 
     try
-        Sabota.Mutator.discoverMutationsForFile Map.empty file [ MutationCategory.Arithmetic ]
+        Sabota.Discovery.discoverMutationsForFile Map.empty file [ MutationCategory.Arithmetic ]
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 

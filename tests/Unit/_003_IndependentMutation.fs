@@ -8,6 +8,7 @@ open FSharp.Compiler.Text
 open Sabota.MutationTypes
 open Sabota.Diagnostic
 open Sabota.DiagnosticTypes
+open Sabota.Discovery
 open Sabota.Workspace
 open Sabota.WorkspaceTypes
 open Xunit
@@ -587,7 +588,7 @@ let private createMutationBatchFile (file: string) (source: string) (allowedBuil
     let candidates =
         if List.contains MutationCategory.Arithmetic allowedBuiltInCategories then
             File.WriteAllText(file, source)
-            Sabota.Mutator.discoverMutationsForFile Map.empty file allowedBuiltInCategories
+            Sabota.Discovery.discoverMutationsForFile Map.empty file allowedBuiltInCategories
         else
             TestApp.parseSource source
             |> Sabota.Visitor.findMutationCandidates Map.empty allowedBuiltInCategories file
@@ -1358,7 +1359,7 @@ let ``42. custom recovery attributes compiler errors on generated match-pattern 
             [ Path.Combine(Path.GetDirectoryName workspace.SourceFile, "Choice.fs"); workspace.SourceFile ]
     let invalidReplacements = Map.ofList [ "Alpha", "Missing.MissingAlpha"; "Beta", "Missing.MissingBeta"; "Gamma", "Missing.MissingGamma" ]
     let candidates =
-        discoverMutationsForFileWithUnionCases definitions discoveredUnionCases workspace.SourceFile categories
+        getUnionCasesCandidates definitions discoveredUnionCases workspace.SourceFile categories
         |> List.map (fun candidate -> { candidate with Replacement = invalidReplacements[candidate.Original] })
     let batchFiles = assignRuntimeIndices [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
     let projectFile = Path.Combine(workspace.WorkSolutionDir, "Product.fsproj")
@@ -1467,7 +1468,7 @@ let ``44. custom alternatives in a match pattern compile as guarded patterns`` (
 
     let discoveredUnionCases =
         Sabota.UnionDiscovery.discoverUnionCases [ caseFile; workspace.SourceFile ]
-    let candidates = discoverMutationsForFileWithUnionCases definitions discoveredUnionCases workspace.SourceFile categories
+    let candidates = getUnionCasesCandidates definitions discoveredUnionCases workspace.SourceFile categories
     let batchFiles = assignRuntimeIndices [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
 
     try
@@ -1546,7 +1547,7 @@ let ``45. custom payload patterns preserve bindings in selected match alternativ
 
     let discoveredUnionCases =
         Sabota.UnionDiscovery.discoverUnionCases [ caseFile; workspace.SourceFile ]
-    let candidates = discoverMutationsForFileWithUnionCases definitions discoveredUnionCases workspace.SourceFile categories
+    let candidates = getUnionCasesCandidates definitions discoveredUnionCases workspace.SourceFile categories
     let batchFiles = assignRuntimeIndices [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
 
     try
@@ -1662,7 +1663,7 @@ let ``46. custom pattern recovery reports replacement cases shadowed by earlier 
             "<TargetFramework>net10.0</TargetFramework><TreatWarningsAsErrors>true</TreatWarningsAsErrors>"))
 
     let discoveredUnionCases = Sabota.UnionDiscovery.discoverUnionCases [ caseFile; workspace.SourceFile ]
-    let candidates = discoverMutationsForFileWithUnionCases definitions discoveredUnionCases workspace.SourceFile [ category ]
+    let candidates = getUnionCasesCandidates definitions discoveredUnionCases workspace.SourceFile [ category ]
     let batchFiles = assignRuntimeIndices [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
 
     try
@@ -2906,7 +2907,7 @@ let ``31. crossing Arithmetic mutation-site ranges fail clearly`` () =
     try
         File.WriteAllText(file, source)
         let candidates =
-            Sabota.Mutator.discoverMutationsForFile Map.empty file [ MutationCategory.Arithmetic ]
+            Sabota.Discovery.discoverMutationsForFile Map.empty file [ MutationCategory.Arithmetic ]
 
         let withMutationSiteRange (candidate: Mutation) startColumn endColumn : Mutation =
             { candidate with

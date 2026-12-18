@@ -421,8 +421,8 @@ let private runCategoryBatches (workspace: Workspace) (collector: TimingCollecto
 /// Discover candidates once and retain their original source for mutation rewriting and reporting.
 let private findDiscoveriesWithInstrumentation config discoveredUnionCases files collector =
     let timer = instrumentStartTracking()
-    let discoveries = discoverMutationFilesWithUnionCases config.CustomMutations discoveredUnionCases files config.Categories
-    let summary = summarizeMutationsFiles files discoveries
+    let discoveries = Discovery.discoverMutationFilesWithUnionCases config.CustomMutations discoveredUnionCases files config.Categories
+    let summary = Discovery.summarizeMutationsFiles files discoveries
     let categoryDiscoveries = partitionMutationFilesByCategory discoveries
     instrumentStopAndRecord collector "mutation discovery" timer |> ignore
     {

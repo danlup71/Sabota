@@ -52,6 +52,7 @@
         <Compile Include="UnionDiscovery.fs" />
         <Compile Include="SyntaxOperator.fs" />
         <Compile Include="Visitor.fs" />
+        <Compile Include="Discovery.fs" />
         <Compile Include="Mutator.fs" />
         <Compile Include="Diagnostic.fs" />
         <Compile Include="Report.fs" />
