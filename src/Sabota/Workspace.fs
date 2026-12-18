@@ -331,25 +331,22 @@ let private initializeMutationAnalysisOverallProgress totalCandidates =
 
 let private runTestsForMutationCandidates (categoryWorktree: CategoryWorktree) (testExecutionConfiguration: TestExecutionConfiguration option) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (collector: TimingCollector) (progress: MutationAnalysisProgress) (overallProgress: MutationAnalysisOverallProgress) (batchFiles:
         SourceFileWithMutationCandidates list) : MutationResult list =
-    try
-        batchFiles
-        |> List.collect (fun batchFile ->
-            batchFile.Candidates
-            |> List.map (fun indexedCandidate ->
-                let candidate = indexedCandidate.Candidate
+    batchFiles
+    |> List.collect (fun batchFile ->
+        batchFile.Candidates
+        |> List.map (fun indexedCandidate ->
+            let candidate = indexedCandidate.Candidate
 
-                let testSw = instrumentStartTracking()
-                let testOutcome =
-                    testMutationWithoutBuild testExecutionConfiguration categoryWorktree.TestProject categoryWorktree.Folder timeoutSeconds selectorEnvironmentVariable indexedCandidate.
-                                                                                                                                                 ActivationId
-                        collector
-                testSw.Stop()
+            let testSw = instrumentStartTracking()
+            let testOutcome =
+                testMutationWithoutBuild testExecutionConfiguration categoryWorktree.TestProject categoryWorktree.Folder timeoutSeconds selectorEnvironmentVariable indexedCandidate.
+                                                                                                                                             ActivationId
+                    collector
+            testSw.Stop()
 
-                instrumentPrintProgress progress overallProgress (candidate.Range.StartLine, candidate.Kind) (testOutcome, testSw)
-                let outcome = Sabota.Report.mutationOutcomeFromRunnerOutcome candidate.SurvivorInterpretation testOutcome
-                Sabota.Report.createMutationResult candidate batchFile.Source outcome))
-    finally
-        finishOutputLine ()
+            instrumentPrintProgress progress overallProgress (candidate.Range.StartLine, candidate.Kind) (testOutcome, testSw)
+            let outcome = Sabota.Report.mutationOutcomeFromRunnerOutcome candidate.SurvivorInterpretation testOutcome
+            Sabota.Report.createMutationResult candidate batchFile.Source outcome))
 
 /// Assign one-based activation IDs in file discovery order and candidate source order.
 let assignActivationIds (discoveries: SourceFileWithDiscoveredCandidates list) : SourceFileWithMutationCandidates list =
@@ -496,7 +493,11 @@ let runMutationAnalysis workspace :Result<RunResult,MultiError> =
     instrumentPrintMutationDiscoverySummary discoveries.Summary discoveries.CategoryDiscoveries
 
     let overallProgress = initializeMutationAnalysisOverallProgress discoveries.Summary.TotalMutations
-    let mutationResults = runCategoryBatches workspace collector overallProgress discoveries
+    let mutationResults =
+        try
+            runCategoryBatches workspace collector overallProgress discoveries
+        finally
+            finishOutputLine ()
 
     let overallExecutionTime = instrumentStopAndRecord collector "overall" timer
 

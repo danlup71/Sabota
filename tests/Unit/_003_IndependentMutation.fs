@@ -2460,21 +2460,18 @@ let ``27. categories build in isolated batches and select their own runtime indi
             Assert.Equal(3, runResult.runResult.Length)
             Assert.All(runResult.runResult, fun mutation -> Assert.Equal(MutationStatus.Killed, mutation.Outcome.Status))
 
-        let buildCount =
-            System.Text.RegularExpressions.Regex.Matches(capturedOutput.ToString(), "Building rewritten mutation test project:").Count
-        Assert.Equal(2, buildCount)
-        Assert.Contains("category-BOOLEAN", capturedOutput.ToString())
-        Assert.Contains("category-EQUALITY", capturedOutput.ToString())
-        Assert.DoesNotContain("category-1", capturedOutput.ToString())
+        Assert.DoesNotContain("Building rewritten mutation test project:", capturedOutput.ToString())
         Assert.Contains("\r  [", capturedOutput.ToString())
-        Assert.Contains("\rPreparing isolated batch for category Boolean", capturedOutput.ToString())
-        Assert.Contains("\rBuilding rewritten mutation test project:", capturedOutput.ToString())
-        Assert.Contains("| 2/3]", capturedOutput.ToString())
-        Assert.Contains("| 3/3]", capturedOutput.ToString())
+        Assert.Contains("[TrueToFalse Overall 1/3]", capturedOutput.ToString())
+        Assert.Contains("Overall 3/3]", capturedOutput.ToString())
+        Assert.False(
+            System.Text.RegularExpressions.Regex.IsMatch(
+                capturedOutput.ToString(),
+                $@"ETA: [^\r\n]*{System.Text.RegularExpressions.Regex.Escape(Environment.NewLine)}\r  \["))
         Assert.True(
             System.Text.RegularExpressions.Regex.IsMatch(
                 capturedOutput.ToString(),
-                @"\[TrueToFalse \d+/\d+ \| 1/3\] ln\. \d+ {2,}-> KILLED"))
+                @"\[TrueToFalse Overall 1/3\] ln\. \d+ {2,}-> KILLED"))
 
         let relationalWorkspace =
             match createWorkspace { config with Categories = [ MutationCategory.RelationalBoundary ] } with
@@ -2509,7 +2506,7 @@ let ``27. categories build in isolated batches and select their own runtime indi
 
         let relationalBuildCount =
             System.Text.RegularExpressions.Regex.Matches(relationalOutput.ToString(), "Building rewritten mutation test project:").Count
-        Assert.Equal(1, relationalBuildCount)
+        Assert.Equal(0, relationalBuildCount)
 
         let relationalReversalWorkspace =
             match createWorkspace { config with Categories = [ MutationCategory.RelationalReversal ] } with
@@ -2544,7 +2541,7 @@ let ``27. categories build in isolated batches and select their own runtime indi
 
         let relationalReversalBuildCount =
             System.Text.RegularExpressions.Regex.Matches(relationalReversalOutput.ToString(), "Building rewritten mutation test project:").Count
-        Assert.Equal(1, relationalReversalBuildCount)
+        Assert.Equal(0, relationalReversalBuildCount)
 
         let arithmeticWorkspace =
             match createWorkspace { config with TimeoutSeconds = defaultTestTimeoutSeconds - 1; Categories = [ MutationCategory.Arithmetic ] } with
@@ -2611,7 +2608,7 @@ let ``27. categories build in isolated batches and select their own runtime indi
 
         let conditionalBuildCount =
             System.Text.RegularExpressions.Regex.Matches(conditionalOutput.ToString(), "Building rewritten mutation test project:").Count
-        Assert.Equal(1, conditionalBuildCount)
+        Assert.Equal(0, conditionalBuildCount)
 
         let optionWorkspace =
             match createWorkspace { config with Categories = [ MutationCategory.Option ] } with
@@ -2639,7 +2636,7 @@ let ``27. categories build in isolated batches and select their own runtime indi
 
         let optionBuildCount =
             System.Text.RegularExpressions.Regex.Matches(optionOutput.ToString(), "Building rewritten mutation test project:").Count
-        Assert.Equal(1, optionBuildCount)
+        Assert.Equal(0, optionBuildCount)
 
         let returnListWorkspace =
             match createWorkspace { config with Categories = [ MutationCategory.ReturnListValue ] } with
@@ -2671,7 +2668,7 @@ let ``27. categories build in isolated batches and select their own runtime indi
 
         let returnListBuildCount =
             System.Text.RegularExpressions.Regex.Matches(returnListOutput.ToString(), "Building rewritten mutation test project:").Count
-        Assert.Equal(1, returnListBuildCount)
+        Assert.Equal(0, returnListBuildCount)
 
         let controlFlowWorkspace =
             match createWorkspace { config with Categories = [ MutationCategory.ControlFlow ] } with
@@ -2716,7 +2713,7 @@ let ``27. categories build in isolated batches and select their own runtime indi
 
         let controlFlowBuildCount =
             System.Text.RegularExpressions.Regex.Matches(controlFlowOutput.ToString(), "Building rewritten mutation test project:").Count
-        Assert.Equal(1, controlFlowBuildCount)
+        Assert.Equal(0, controlFlowBuildCount)
 
         let invalidProductProject =
             productProject.Replace(
@@ -2744,7 +2741,7 @@ let ``27. categories build in isolated batches and select their own runtime indi
         Assert.DoesNotContain(" testing ", failureOutput.ToString())
         let failedBuildCount =
             System.Text.RegularExpressions.Regex.Matches(failureOutput.ToString(), "Building rewritten mutation test project:").Count
-        Assert.Equal(1, failedBuildCount)
+        Assert.Equal(0, failedBuildCount)
 
         let failingControlFlowWorkspace =
             match createWorkspace { config with Categories = [ MutationCategory.ControlFlow ] } with
@@ -2766,7 +2763,7 @@ let ``27. categories build in isolated batches and select their own runtime indi
         Assert.DoesNotContain(" testing ", controlFlowFailureOutput.ToString())
         let failedControlFlowBuildCount =
             System.Text.RegularExpressions.Regex.Matches(controlFlowFailureOutput.ToString(), "Building rewritten mutation test project:").Count
-        Assert.Equal(1, failedControlFlowBuildCount)
+        Assert.Equal(0, failedControlFlowBuildCount)
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
@@ -3096,7 +3093,7 @@ let ``37. nested ControlFlow selectors change only their selected conditions`` (
         TestApp.CleanSimulatedEnvironment baseDir
 
 [<Fact>]
-let ``console status output respects append or overwrite mode`` () =
+let ``console status messages are suppressed in overwrite mode and appended otherwise`` () =
     let originalOutput = Console.Out
     use capturedOutput = new StringWriter()
 
@@ -3112,7 +3109,5 @@ let ``console status output respects append or overwrite mode`` () =
         Sabota.Console.configureOutput false
         Console.SetOut(originalOutput)
 
-    Assert.Equal(
-        $"\rLong setup message\rShort{String(' ', 13)}{Environment.NewLine}Append{Environment.NewLine}",
-        capturedOutput.ToString())
+    Assert.Equal($"Append{Environment.NewLine}", capturedOutput.ToString())
 

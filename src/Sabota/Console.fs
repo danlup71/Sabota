@@ -54,40 +54,43 @@ let private outcomeLabel (outcome: RunnerOutcome) : string * ConsoleColor =
 
 let printMessage (color: ConsoleColor) (text: string) =
     if overwriteOutput then
-        Console.Write "\r"
+        ()
     else
         previousProgressLineLength <- 0
-
-    write color text
-
-    if overwriteOutput then
-        if previousProgressLineLength > text.Length then
-            Console.Write(String(' ', previousProgressLineLength - text.Length))
-        previousProgressLineLength <- text.Length
-    else
+        write color text
         Console.WriteLine()
 
 let internal printProgress (progress: ProgressLine) =
-    let prefix =
-        $"  [{progress.MutationName} {progress.Progress.TestsCompleted}/{progress.Progress.TotalTests} | {progress.OverallProgress.AnalyzedCandidates}/{progress.OverallProgress.TotalCandidates}] ln. {progress.SourceLine,-3}  -> "
-    let suffix = $" | Last: {progress.Last} | Avg: {progress.Average} | ETA: {progress.Eta}"
-    let label, color = outcomeLabel progress.Outcome
-    let lineLength = prefix.Length + label.Length + suffix.Length
 
     if overwriteOutput then
+        let prefix =
+            $"  [{progress.MutationName} Overall {progress.OverallProgress.AnalyzedCandidates}/{progress.OverallProgress.TotalCandidates}] ln. {progress.SourceLine,-3}  -> "
+        let suffix = $" | Last: {progress.Last} | Avg: {progress.Average} | ETA: {progress.Eta}"
+        let label, color = outcomeLabel progress.Outcome
+        let lineLength = prefix.Length + label.Length + suffix.Length
+
         Console.Write "\r"
-    else
-        previousProgressLineLength <- 0
 
-    stdWrite prefix
-    write color label
-    stdWrite suffix
+        stdWrite prefix
+        write color label
+        stdWrite suffix
 
-    if overwriteOutput then
         if previousProgressLineLength > lineLength then
             Console.Write(String(' ', previousProgressLineLength - lineLength))
         previousProgressLineLength <- lineLength
     else
+        let prefix =
+            $"  [{progress.MutationName} {progress.Progress.TestsCompleted}/{progress.Progress.TotalTests} | {progress.OverallProgress.AnalyzedCandidates}/{progress.OverallProgress.TotalCandidates}] ln. {progress.SourceLine,-3}  -> "
+        let suffix = $" | Last: {progress.Last} | Avg: {progress.Average} | ETA: {progress.Eta}"
+        let label, color = outcomeLabel progress.Outcome
+        let lineLength = prefix.Length + label.Length + suffix.Length
+
+        previousProgressLineLength <- 0
+
+        stdWrite prefix
+        write color label
+        stdWrite suffix
+
         Console.WriteLine()
 
 let estdPrint text =

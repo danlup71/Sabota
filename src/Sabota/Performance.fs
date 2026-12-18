@@ -64,7 +64,7 @@ let instrumentPrintTimingSummary (collector : TimingCollector) (overallElapsed :
 
         // Header
         stdPrint "  %-35s %8s %12s %12s" "Phase" "Count" "Total" "Avg"
-        stdPrint $"  %s{String('-', 72)}"
+        stdPrint $"  %s{String('-', 70)}"
 
         // Per-phase rows
         groups
@@ -72,7 +72,7 @@ let instrumentPrintTimingSummary (collector : TimingCollector) (overallElapsed :
             stdPrint $"  %-35s{phase} %8d{count} %12s{formatTime total} %12s{formatTime avg}"
         )
 
-        stdPrint $"  %s{String('-', 72)}"
+        stdPrint $"  %s{String('-', 70)}"
 
         // Overhead
         if overhead > TimeSpan.Zero then
