@@ -58,6 +58,10 @@ type internal MutationAnalysisProgress =
     { TotalTests: int
       mutable TestsCompleted: int
       mutable TotalTestTime: TimeSpan }
+
+type internal MutationAnalysisOverallProgress =
+    { TotalCandidates: int
+      mutable AnalyzedCandidates: int }
     
 type internal WorkspaceDiscovery =
     { Summary: DiscoverySummary

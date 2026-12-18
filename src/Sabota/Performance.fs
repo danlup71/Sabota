@@ -99,9 +99,10 @@ let private outcomeLabel (outcome: RunnerOutcome) : string * ConsoleColor =
     | RunnerOutcome.OutcomeTestsPassed -> "SURVIVED", ConsoleColor.Red
     | RunnerOutcome.OutcomeTestsTimedOut -> "TIMED OUT", ConsoleColor.Yellow
 
-let internal instrumentPrintProgressPrefix (progress: MutationAnalysisProgress) (line: int, kind: string) =
+let internal instrumentPrintProgressPrefix (progress: MutationAnalysisProgress) (overallProgress: MutationAnalysisOverallProgress) (line: int, kind: string) =
     progress.TestsCompleted <- progress.TestsCompleted + 1
-    let prefix = $"  [{progress.TestsCompleted}/{progress.TotalTests}] ln. {line,-3} {kind,-20} -> "
+    overallProgress.AnalyzedCandidates <- overallProgress.AnalyzedCandidates + 1
+    let prefix = $"  [category {progress.TestsCompleted}/{progress.TotalTests} | overall {overallProgress.AnalyzedCandidates}/{overallProgress.TotalCandidates}] ln. {line,-3} {kind,-20} -> "
     stdWrite prefix
 
 let internal instrumentPrintProgressSuffix (progress: MutationAnalysisProgress) (outcome: RunnerOutcome, testSw: Stopwatch) =

@@ -2309,6 +2309,7 @@ let ``56. custom batch with no candidates skips build and leaves work source unc
     finally
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
+[<Fact>]
 let ``27. categories build in isolated batches and select their own runtime indices`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let solutionRoot = Path.Combine(baseDir, "Product")
@@ -2462,6 +2463,8 @@ let ``27. categories build in isolated batches and select their own runtime indi
         Assert.Contains("category-BOOLEAN", capturedOutput.ToString())
         Assert.Contains("category-EQUALITY", capturedOutput.ToString())
         Assert.DoesNotContain("category-1", capturedOutput.ToString())
+        Assert.Contains("overall 2/3", capturedOutput.ToString())
+        Assert.Contains("overall 3/3", capturedOutput.ToString())
 
         let relationalWorkspace =
             match createWorkspace { config with Categories = [ MutationCategory.RelationalBoundary ] } with
