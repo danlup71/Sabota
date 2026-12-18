@@ -2466,8 +2466,12 @@ let ``27. categories build in isolated batches and select their own runtime indi
         Assert.Contains("category-BOOLEAN", capturedOutput.ToString())
         Assert.Contains("category-EQUALITY", capturedOutput.ToString())
         Assert.DoesNotContain("category-1", capturedOutput.ToString())
-        Assert.Contains("overall 2/3", capturedOutput.ToString())
-        Assert.Contains("overall 3/3", capturedOutput.ToString())
+        Assert.Contains("| 2/3]", capturedOutput.ToString())
+        Assert.Contains("| 3/3]", capturedOutput.ToString())
+        Assert.True(
+            System.Text.RegularExpressions.Regex.IsMatch(
+                capturedOutput.ToString(),
+                @"\[TrueToFalse \d+/\d+ \| 1/3\] ln\. \d+ {2,}-> KILLED"))
 
         let relationalWorkspace =
             match createWorkspace { config with Categories = [ MutationCategory.RelationalBoundary ] } with

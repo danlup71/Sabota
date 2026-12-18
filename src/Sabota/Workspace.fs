@@ -25,6 +25,9 @@ type private TestExecutionConfigurationState =
     | NotResolved
     | Resolved of TestExecutionConfiguration option
 
+let private overwriteMutationProgress = true
+
+
 let partitionMutationFilesByCategory (discoveries: SourceFileWithDiscoveredCandidates list) : MutationCategoryDiscovery list =
     let categories =
         discoveries
@@ -328,8 +331,6 @@ let private initializeMutationAnalysisOverallProgress totalCandidates =
     { TotalCandidates = totalCandidates
       AnalyzedCandidates = 0 }
 
-let private overwriteMutationProgress = false
-
 let private runTestsForMutationCandidates (categoryWorktree: CategoryWorktree) (testExecutionConfiguration: TestExecutionConfiguration option) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (collector: TimingCollector) (progress: MutationAnalysisProgress) (overallProgress: MutationAnalysisOverallProgress) (batchFiles:
         SourceFileWithMutationCandidates list) : MutationResult list =
     try
@@ -346,7 +347,7 @@ let private runTestsForMutationCandidates (categoryWorktree: CategoryWorktree) (
                         collector
                 testSw.Stop()
 
-                instrumentPrintProgress overwriteMutationProgress progress overallProgress (candidate.Range.StartLine, string candidate.Kind) (testOutcome, testSw)
+                instrumentPrintProgress overwriteMutationProgress progress overallProgress (candidate.Range.StartLine, candidate.Kind) (testOutcome, testSw)
                 let outcome = Sabota.Report.mutationOutcomeFromRunnerOutcome candidate.SurvivorInterpretation testOutcome
                 Sabota.Report.createMutationResult candidate batchFile.Source outcome))
     finally
