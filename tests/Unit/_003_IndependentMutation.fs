@@ -3083,3 +3083,21 @@ let ``37. nested ControlFlow selectors change only their selected conditions`` (
                                                                                                                                   )))
     finally
         TestApp.CleanSimulatedEnvironment baseDir
+
+[<Fact>]
+let ``38. progress output can append or overwrite a result line`` () =
+    let originalOutput = Console.Out
+    use capturedOutput = new StringWriter()
+
+    try
+        Console.SetOut(capturedOutput)
+        Sabota.Console.printProgressLine true "  -> " ConsoleColor.DarkGreen "KILLED" " | details"
+        Sabota.Console.printProgressLine true "  -> " ConsoleColor.Red "OK" " | details"
+        Sabota.Console.finishProgressLine true
+        Sabota.Console.printProgressLine false "  -> " ConsoleColor.DarkGreen "KILLED" " | details"
+    finally
+        Console.SetOut(originalOutput)
+
+    Assert.Equal(
+        $"\r  -> KILLED | details\r  -> OK | details    {Environment.NewLine}  -> KILLED | details{Environment.NewLine}",
+        capturedOutput.ToString())

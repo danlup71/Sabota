@@ -19,6 +19,31 @@ let stdWrite (text: string) =
 let stdPrint text =
     printfn text
 
+let mutable private previousProgressLineLength = 0
+
+let printProgressLine (overwrite: bool) (prefix: string) (color: ConsoleColor) (label: string) (suffix: string) =
+    if overwrite then
+        Console.Write "\r"
+        stdWrite prefix
+        write color label
+        stdWrite suffix
+
+        let lineLength = prefix.Length + label.Length + suffix.Length
+        if previousProgressLineLength > lineLength then
+            Console.Write(String(' ', previousProgressLineLength - lineLength))
+        previousProgressLineLength <- lineLength
+    else
+        previousProgressLineLength <- 0
+        stdWrite prefix
+        write color label
+        stdWrite suffix
+        Console.WriteLine()
+
+let finishProgressLine (overwrite: bool) =
+    if overwrite && previousProgressLineLength > 0 then
+        Console.WriteLine()
+        previousProgressLineLength <- 0
+
 let estdPrint text =
     eprintfn text
     

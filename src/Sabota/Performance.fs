@@ -99,7 +99,7 @@ let private outcomeLabel (outcome: RunnerOutcome) : string * ConsoleColor =
     | RunnerOutcome.OutcomeTestsPassed -> "SURVIVED", ConsoleColor.Red
     | RunnerOutcome.OutcomeTestsTimedOut -> "TIMED OUT", ConsoleColor.Yellow
 
-let internal instrumentPrintProgress (progress: MutationAnalysisProgress) (overallProgress: MutationAnalysisOverallProgress) (line: int, kind: string) (outcome: RunnerOutcome, testSw: Stopwatch) =
+let internal instrumentPrintProgress (overwrite: bool) (progress: MutationAnalysisProgress) (overallProgress: MutationAnalysisOverallProgress) (line: int, kind: string) (outcome: RunnerOutcome, testSw: Stopwatch) =
     progress.TestsCompleted <- progress.TestsCompleted + 1
     overallProgress.AnalyzedCandidates <- overallProgress.AnalyzedCandidates + 1
     progress.TotalTestTime <- progress.TotalTestTime + testSw.Elapsed
@@ -115,9 +115,7 @@ let internal instrumentPrintProgress (progress: MutationAnalysisProgress) (overa
     let lastSeconds = testSw.Elapsed.TotalSeconds
     let prefix = $"  [category {progress.TestsCompleted}/{progress.TotalTests} | overall {overallProgress.AnalyzedCandidates}/{overallProgress.TotalCandidates}] ln. {line,-3} {kind,-20} -> "
     let suffix = $" | Last: {formatSecondsToTime lastSeconds} | Avg: {formatSecondsToTime avgSeconds} | ETA: {formatSecondsToTime etaSeconds}"
-    stdWrite prefix
-    write color label
-    stdPrint "%s" suffix
+    printProgressLine overwrite prefix color label suffix
 
 let internal instrumentStartTracking() =
     Stopwatch.StartNew()
