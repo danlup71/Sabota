@@ -116,6 +116,24 @@ let ``when file contains generic addition, discovery keeps arithmetic mutation``
         TestApp.CleanSimulatedEnvironment baseDir
 
 [<Fact>]
+let ``when semantic check results are unavailable, discovery excludes arithmetic but keeps boolean mutations`` () =
+    let source = "let add (left: int) (right: int) = left + right\nlet enabled = true"
+    let parsedInput = TestApp.parseSource source
+
+    let candidates =
+        Sabota.Visitor.findMutationCandidatesWithSemanticCheck
+            []
+            Map.empty
+            [ MutationCategory.Arithmetic; MutationCategory.Boolean ]
+            "semantic-check-unavailable.fs"
+            source
+            parsedInput
+            None
+
+    Assert.DoesNotContain(candidates, fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.PlusToMinus)
+    Assert.Contains(candidates, fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.TrueToFalse)
+
+[<Fact>]
 let ``04. when discovery is limited to one category, only that category is returned`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()

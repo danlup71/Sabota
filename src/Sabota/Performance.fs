@@ -67,13 +67,13 @@ let instrumentPrintTimingSummary (collector : TimingCollector) (overallElapsed :
         printfn ""
 
         // Header
-        printfn "  %-25s %8s %12s %12s" "Phase" "Count" "Total" "Avg"
+        printfn "  %-35s %8s %12s %12s" "Phase" "Count" "Total" "Avg"
         printfn "  %s" (String('-', 62))
 
         // Per-phase rows
         groups
         |> List.iter (fun (phase, count, total, avg) ->
-            printfn "  %-25s %8d %12s %12s" phase count (formatTime total) (formatTime avg)
+            printfn "  %-35s %8d %12s %12s" phase count (formatTime total) (formatTime avg)
         )
 
         printfn "  %s" (String('-', 62))
@@ -106,7 +106,7 @@ let private outcomeLabel (outcome: RunnerOutcome) : string * ConsoleColor =
 
 let internal instrumentPrintProgressPrefix (progress: MutationAnalysisProgress) (line: int, kind: string) =
     progress.TestsCompleted <- progress.TestsCompleted + 1
-    let prefix = $"  [{progress.TestsCompleted}/{progress.TotalTests}] ln. {line,-3} testing {kind,-20} -> "
+    let prefix = $"  [{progress.TestsCompleted}/{progress.TotalTests}] ln. {line,-3} {kind,-20} -> "
     Console.Write prefix
 
 let internal instrumentPrintProgressSuffix (progress: MutationAnalysisProgress) (outcome: RunnerOutcome, testSw: Stopwatch) =

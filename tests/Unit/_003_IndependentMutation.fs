@@ -585,9 +585,13 @@ let private createCustomMatchSiteCandidate (file: string) (source: string) (id: 
 
 let private createMutationBatchFile (file: string) (source: string) (allowedBuiltInCategories: MutationCategory list) =
     let candidates =
-        TestApp.parseSource source
-        |> Sabota.Visitor.findMutationCandidates Map.empty allowedBuiltInCategories file
-        |> List.map (enrich Map.empty)
+        if List.contains MutationCategory.Arithmetic allowedBuiltInCategories then
+            File.WriteAllText(file, source)
+            Sabota.Mutator.discoverMutationsForFile Map.empty file allowedBuiltInCategories
+        else
+            TestApp.parseSource source
+            |> Sabota.Visitor.findMutationCandidates Map.empty allowedBuiltInCategories file
+            |> List.map (enrich Map.empty)
 
     assignRuntimeIndices [ { File = file; Source = source; Candidates = candidates } ]
     |> List.head
@@ -677,7 +681,7 @@ let ``21. when candidates span files, runtime selectors are unique and reports k
 
     let originalCandidate = batchFiles[0].Candidates[0].Candidate
     let result =
-        createMutationResult originalCandidate firstSource
+        Sabota.Report.createMutationResult originalCandidate firstSource
             { Status = MutationStatus.Survived
               Interpretation = originalCandidate.SurvivorInterpretation }
     Assert.Equal(originalCandidate.Id, result.MutationId)
@@ -988,7 +992,7 @@ let ``32. nested Conditional selectors change only their selected operator and p
             |> List.find (fun indexed -> indexed.Candidate.Kind = BuiltIn BuiltInMutation.AndToOr)
             |> _.Candidate
         let result =
-            createMutationResult candidate source
+            Sabota.Report.createMutationResult candidate source
                 { Status = Killed
                   Interpretation = candidate.SurvivorInterpretation }
 
@@ -2780,7 +2784,7 @@ let ``28. RelationalBoundary selectors change only their comparison and preserve
             |> List.find (fun indexed -> indexed.Candidate.Kind = BuiltIn BuiltInMutation.GreaterToGreaterOrEqual)
             |> _.Candidate
         let result =
-            createMutationResult greaterCandidate source
+            Sabota.Report.createMutationResult greaterCandidate source
                 { Status = Killed
                   Interpretation = greaterCandidate.SurvivorInterpretation }
 
@@ -2829,7 +2833,7 @@ let ``29. RelationalReversal selectors choose one same-site alternative and pres
             |> List.find (fun indexed -> indexed.Candidate.Kind = BuiltIn BuiltInMutation.GreaterToLess)
             |> _.Candidate
         let result =
-            createMutationResult greaterCandidate source
+            Sabota.Report.createMutationResult greaterCandidate source
                 { Status = Killed
                   Interpretation = greaterCandidate.SurvivorInterpretation }
 
@@ -2882,7 +2886,7 @@ let ``30. nested Arithmetic selectors change only their selected operator`` () =
                 && indexed.Candidate.Range.StartLine = 2)
             |> _.Candidate
         let result =
-            createMutationResult originalCandidate source
+            Sabota.Report.createMutationResult originalCandidate source
                 { Status = Killed
                   Interpretation = originalCandidate.SurvivorInterpretation }
 
@@ -2895,30 +2899,34 @@ let ``30. nested Arithmetic selectors change only their selected operator`` () =
 
 [<Fact>]
 let ``31. crossing Arithmetic mutation-site ranges fail clearly`` () =
-    let file = "crossing-arithmetic.fs"
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let file = Path.Combine(baseDir, "crossing-arithmetic.fs")
     let source = "let calculate x y z = x + y * z"
-    let candidates =
-        TestApp.parseSource source
-        |> findMutationCandidates file
-        |> List.map (enrich Map.empty)
 
-    let withMutationSiteRange (candidate: Mutation) startColumn endColumn : Mutation =
-        { candidate with
-            MutationSiteRange = Some(Range.mkRange file (Position.mkPos 1 startColumn) (Position.mkPos 1 endColumn)) }
+    try
+        File.WriteAllText(file, source)
+        let candidates =
+            Sabota.Mutator.discoverMutationsForFile Map.empty file [ MutationCategory.Arithmetic ]
 
-    let plusCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.PlusToMinus)
-    let timesCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.TimesToDivide)
-    let discoveries: SourceFileWithDiscoveredCandidates list =
-        [ { File = file
-            Source = source
-            Candidates =
-                [ withMutationSiteRange plusCandidate 23 29
-                  withMutationSiteRange timesCandidate 27 31 ] } ]
-    let batchFile = assignRuntimeIndices discoveries |> List.head
+        let withMutationSiteRange (candidate: Mutation) startColumn endColumn : Mutation =
+            { candidate with
+                MutationSiteRange = Some(Range.mkRange file (Position.mkPos 1 startColumn) (Position.mkPos 1 endColumn)) }
 
-    let error = Assert.Throws<ArgumentException>(fun () -> applyMutations batchFile |> ignore)
+        let plusCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.PlusToMinus)
+        let timesCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.TimesToDivide)
+        let discoveries: SourceFileWithDiscoveredCandidates list =
+            [ { File = file
+                Source = source
+                Candidates =
+                    [ withMutationSiteRange plusCandidate 23 29
+                      withMutationSiteRange timesCandidate 27 31 ] } ]
+        let batchFile = assignRuntimeIndices discoveries |> List.head
 
-    Assert.Contains("overlap", error.Message)
+        let error = Assert.Throws<ArgumentException>(fun () -> applyMutations batchFile |> ignore)
+
+        Assert.Contains("overlap", error.Message)
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
 
 [<Fact>]
 let ``34. crossing Conditional mutation-site ranges fail clearly`` () =

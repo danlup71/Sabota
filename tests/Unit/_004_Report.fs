@@ -1,7 +1,6 @@
 module Tests._004_Report
 
 open System
-open Sabota.Mutator
 open Sabota.WorkspaceTypes
 open Xunit
 open FSharp.Compiler.Text

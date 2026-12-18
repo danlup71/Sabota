@@ -12,6 +12,15 @@ let findMutationCandidates = Sabota.Visitor.findMutationCandidates Map.empty
 let mutationCategories = Stub.AllMutationCategories
 let testFile = "test.fs"
 
+let private findArithmeticMutationCandidates (source: string) =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let file = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, source)
+
+    try
+        Sabota.Mutator.discoverMutationsForFile Map.empty file [ MutationCategory.Arithmetic ]
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+
 let private sourceSlice (source: string) (sourceRange: range) =
     let lines = source.Split('\n')
     let offset line column =
@@ -383,9 +392,8 @@ let ``23. discover PlusToMinus mutation for + operator`` () =
     module TestModule
     let add x y = x + y
     """
-    |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> findArithmeticMutationCandidates
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.PlusToMinus
 
@@ -396,9 +404,8 @@ let ``24. discover MinusToPlus mutation for - operator`` () =
     module TestModule
     let subtract x y = x - y
     """
-    |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> findArithmeticMutationCandidates
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.MinusToPlus
 
@@ -409,9 +416,8 @@ let ``25. discover TimesToDivide mutation for * operator`` () =
     module TestModule
     let multiply x y = x * y
     """
-    |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> findArithmeticMutationCandidates
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.TimesToDivide
 
@@ -422,9 +428,8 @@ let ``26. discover DivideToTimes mutation for / operator`` () =
     module TestModule
     let divide x y = x / y
     """
-    |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> findArithmeticMutationCandidates
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.DivideToTimes
 
@@ -440,9 +445,8 @@ let ``27. discover all 4 arithmetic mutation candidates in one function`` () =
         let d = x / y
         a + b + c + d
     """
-    |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> findArithmeticMutationCandidates
     // Assert
     |> TestApp.Assert_MutationKind_Contains BuiltInMutation.PlusToMinus
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.MinusToPlus
@@ -604,17 +608,10 @@ let ``36. discover SomeToNone with qualified Option.Some`` () =
 // --- Qualified operator tests ---
 
 [<Fact>]
-let ``37. discover PlusToMinus with qualified LanguagePrimitives.op_Addition`` () =
-    // Arrange
-    """
-    module TestModule
-    let add x y = LanguagePrimitives.op_Addition(x, y)
-    """
-    |> TestApp.parseSource
-    // Act
-    |> findMutationCandidates mutationCategories testFile
-    // Assert
-    |> TestApp.Assert_MutationKind_Has BuiltInMutation.PlusToMinus
+let ``37. exclude qualified LanguagePrimitives.op_Addition when its arithmetic symbol is unresolved`` () =
+    let candidates = findArithmeticMutationCandidates "let add x y = LanguagePrimitives.op_Addition(x, y)"
+
+    Assert.DoesNotContain(candidates, fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.PlusToMinus)
 
 [<Fact>]
 let ``38. discover AndToOr with qualified LanguagePrimitives.op_BooleanAnd`` () =
@@ -1012,27 +1009,21 @@ let ``56. RelationalReversal alternatives keep shared operator and comparison sp
         | None -> Assert.Fail($"Expected {kind} to retain its full comparison mutation-site span.")
 
 [<Fact>]
-let ``57. Arithmetic candidates keep operator and full expression spans including nested and qualified calls`` () =
+let ``57. Arithmetic candidates keep operator and full expression spans for nested operators`` () =
     let source =
-        "let nested left middle right = left + middle * right\n"
-        + "let qualified left right = LanguagePrimitives.op_Addition(left, right)\n"
+        "let nested left middle right = left + middle * right"
 
     let candidates =
         source
-        |> TestApp.parseSource
-        |> findMutationCandidates [ MutationCategory.Arithmetic ] testFile
+        |> findArithmeticMutationCandidates
 
-    Assert.Equal(3, candidates.Length)
+    Assert.Equal(2, candidates.Length)
 
     let plusCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.PlusToMinus)
     let timesCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.TimesToDivide)
-    let qualifiedCandidate = candidates |> List.find (fun candidate ->
-        candidate.Kind = BuiltIn BuiltInMutation.PlusToMinus
-        && candidate.Range.StartLine = 2)
 
     Assert.Equal("+", sourceSlice source plusCandidate.Range)
     Assert.Equal("*", sourceSlice source timesCandidate.Range)
-    Assert.Equal("LanguagePrimitives.op_Addition", sourceSlice source qualifiedCandidate.Range)
 
     let mutationSiteSource candidate =
         match candidate.MutationSiteRange with
@@ -1043,7 +1034,6 @@ let ``57. Arithmetic candidates keep operator and full expression spans includin
 
     Assert.Contains("left + middle * right", mutationSiteSource plusCandidate)
     Assert.Contains("middle * right", mutationSiteSource timesCandidate)
-    Assert.Contains("LanguagePrimitives.op_Addition(left, right)", mutationSiteSource qualifiedCandidate)
 
 [<Fact>]
 let ``58. Conditional candidates retain operator and full expression spans including nested and qualified calls`` () =

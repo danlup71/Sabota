@@ -306,7 +306,7 @@ let private tryGetArithmeticSymbolUse (context: CandidateDiscoveryContext) (name
 
 let private arithmeticUseIsEligible (context: CandidateDiscoveryContext) (names: string list) (operatorRange: range) =
     match context.SemanticCheckResults with
-    | None -> true
+    | None -> false
     | Some _ ->
         match tryGetArithmeticSymbolUse context names operatorRange with
         | Some symbolUse ->

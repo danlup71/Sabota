@@ -171,7 +171,7 @@ let private createCustomMutationBuildFailureResult (context: CustomMutationBuild
         batchFile.Candidates
         |> List.tryPick (fun indexed ->
             if indexed.ActivationId = failure.RuntimeIndex then
-                Some(createMutationResult indexed.Candidate batchFile.Source outcome)
+                Some(Sabota.Report.createMutationResult indexed.Candidate batchFile.Source outcome)
             else
                 None))
 
@@ -337,7 +337,7 @@ let private runTestsForMutationCandidates (categoryWorktree: CategoryWorktree) (
 
             instrumentPrintProgressSuffix progress (testOutcome, testSw)
             let outcome = mutationOutcomeFromRunnerOutcome candidate.SurvivorInterpretation testOutcome
-            createMutationResult candidate batchFile.Source outcome))
+            Sabota.Report.createMutationResult candidate batchFile.Source outcome))
 
 let private runCategoryBatchForCustom (workspace: Workspace) (collector: TimingCollector) (categoryDiscovery: MutationCategoryDiscovery) =
     let categoryFolder = Path.Combine(workspace.Folder, categoryWorkspaceFolderName categoryDiscovery.Category)

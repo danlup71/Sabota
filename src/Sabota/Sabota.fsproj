@@ -54,8 +54,8 @@
         <Compile Include="Visitor.fs" />
         <Compile Include="Mutator.fs" />
         <Compile Include="Diagnostic.fs" />
-        <Compile Include="Workspace.fs" />
         <Compile Include="Report.fs" />
+        <Compile Include="Workspace.fs" />
         <Compile Include="Program.fs" />
         <Content Include="sabota.json">
           <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
