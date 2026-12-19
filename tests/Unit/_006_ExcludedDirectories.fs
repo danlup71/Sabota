@@ -1,10 +1,8 @@
 module Tests._006_ExcludedDirectories
 
-open System
 open System.IO
 open Xunit
 open Sabota.Files
-open Sabota.Workspace
 open TestApp
 
 // --- Tests for isExcludedFile logic (mirrors Program.fs behavior) ---

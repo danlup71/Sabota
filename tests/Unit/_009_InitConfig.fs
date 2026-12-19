@@ -6,7 +6,6 @@ open Xunit
 open Sabota.Args
 open Sabota.Config
 open Sabota.Files
-open Sabota.MutationTypes
 open TestApp
 
 [<Fact>]

@@ -690,9 +690,17 @@ type TestApp =
         (sourceMap : Sabota.DiagnosticTypes.RewrittenMutationSourceMap)
         (location : Sabota.DiagnosticTypes.RewrittenCandidateLocation)
         : unit =
-        let prefix = sourceMap.RewrittenSource.Source.Substring(0, location.StartOffset)
+        TestApp.Assert_Diagnostic_At_Offset expectedAttribution sourceMap location.StartOffset
+
+    /// Assert the attribution of a diagnostic at an offset in rewritten source.
+    static member Assert_Diagnostic_At_Offset
+        (expectedAttribution : Sabota.CompilerDiagnosticsTypes.CompilerDiagnosticAttribution)
+        (sourceMap : Sabota.DiagnosticTypes.RewrittenMutationSourceMap)
+        (sourceOffset : int)
+        : unit =
+        let prefix = sourceMap.RewrittenSource.Source.Substring(0, sourceOffset)
         let line = prefix |> Seq.filter ((=) '\n') |> Seq.length |> (+) 1
-        let column = location.StartOffset - prefix.LastIndexOf('\n')
+        let column = sourceOffset - prefix.LastIndexOf('\n')
         let diagnostic : Sabota.CompilerDiagnosticsTypes.CompilerDiagnostic =
             { FilePath = sourceMap.File
               StartLine = line
@@ -701,8 +709,8 @@ type TestApp =
               EndColumn = None
               Severity = "error"
               Code = "FS0001"
-              Message = "Candidate branch has an incompatible type."
-              RawText = $"{sourceMap.File}({line},{column}): error FS0001: Candidate branch has an incompatible type." }
+              Message = "Test diagnostic."
+              RawText = $"{sourceMap.File}({line},{column}): error FS0001: Test diagnostic." }
 
         let attribution =
             Sabota.Diagnostic.attributeCompilerDiagnostic Environment.CurrentDirectory [ sourceMap ] diagnostic

@@ -8,8 +8,6 @@ open Xunit
 open Microsoft.FSharp.Reflection
 open TestApp
 
-let findMutationCandidates = Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories
-
 [<Fact>]
 let ``01. all mutation kinds have a category mapping`` () =
     // Arrange
@@ -147,7 +145,7 @@ let ``11. when a custom candidate has a matching definition key, enrichment appl
     let kind = MutationKind.Custom Stub.CustomMutationKindName
     let candidate =
         TestApp.parseSource "let flag = true"
-        |> findMutationCandidates Stub.CustomFsName
+        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories Stub.CustomFsName
         |> List.head
         |> fun candidate -> { candidate with Kind = kind }
 

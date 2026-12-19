@@ -181,7 +181,8 @@ let createBatchFileWithFakeMutationRanges (file: string) (source: string) (range
     |> List.head
 
 type CustomRecoveryTestWorkspace =
-    { BaseDirectory: string
+    { BaseDirectory: string option
+      IO: Sabota.Types.IO.IO
       SolutionRoot: string
       WorkFolder: string
       WorkSolutionDir: string
@@ -189,35 +190,39 @@ type CustomRecoveryTestWorkspace =
       SourceFile: string
       BatchFiles: SourceFileWithMutationCandidates list }
 
-let createCustomRecoveryTestWorkspace () =
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let solutionRoot = Path.Combine(baseDir, "Product")
-    let workFolder = Path.Combine(baseDir, "CustomWork")
-    let workSolutionDir = Path.Combine(workFolder, "Product")
-    Directory.CreateDirectory(solutionRoot) |> ignore
-    Directory.CreateDirectory(workSolutionDir) |> ignore
+let private createCustomRecoveryTestWorkspaceWithIO
+    (io: Sabota.Types.IO.IO)
+    (baseDir: string)
+    (baseDirectory: string option)
+    : CustomRecoveryTestWorkspace =
+    let solutionRoot = io.Path.Combine baseDir "Product"
+    let workFolder = io.Path.Combine baseDir "CustomWork"
+    let workSolutionDir = io.Path.Combine workFolder "Product"
+    io.Directory.Create solutionRoot
+    io.Directory.Create workSolutionDir
 
-    let projectFile = Path.Combine(solutionRoot, "Product.fsproj")
-    let caseFile = Path.Combine(solutionRoot, "Choice.fs")
-    let sourceFile = Path.Combine(solutionRoot, "Use.fs")
-    let testProject = Path.Combine(workFolder, "ProductTests.fsproj")
+    let projectFile = io.Path.Combine solutionRoot "Product.fsproj"
+    let caseFile = io.Path.Combine solutionRoot "Choice.fs"
+    let sourceFile = io.Path.Combine solutionRoot "Use.fs"
+    let testProject = io.Path.Combine workFolder "ProductTests.fsproj"
     let source = String.concat Environment.NewLine [ "module Use"; ""; "open Product"; ""; "let first = Alpha"; "let second = Beta"; "let third = Gamma" ]
 
-    File.WriteAllText(projectFile, String.concat Environment.NewLine
+    io.File.WriteAllText projectFile (String.concat Environment.NewLine
         [ "<Project Sdk=\"Microsoft.NET.Sdk\">"
           "  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>"
           "  <ItemGroup><Compile Include=\"Choice.fs\" /><Compile Include=\"Use.fs\" /></ItemGroup>"
           "</Project>"])
-    File.WriteAllText(caseFile, "module Product\ntype Choice = | Alpha | Beta | Gamma")
-    File.WriteAllText(sourceFile, source)
-    copyDirectoryRecursive solutionRoot workSolutionDir
+    io.File.WriteAllText caseFile "module Product\ntype Choice = | Alpha | Beta | Gamma"
+    io.File.WriteAllText sourceFile source
+    copyDirectoryRecursiveWithIO io solutionRoot workSolutionDir
 
     let candidates =
         [ createCustomCandidate sourceFile source 1 "AlphaToMissing" "Alpha" "MissingAlpha"
           createCustomCandidate sourceFile source 2 "BetaToMissing" "Beta" "MissingBeta"
           createCustomCandidate sourceFile source 3 "GammaToAlpha" "Gamma" "Alpha" ]
 
-    { BaseDirectory = baseDir
+    { BaseDirectory = baseDirectory
+      IO = io
       SolutionRoot = solutionRoot
       WorkFolder = workFolder
       WorkSolutionDir = workSolutionDir
@@ -225,9 +230,22 @@ let createCustomRecoveryTestWorkspace () =
       SourceFile = sourceFile
       BatchFiles = assignActivationIds [ { File = sourceFile; Source = source; Candidates = candidates } ] }
 
+let createCustomRecoveryTestWorkspace () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    createCustomRecoveryTestWorkspaceWithIO Sabota.Types.IO.system baseDir (Some baseDir)
+
+let createInMemoryCustomRecoveryTestWorkspace () =
+    let ioMock = IoMock.Create()
+    let io = ioMock.InMemoryFileSystem.IO
+    let baseDir = io.Path.Combine (io.Path.GetTempPath()) "CustomRecovery"
+    createCustomRecoveryTestWorkspaceWithIO io baseDir None
+
+let cleanCustomRecoveryTestWorkspace workspace =
+    workspace.BaseDirectory |> Option.iter TestApp.CleanSimulatedEnvironment
+
 let customDiagnosticForRuntimeIndex (workspace: CustomRecoveryTestWorkspace) runtimeIndex =
-    let workFile = Path.Combine(workspace.WorkSolutionDir, "Use.fs")
-    let generatedSource = File.ReadAllText workFile
+    let workFile = workspace.IO.Path.Combine workspace.WorkSolutionDir "Use.fs"
+    let generatedSource = workspace.IO.File.ReadAllText workFile
     let marker = $"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\""
     let offset = generatedSource.IndexOf(marker, StringComparison.Ordinal)
     if offset < 0 then
@@ -251,10 +269,10 @@ let runScriptedSameSiteCustomRecovery (workspace: CustomRecoveryTestWorkspace) =
           createCustomMatchSiteCandidate workspace.SourceFile source 3 "AlphaToGamma" "Alpha" "Gamma" ]
     let batchFiles = assignActivationIds [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
     let attempts = ResizeArray<int list>()
-    let workFile = Path.Combine(workspace.WorkSolutionDir, "Use.fs")
+    let workFile = workspace.IO.Path.Combine workspace.WorkSolutionDir "Use.fs"
 
     let buildBatch _testProject _workingDirectory _timeoutSeconds _collector =
-        let generatedSource = File.ReadAllText workFile
+        let generatedSource = workspace.IO.File.ReadAllText workFile
         let activeRuntimeIndexes =
             [ 1; 2; 3 ]
             |> List.filter (fun runtimeIndex ->
@@ -281,8 +299,16 @@ let runScriptedSameSiteCustomRecovery (workspace: CustomRecoveryTestWorkspace) =
         | indexes -> failwithf "Unexpected custom recovery build with active runtime indexes %A." indexes
 
     let result =
-        buildCustomMutationBatchUntilCompilesWith buildBatch workspace.SolutionRoot workspace.WorkFolder workspace.WorkSolutionDir workspace.TestProject 60 batchFiles (
-            instrumentCreateTimeCollector ())
+        buildCustomMutationBatchUntilCompilesWithIO
+            workspace.IO
+            buildBatch
+            workspace.SolutionRoot
+            workspace.WorkFolder
+            workspace.WorkSolutionDir
+            workspace.TestProject
+            60
+            batchFiles
+            (instrumentCreateTimeCollector ())
 
     result, attempts, workFile, buildBatch, batchFiles
 

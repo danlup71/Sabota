@@ -6,14 +6,6 @@ open Xunit
 open Sabota.MutationTypes
 open TestApp
 
-let private noCliOverrides : Sabota.ArgsTypes.ParsedArgs =
-    { TestProject = None
-      SolutionRoot = None
-      Target = None
-      Categories = None
-      ConfigPath = None }
-
-
 [<Fact>]
 let ``01. when config file does not exist, loading prints initialization guidance and fails`` () =
     // Arrange
@@ -51,7 +43,7 @@ let ``02. when config has relative test project path, it is resolved to absolute
         // Act
         let config =
             Sabota.Config.loadConfig configPath
-            |> Sabota.Args.validateSettings configPath noCliOverrides
+            |> Sabota.Args.validateSettings configPath Stub.noCliOverrides
             |> TestApp.Assert_ConfigResolve_Success
 
         // Assert
@@ -85,7 +77,7 @@ let ``03. when config has relative solution root path, it is resolved to absolut
         // Act
         let config =
             Sabota.Config.loadConfig configPath
-            |> Sabota.Args.validateSettings configPath noCliOverrides
+            |> Sabota.Args.validateSettings configPath Stub.noCliOverrides
             |> TestApp.Assert_ConfigResolve_Success
 
         // Assert
@@ -120,7 +112,7 @@ let ``04. when config has parent directory traversal paths, they are normalized`
         // Act
         let config =
             Sabota.Config.loadConfig configPath
-            |> Sabota.Args.validateSettings configPath noCliOverrides
+            |> Sabota.Args.validateSettings configPath Stub.noCliOverrides
             |> TestApp.Assert_ConfigResolve_Success
 
         // Assert - paths should not contain '..'
@@ -157,7 +149,7 @@ let ``05. when config has absolute paths, they are preserved and normalized`` ()
         // Act
         let config =
             Sabota.Config.loadConfig configPath
-            |> Sabota.Args.validateSettings configPath noCliOverrides
+            |> Sabota.Args.validateSettings configPath Stub.noCliOverrides
             |> TestApp.Assert_ConfigResolve_Success
 
         // Assert
@@ -329,7 +321,7 @@ let ``11. when config file has relative file field, it is resolved to absolute``
         // Act
         let config =
             Sabota.Config.loadConfig configPath
-            |> Sabota.Args.validateSettings configPath noCliOverrides
+            |> Sabota.Args.validateSettings configPath Stub.noCliOverrides
             |> TestApp.Assert_ConfigResolve_Success
 
         // Assert
@@ -364,7 +356,7 @@ let ``12. when config file has relative directory field, it is resolved to absol
         // Act
         let config =
             Sabota.Config.loadConfig configPath
-            |> Sabota.Args.validateSettings configPath noCliOverrides
+            |> Sabota.Args.validateSettings configPath Stub.noCliOverrides
             |> TestApp.Assert_ConfigResolve_Success
 
         // Assert
@@ -609,7 +601,7 @@ let ``23. when the test project is missing, validation reports a missing require
 
     // Act
     config
-    |> Sabota.Args.validateSettings configPath noCliOverrides
+    |> Sabota.Args.validateSettings configPath Stub.noCliOverrides
     // Assert
     |> TestApp.Assert_RequiredSettings_MissingTestProject
     |> ignore
@@ -623,7 +615,7 @@ let ``24. when the solution root is missing, validation reports a missing requir
 
     // Act
     config
-    |> Sabota.Args.validateSettings configPath noCliOverrides
+    |> Sabota.Args.validateSettings configPath Stub.noCliOverrides
     // Assert
     |> TestApp.Assert_RequiredSettings_MissingSolutionRoot
     |> ignore
@@ -642,7 +634,7 @@ let ``25. when a configured path contains an invalid value, validation reports i
     try
         // Act
         config
-        |> Sabota.Args.validateSettings configPath noCliOverrides
+        |> Sabota.Args.validateSettings configPath Stub.noCliOverrides
         // Assert
         |> TestApp.Assert_ConfigResolve_Error_Contains "Invalid path in config or command line"
         |> ignore

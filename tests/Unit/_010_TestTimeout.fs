@@ -5,7 +5,6 @@ open System.Diagnostics
 open System.IO
 open Sabota.Files
 open Sabota.FilesTypes
-open Sabota.MutationTypes
 open Sabota.Performance
 open Sabota.WorkspaceTypes
 open TestApp
@@ -14,7 +13,7 @@ open Xunit
 let ``01. when a test process exceeds its timeout, execution is stopped`` () =
     // Arrange
     let startInfo = ProcessStartInfo()
-    startInfo.WorkingDirectory <- System.IO.Path.GetTempPath()
+    startInfo.WorkingDirectory <- Path.GetTempPath()
     if OperatingSystem.IsWindows() then
         startInfo.FileName <- "cmd.exe"
         startInfo.Arguments <- "/c ping -n 10 127.0.0.1"
@@ -63,7 +62,7 @@ let ``03. when a test process times out, the mutation is classified as timed out
 let ``04. when a build process exceeds its timeout, the mutation reports a build timeout`` () =
     // Arrange
     let startInfo = ProcessStartInfo()
-    startInfo.WorkingDirectory <- System.IO.Path.GetTempPath()
+    startInfo.WorkingDirectory <- Path.GetTempPath()
     if OperatingSystem.IsWindows() then
         startInfo.FileName <- "cmd.exe"
         startInfo.Arguments <- "/c ping -n 10 127.0.0.1"

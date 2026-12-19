@@ -3,14 +3,8 @@ module Tests._002_DiscoverMutation
 open Sabota.MutationTypes
 open Xunit
 open Sabota.MutationCandidates
-open Sabota.Visitor
 open TestApp
 open FSharp.Compiler.Text
-
-let findMutationCandidates = Sabota.Visitor.findMutationCandidates Map.empty
-
-let mutationCategories = Stub.AllMutationCategories
-let testFile = "test.fs"
 
 let private findArithmeticMutationCandidates (source: string) =
     let baseDir = TestApp.CreateSimulatedBaseDir()
@@ -38,7 +32,7 @@ let private assertEqualitySpans (source: string) (kind: BuiltInMutation) (operat
     let candidate =
         source
         |> TestApp.parseSource
-        |> findMutationCandidates mutationCategories testFile
+        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
         |> List.find (fun candidate -> candidate.Kind = BuiltIn kind)
 
     Assert.Equal(operatorText, sourceSlice source candidate.Range)
@@ -67,7 +61,7 @@ let ``01. discover TrueToFalse mutation in expression`` () =
     """    
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.TrueToFalse
 
@@ -80,7 +74,7 @@ let ``02. discover FalseToTrue mutation in expression`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.FalseToTrue
 
@@ -97,7 +91,7 @@ let ``03. discover both TrueToFalse and FalseToTrue in if-then-else`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.TrueToFalse
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.FalseToTrue
@@ -113,7 +107,7 @@ let ``04. discover EqualityToInequality mutation for = operator`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.EqualityToInequality
 
@@ -126,7 +120,7 @@ let ``05. discover InequalityToEquality mutation for <> operator`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.InequalityToEquality
 
@@ -139,7 +133,7 @@ let ``06. discover GreaterToGreaterOrEqual mutation for > operator`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.GreaterToGreaterOrEqual
 
@@ -152,7 +146,7 @@ let ``07. discover GreaterOrEqualToGreater mutation for >= operator`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.GreaterOrEqualToGreater
 
@@ -165,7 +159,7 @@ let ``08. discover LessToLessOrEqual mutation for < operator`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.LessToLessOrEqual
 
@@ -178,7 +172,7 @@ let ``09. discover LessOrEqualToLess mutation for <= operator`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.LessOrEqualToLess
 
@@ -193,7 +187,7 @@ let ``10. discover GreaterToLess mutation for > operator`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.GreaterToLess
 
@@ -206,7 +200,7 @@ let ``11. discover GreaterToLessOrEqual mutation for > operator`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.GreaterToLessOrEqual
 
@@ -219,7 +213,7 @@ let ``12. discover LessToGreater mutation for < operator`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.LessToGreater
 
@@ -232,7 +226,7 @@ let ``13. discover LessToGreaterOrEqual mutation for < operator`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.LessToGreaterOrEqual
 
@@ -245,7 +239,7 @@ let ``14. discover all 3 mutation candidates for > operator`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.GreaterToGreaterOrEqual
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.GreaterToLess
@@ -260,7 +254,7 @@ let ``15. discover all 3 mutation candidates for < operator`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.LessToLessOrEqual
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.LessToGreater
@@ -283,7 +277,7 @@ let ``16. discover multiple mutation candidates in a single function`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.EqualityToInequality
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.InequalityToEquality
@@ -300,7 +294,7 @@ let ``17. discover mutation in module-level let binding`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.EqualityToInequality
 
@@ -315,7 +309,7 @@ let ``18. discover mutation in module-level expression`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.EqualityToInequality
 
@@ -331,7 +325,7 @@ let ``19. discover mutation in nested module`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.TrueToFalse
 
@@ -348,7 +342,7 @@ let ``20. discover mutation in class member`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.EqualityToInequality
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.TrueToFalse
@@ -365,7 +359,7 @@ let ``21. discover mutation in class let binding`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.FalseToTrue
 
@@ -379,7 +373,7 @@ let ``22. discover mutation in auto-property with default value`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.TrueToFalse
 
@@ -464,7 +458,7 @@ let ``28. discover AndToOr mutation for && operator`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.AndToOr
 
@@ -477,7 +471,7 @@ let ``29. discover OrToAnd mutation for || operator`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.OrToAnd
 
@@ -490,7 +484,7 @@ let ``30. discover both AndToOr and OrToAnd in one function`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.AndToOr
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.OrToAnd
@@ -506,7 +500,7 @@ let ``31. discover SomeToNone mutation for Some constructor`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.SomeToNone
 
@@ -520,7 +514,7 @@ let ``32. discover SomeToNone mutation in Option return`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.SomeToNone
 
@@ -536,7 +530,7 @@ let ``33. discover SomeToNone in nested Option expression`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Contains BuiltInMutation.SomeToNone
 
@@ -549,7 +543,7 @@ let ``34. Option candidates retain complete simple qualified and nested Some app
     let candidates =
         source
         |> TestApp.parseSource
-        |> findMutationCandidates [ MutationCategory.Option ] testFile
+        |> Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.Option ] "test.fs"
     Assert.Equal(4, candidates.Length)
 
     let someExpressions =
@@ -569,7 +563,7 @@ let ``35. discover SomeToNone in record update expression`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.SomeToNone
 
@@ -587,7 +581,7 @@ let ``36. discover SomeToNone in record update inside lambda pipeline`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.SomeToNone
 
@@ -601,7 +595,7 @@ let ``37. discover SomeToNone with qualified Option.Some`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.SomeToNone
 
@@ -622,7 +616,7 @@ let ``39. discover AndToOr with qualified LanguagePrimitives.op_BooleanAnd`` () 
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.AndToOr
 
@@ -635,7 +629,7 @@ let ``40. discover GreaterToLess with qualified LanguagePrimitives.op_GreaterTha
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.GreaterToLess
 
@@ -648,7 +642,7 @@ let ``41. discover TrueToFalse with qualified bool true`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.TrueToFalse
 
@@ -663,7 +657,7 @@ let ``42. discover ListReturnValueToEmpty for list expression`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.ReturnListValueToEmpty
 
@@ -677,7 +671,7 @@ let ``43. discover ListReturnValueToEmpty in function return`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.ReturnListValueToEmpty
 
@@ -692,7 +686,7 @@ let ``44. discover ListReturnValueToEmpty in nested expression`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Contains BuiltInMutation.ReturnListValueToEmpty
 
@@ -704,7 +698,7 @@ let ``45. ReturnListValue candidates retain complete list expressions including 
     let candidates =
         source
         |> TestApp.parseSource
-        |> findMutationCandidates [ MutationCategory.ReturnListValue ] testFile
+        |> Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.ReturnListValue ] "test.fs"
 
     Assert.Equal(3, candidates.Length)
 
@@ -729,7 +723,7 @@ let ``46. ReturnListValue discovery does not treat an indexed access as a list v
     let candidates =
         source
         |> TestApp.parseSource
-        |> findMutationCandidates [ MutationCategory.ReturnListValue ] testFile
+        |> Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.ReturnListValue ] "test.fs"
 
     let expressions = candidates |> List.map (fun candidate -> sourceSlice source candidate.Range)
     Assert.Equal<string list>([ "[\"first\"; \"second\"]"; "[\"argument\"]" ], expressions)
@@ -746,7 +740,7 @@ let ``47. return empty list when no mutation candidates exist`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_NoCandidates
 
@@ -760,7 +754,7 @@ let ``48. candidate file path matches the input file`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories customFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories customFile
     // Assert
     |> TestApp.Assert_AllCandidatesFile customFile
 
@@ -775,7 +769,7 @@ let ``49. candidate IDs are unique and sequential`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> fun candidates ->
         let ids = candidates |> List.map (fun c -> c.Id)
@@ -796,7 +790,7 @@ let ``50. discover ConditionToNotCondition in simple if-then`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.ConditionToNotCondition
 
@@ -813,7 +807,7 @@ let ``51. discover ConditionToNotCondition in if-then-else`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.ConditionToNotCondition
 
@@ -830,7 +824,7 @@ let ``52. discover NotConditionToCondition in negated if`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.NotConditionToCondition
 
@@ -850,7 +844,7 @@ let ``53. discover ConditionToNotCondition in nested if`` () =
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Count BuiltInMutation.ConditionToNotCondition 2
 
@@ -861,7 +855,7 @@ let ``54. ControlFlow candidates retain nested if condition source spans`` () =
         + "    if (if outer then inner else false) then 1 else 0"
     let candidates =
         TestApp.parseSource source
-        |> findMutationCandidates [ MutationCategory.ControlFlow ] testFile
+        |> Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.ControlFlow ] "test.fs"
 
     Assert.Equal(2, candidates.Length)
     Assert.All(candidates, fun candidate ->
@@ -892,7 +886,7 @@ let ``55. discover both ConditionToNotCondition and NotConditionToCondition`` ()
     """
     |> TestApp.parseSource
     // Act
-    |> findMutationCandidates mutationCategories testFile
+    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.ConditionToNotCondition
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.NotConditionToCondition
@@ -908,7 +902,7 @@ let ``56. only candidates in allowed built-in categories are discovered`` () =
     let parsedInput = TestApp.parseSource source
 
     // Act
-    let candidates = findMutationCandidates [ MutationCategory.Equality ] testFile parsedInput
+    let candidates = Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.Equality ] "test.fs" parsedInput
 
     // Assert
     candidates
@@ -953,7 +947,7 @@ let ``59. RelationalBoundary candidates keep operator report spans and compariso
     let candidates =
         source
         |> TestApp.parseSource
-        |> findMutationCandidates [ MutationCategory.RelationalBoundary ] testFile
+        |> Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.RelationalBoundary ] "test.fs"
 
     Assert.Equal(4, candidates.Length)
 
@@ -985,7 +979,7 @@ let ``60. RelationalReversal alternatives keep shared operator and comparison sp
     let candidates =
         source
         |> TestApp.parseSource
-        |> findMutationCandidates [ MutationCategory.RelationalReversal ] testFile
+        |> Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.RelationalReversal ] "test.fs"
 
     Assert.Equal(4, candidates.Length)
 
@@ -1044,7 +1038,7 @@ let ``62. Conditional candidates retain operator and full expression spans inclu
     let candidates =
         source
         |> TestApp.parseSource
-        |> findMutationCandidates [ MutationCategory.Conditional ] testFile
+        |> Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.Conditional ] "test.fs"
 
     Assert.Equal(3, candidates.Length)
 

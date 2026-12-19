@@ -1,15 +1,10 @@
 module Tests._008_MutationDiscovery
 
 open System
-open System.IO
 open Sabota.MutationTypes
-open Sabota.Discovery
 open Xunit
 open Sabota.MutationCandidates
 open TestApp
-
-let discoverMutationsForFile = Sabota.Discovery.discoverMutationsForFile Map.empty
-let discoverAllMutations = Sabota.Discovery.discoverAllMutations Map.empty
 
 // --- discoverMutationsForFile tests ---
 
@@ -22,7 +17,7 @@ let ``01. when file contains boolean literals, discovery returns matching candid
 
     try
         // Act
-        let candidates = discoverMutationsForFile filePath Stub.AllMutationCategories
+        let candidates = Sabota.Discovery.discoverMutationsForFile Map.empty filePath Stub.AllMutationCategories
 
         // Assert
         candidates
@@ -43,7 +38,7 @@ let ``02. when file has no mutatable code, discovery returns empty list`` () =
 
     try
         // Act
-        let candidates = discoverMutationsForFile filePath Stub.AllMutationCategories
+        let candidates = Sabota.Discovery.discoverMutationsForFile Map.empty filePath Stub.AllMutationCategories
 
         // Assert
         candidates
@@ -65,7 +60,7 @@ let ``03. when file contains multiple mutation types, all are discovered`` () =
 
     try
         // Act
-        let candidates = discoverMutationsForFile filePath Stub.AllMutationCategories
+        let candidates = Sabota.Discovery.discoverMutationsForFile Map.empty filePath Stub.AllMutationCategories
 
         // Assert
         candidates
@@ -83,7 +78,7 @@ let ``04. when file contains string concatenation, discovery excludes arithmetic
     let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, source)
 
     try
-        let candidates = discoverMutationsForFile filePath [ MutationCategory.Arithmetic ]
+        let candidates = Sabota.Discovery.discoverMutationsForFile Map.empty filePath [ MutationCategory.Arithmetic ]
 
         Assert.DoesNotContain(candidates, fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.PlusToMinus)
     finally
@@ -96,7 +91,7 @@ let ``05. when file contains numeric addition, discovery keeps arithmetic mutati
     let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, source)
 
     try
-        let candidates = discoverMutationsForFile filePath [ MutationCategory.Arithmetic ]
+        let candidates = Sabota.Discovery.discoverMutationsForFile Map.empty filePath [ MutationCategory.Arithmetic ]
 
         Assert.Contains(candidates, fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.PlusToMinus)
     finally
@@ -109,7 +104,7 @@ let ``06. when file contains generic addition, discovery keeps arithmetic mutati
     let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, source)
 
     try
-        let candidates = discoverMutationsForFile filePath [ MutationCategory.Arithmetic ]
+        let candidates = Sabota.Discovery.discoverMutationsForFile Map.empty filePath [ MutationCategory.Arithmetic ]
 
         Assert.Contains(candidates, fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.PlusToMinus)
     finally
@@ -146,7 +141,7 @@ let ``08. when discovery is limited to one category, only that category is retur
 
     try
         // Act
-        let candidates = discoverMutationsForFile filePath categories
+        let candidates = Sabota.Discovery.discoverMutationsForFile Map.empty filePath categories
 
         // Assert
         candidates
@@ -168,7 +163,7 @@ let ``09. when discovered candidates are enriched, original and replacement are 
 
     try
         // Act
-        let candidates = discoverMutationsForFile filePath Stub.AllMutationCategories
+        let candidates = Sabota.Discovery.discoverMutationsForFile Map.empty filePath Stub.AllMutationCategories
 
         // Assert
         let candidate = candidates |> List.find (fun c -> c.Kind = BuiltIn BuiltInMutation.TrueToFalse)
@@ -188,7 +183,7 @@ let ``10. when discovered candidates include file path, it matches the input fil
 
     try
         // Act
-        let candidates = discoverMutationsForFile filePath Stub.AllMutationCategories
+        let candidates = Sabota.Discovery.discoverMutationsForFile Map.empty filePath Stub.AllMutationCategories
 
         // Assert
         candidates
@@ -209,7 +204,7 @@ let ``11. when multiple files are scanned, summary reports correct file count`` 
 
     try
         // Act
-        let summary = discoverAllMutations files Stub.AllMutationCategories
+        let summary = Sabota.Discovery.discoverAllMutations Map.empty files Stub.AllMutationCategories
 
         // Assert
         summary
@@ -228,7 +223,7 @@ let ``12. when multiple files are scanned, summary reports correct total mutatio
 
     try
         // Act
-        let summary = discoverAllMutations files Stub.AllMutationCategories
+        let summary = Sabota.Discovery.discoverAllMutations Map.empty files Stub.AllMutationCategories
 
         // Assert
         summary
@@ -247,7 +242,7 @@ let ``13. when one file has no mutations, summary reflects only the mutations th
 
     try
         // Act
-        let summary = discoverAllMutations files Stub.AllMutationCategories
+        let summary = Sabota.Discovery.discoverAllMutations Map.empty files Stub.AllMutationCategories
 
         // Assert
         summary
@@ -267,7 +262,7 @@ let ``14. when all files are empty of mutations, summary reports zero mutations`
 
     try
         // Act
-        let summary = discoverAllMutations files Stub.AllMutationCategories
+        let summary = Sabota.Discovery.discoverAllMutations Map.empty files Stub.AllMutationCategories
 
         // Assert
         summary
@@ -287,7 +282,7 @@ let ``15. when files are scanned, per-file entries list each file with its mutat
 
     try
         // Act
-        let summary = discoverAllMutations files Stub.AllMutationCategories
+        let summary = Sabota.Discovery.discoverAllMutations Map.empty files Stub.AllMutationCategories
 
         // Assert
         summary
@@ -306,7 +301,7 @@ let ``15. when files are scanned, per-file entries list each file with its mutat
 [<Fact>]
 let ``16. when empty file list is scanned, summary reports zero files and mutations`` () =
     // Act
-    let summary = discoverAllMutations [] Stub.AllMutationCategories
+    let summary = Sabota.Discovery.discoverAllMutations Map.empty [] Stub.AllMutationCategories
 
     // Assert
     summary
@@ -324,7 +319,7 @@ let ``17. when category filter is applied to multiple files, only matching mutat
 
     try
         // Act
-        let summary = discoverAllMutations files categories
+        let summary = Sabota.Discovery.discoverAllMutations Map.empty files categories
 
         // Assert
         summary
@@ -350,7 +345,7 @@ let ``18. when file contains complex expressions, all mutation candidates are di
 
     try
         // Act
-        let candidates = discoverMutationsForFile filePath Stub.AllMutationCategories
+        let candidates = Sabota.Discovery.discoverMutationsForFile Map.empty filePath Stub.AllMutationCategories
 
         // Assert
         candidates

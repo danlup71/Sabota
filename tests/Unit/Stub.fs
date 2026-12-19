@@ -3,6 +3,13 @@ module Stub
 open Sabota.MutationTypes
 open Sabota.MuationDefinitions
 
+let noCliOverrides : Sabota.ArgsTypes.ParsedArgs =
+    { TestProject = None
+      SolutionRoot = None
+      Target = None
+      Categories = None
+      ConfigPath = None }
+
 /// All MutationCategory values for test consistency checks.
 let AllMutationCategories : MutationCategory list =
     [ Equality
