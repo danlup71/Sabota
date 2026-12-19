@@ -1,6 +1,5 @@
 module Tests._009_InitConfig
 
-open System.IO
 open System.Text.Json.Nodes
 open Xunit
 open Sabota.Args
@@ -33,114 +32,111 @@ let ``02. when initialization is followed by option flags, initialization is sti
 [<Fact>]
 let ``03. when initialization creates a config without discovered unions, all defaults are present`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let originalDir = Directory.GetCurrentDirectory()
-    try
-        Directory.SetCurrentDirectory(baseDir)
-        // Act
-        []
-        |> discoverCustomMutations
-        |> createOrUpdateConfig
-        |> TestApp.Assert_ConfigCreated
-        |> ignore
-        let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
-        // Assert
-        configPath
-        |> loadConfig
-        |> TestApp.Assert_Config_TestProject Stub.ConfigTestProjectPlaceholder
-        |> TestApp.Assert_Config_SolutionRoot Stub.ConfigSolutionRootPlaceholder
-        |> TestApp.Assert_Config_TimeoutSeconds Stub.DefaultTestTimeoutSeconds
-        |> TestApp.Assert_Config_Categories_Equal Stub.AllMutationCategories
-        |> ignore
-    finally
-        Directory.SetCurrentDirectory(originalDir)
-        TestApp.CleanSimulatedEnvironment baseDir
+    let ioMock = IoMock.Create()
+    let io = ioMock.InMemoryFileSystem.IO
+
+    // Act
+    []
+    |> discoverCustomMutations
+    |> createOrUpdateConfigWithIO io
+    |> TestApp.Assert_ConfigCreated
+    |> ignore
+
+    // Assert
+    defaultConfigPathWithIO io
+    |> loadConfigWithIO io
+    |> TestApp.Assert_Config_TestProject Stub.ConfigTestProjectPlaceholder
+    |> TestApp.Assert_Config_SolutionRoot Stub.ConfigSolutionRootPlaceholder
+    |> TestApp.Assert_Config_TimeoutSeconds Stub.DefaultTestTimeoutSeconds
+    |> TestApp.Assert_Config_Categories_Equal Stub.AllMutationCategories
+    |> ignore
 
 [<Fact>]
 let ``04. when init specifies files, only those files are marked for discovery`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, Stub.SolutionRootName, [Stub.File1FsName; Stub.File2FsName], [], baseDir)
-    let files = String.concat "," env.Files
-    let commandLine = $"init -f \"{files}\" -s \"{env.SolutionRoot}\"" |> TestApp.ParseCommandLine
+    let ioMock = IoMock.Create()
+    let io = ioMock.InMemoryFileSystem.IO
+    let currentDirectory = io.Directory.GetCurrentDirectory()
+    let files =
+        [ io.Path.Combine currentDirectory Stub.File1FsName
+          io.Path.Combine currentDirectory Stub.File2FsName ]
+    let filesArgument = String.concat "," files
+    let commandLine = $"init -f \"{filesArgument}\"" |> TestApp.ParseCommandLine
+    let expectedFiles = files |> List.map io.Path.GetFullPath
 
-    try
-        // Act
-        commandLine
-        |> parseArgs
-        // Assert
-        |> TestApp.Assert_ParseResult_IsInit()
-        |> TestApp.Assert_InitDiscoveryFiles_Equal env.Files
-        |> ignore
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    // Act
+    commandLine
+    |> parseArgs
+    // Assert
+    |> TestApp.Assert_ParseResult_IsInit()
+    |> TestApp.Assert_InitDiscoveryFiles_Equal io expectedFiles
+    |> ignore
 
 [<Fact>]
 let ``05. when init specifies directories, recursive source files are marked and generated files are excluded`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, Stub.SolutionRootName, [], [Stub.Dir1Name; Stub.Dir2Name], baseDir)
-    let firstDirectory = env.Directories[0]
-    let secondDirectory = env.Directories[1]
+    let ioMock = IoMock.Create()
+    let io = ioMock.InMemoryFileSystem.IO
+    let currentDirectory = io.Directory.GetCurrentDirectory()
+    let firstDirectory = io.Path.Combine currentDirectory Stub.Dir1Name
+    let secondDirectory = io.Path.Combine currentDirectory Stub.Dir2Name
     let firstFiles =
         TestApp.CreateNestedFsFiles(
+            io,
             firstDirectory,
             [ ("", Stub.File1FsName)
               (Stub.InitNestedDirectoryName, Stub.File2FsName)
               (Stub.InitExcludedBuildDirectoryName, Stub.TestFsName) ]
         )
-    let secondFiles = TestApp.CreateNestedFsFiles(secondDirectory, [("", Stub.FileFsName)])
-    let directories = String.concat "," env.Directories
+    let secondFiles = TestApp.CreateNestedFsFiles(io, secondDirectory, [("", Stub.FileFsName)])
+    let directories = String.concat "," [ firstDirectory; secondDirectory ]
     let commandLine = $"init -d \"{directories}\"" |> TestApp.ParseCommandLine
     let expectedFiles = [ firstFiles[0]; firstFiles[1]; secondFiles[0] ]
 
-    try
-        // Act
-        commandLine
-        |> parseArgs
-        // Assert
-        |> TestApp.Assert_ParseResult_IsInit()
-        |> TestApp.Assert_InitDiscoveryFiles_Equal expectedFiles
-        |> ignore
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    // Act
+    commandLine
+    |> parseArgs
+    // Assert
+    |> TestApp.Assert_ParseResult_IsInit()
+    |> TestApp.Assert_InitDiscoveryFiles_Equal io expectedFiles
+    |> ignore
 
 [<Fact>]
 let ``06. when init specifies a solution root, recursive source files are marked for discovery`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, Stub.SolutionRootName, [], [], baseDir)
+    let ioMock = IoMock.Create()
+    let io = ioMock.InMemoryFileSystem.IO
+    let solutionRoot = io.Path.Combine (io.Directory.GetCurrentDirectory()) Stub.SolutionRootName
     let solutionFiles =
         TestApp.CreateNestedFsFiles(
-            env.SolutionRoot,
+            io,
+            solutionRoot,
             [ ("", Stub.File1FsName)
               (Stub.InitNestedDirectoryName, Stub.File2FsName)
               (Stub.InitExcludedBuildDirectoryName, Stub.TestFsName) ]
         )
-    let commandLine = $"init -s \"{env.SolutionRoot}\"" |> TestApp.ParseCommandLine
+    let commandLine = $"init -s \"{solutionRoot}\"" |> TestApp.ParseCommandLine
     let expectedFiles = [ solutionFiles[0]; solutionFiles[1] ]
 
-    try
-        // Act
-        commandLine
-        |> parseArgs
-        // Assert
-        |> TestApp.Assert_ParseResult_IsInit()
-        |> TestApp.Assert_InitDiscoveryFiles_Equal expectedFiles
-        |> ignore
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    // Act
+    commandLine
+    |> parseArgs
+    // Assert
+    |> TestApp.Assert_ParseResult_IsInit()
+    |> TestApp.Assert_InitDiscoveryFiles_Equal io expectedFiles
+    |> ignore
 
 [<Fact>]
 let ``07. when init has no discovery path, no files are marked for discovery`` () =
     // Arrange
+    let ioMock = IoMock.Create()
     "init"
     |> TestApp.ParseCommandLine
     // Act
     |> parseArgs
     // Assert
     |> TestApp.Assert_ParseResult_IsInit()
-    |> TestApp.Assert_InitDiscoveryFiles_Equal []
+    |> TestApp.Assert_InitDiscoveryFiles_Equal ioMock.InMemoryFileSystem.IO []
     |> ignore
 
 [<Fact>]
@@ -156,201 +152,173 @@ let ``08. when init specifies files and directories together, the target conflic
 [<Fact>]
 let ``09. when init discovers a five-case union, only matching payloads are replaced`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let originalDir = Directory.GetCurrentDirectory()
-    try
-        Directory.SetCurrentDirectory(baseDir)
-        let sourceFile = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.InitDiscoveredUnionSource)
-        let parsedArgs =
-            $"init -f \"{sourceFile}\""
-            |> TestApp.ParseCommandLine
-            |> parseArgs
-            |> TestApp.Assert_ParseResult_IsInit()
-        let files = discoverInitFiles parsedArgs
+    let ioMock = IoMock.Create()
+    let io = ioMock.InMemoryFileSystem.IO
+    let sourceFile = io.Path.Combine (io.Directory.GetCurrentDirectory()) Stub.TestFsName
+    io.File.WriteAllText sourceFile Stub.InitDiscoveredUnionSource
+    let parsedArgs =
+        $"init -f \"{sourceFile}\""
+        |> TestApp.ParseCommandLine
+        |> parseArgs
+        |> TestApp.Assert_ParseResult_IsInit()
+    let files = discoverInitFilesWithIO io parsedArgs
 
-        // Act
-        let discoveredUnionCases =
-            files
-            |> TestApp.Assert_DiscoveredUnionCases_Equal Stub.InitDiscoveredUnionCases
-        discoveredUnionCases
-        |> discoverCustomMutations
-        |> createOrUpdateConfig
-        |> TestApp.Assert_ConfigCreated
-        |> ignore
+    // Act
+    files
+    |> TestApp.Assert_DiscoveredUnionCases_Equal io Stub.InitDiscoveredUnionCases
+    |> discoverCustomMutations
+    |> createOrUpdateConfigWithIO io
+    |> TestApp.Assert_ConfigCreated
+    |> ignore
 
-        // Assert
-        Path.Combine(baseDir, Stub.ConfigFileName)
-        |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal Stub.InitDiscoveredUnionMutations
-        |> ignore
+    // Assert
+    let configPath = defaultConfigPathWithIO io
+    configPath
+    |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal io Stub.InitDiscoveredUnionMutations
+    |> ignore
 
-        let generatedConfigJson =
-            Path.Combine(baseDir, Stub.ConfigFileName)
-            |> File.ReadAllText
-            |> JsonNode.Parse
-            |> _.AsObject()
-        let generatedMutation =
-            generatedConfigJson["customMutations"].AsArray()
-            |> Seq.find (fun mutation -> mutation["description"].GetValue<string>() = Stub.InitSuccessToAlternativeSuccessDescription)
-            |> _.AsObject()
-        Assert.False(generatedMutation.ContainsKey("unionTypeName"))
-        Assert.False(generatedMutation.ContainsKey("payloadTypes"))
-    finally
-        Directory.SetCurrentDirectory(originalDir)
-        TestApp.CleanSimulatedEnvironment baseDir
+    let generatedConfigJson =
+        io.File.ReadAllText configPath
+        |> JsonNode.Parse
+        |> _.AsObject()
+    let generatedMutation =
+        generatedConfigJson["customMutations"].AsArray()
+        |> Seq.find (fun mutation -> mutation["description"].GetValue<string>() = Stub.InitSuccessToAlternativeSuccessDescription)
+        |> _.AsObject()
+    Assert.False(generatedMutation.ContainsKey("unionTypeName"))
+    Assert.False(generatedMutation.ContainsKey("payloadTypes"))
 
 [<Fact>]
 let ``10. when init discovers union cases in an existing config, custom mutations are replaced and other settings are preserved`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let originalDir = Directory.GetCurrentDirectory()
-    try
-        Directory.SetCurrentDirectory(baseDir)
-        let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
-        File.WriteAllText(configPath, Stub.InitExistingConfigJson)
-        let sourceFile = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.InitDiscoveredUnionSource)
-        let discoveredUnionCases =
-            [ sourceFile ]
-            |> TestApp.Assert_DiscoveredUnionCases_Equal Stub.InitDiscoveredUnionCases
-        let expectedMutations = Stub.InitDiscoveredUnionMutations
+    let ioMock = IoMock.Create()
+    let io = ioMock.InMemoryFileSystem.IO
+    let configPath = defaultConfigPathWithIO io
+    io.File.WriteAllText configPath Stub.InitExistingConfigJson
+    let sourceFile = io.Path.Combine (io.Directory.GetCurrentDirectory()) Stub.TestFsName
+    io.File.WriteAllText sourceFile Stub.InitDiscoveredUnionSource
+    let discoveredUnionCases =
+        [ sourceFile ]
+        |> TestApp.Assert_DiscoveredUnionCases_Equal io Stub.InitDiscoveredUnionCases
+    let expectedMutations = Stub.InitDiscoveredUnionMutations
 
-        // Act
-        discoveredUnionCases
-        |> discoverCustomMutations
-        |> createOrUpdateConfig
-        |> TestApp.Assert_ConfigNotCreated
-        |> ignore
+    // Act
+    discoveredUnionCases
+    |> discoverCustomMutations
+    |> createOrUpdateConfigWithIO io
+    |> TestApp.Assert_ConfigNotCreated
+    |> ignore
 
-        // Assert
-        configPath
-        |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal expectedMutations
-        |> TestApp.Assert_ConfigFile_OtherProperties_Equal Stub.InitExistingConfigJson
-        |> ignore
-    finally
-        Directory.SetCurrentDirectory(originalDir)
-        TestApp.CleanSimulatedEnvironment baseDir
+    // Assert
+    configPath
+    |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal io expectedMutations
+    |> TestApp.Assert_ConfigFile_OtherProperties_Equal io Stub.InitExistingConfigJson
+    |> ignore
 
 [<Fact>]
 let ``11. when no union cases are available, existing custom mutations are cleared and other settings are preserved`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let originalDir = Directory.GetCurrentDirectory()
-    try
-        Directory.SetCurrentDirectory(baseDir)
-        let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
-        File.WriteAllText(configPath, Stub.InitExistingConfigJson)
+    let ioMock = IoMock.Create()
+    let io = ioMock.InMemoryFileSystem.IO
+    let configPath = defaultConfigPathWithIO io
+    io.File.WriteAllText configPath Stub.InitExistingConfigJson
 
-        // Act
-        []
-        |> discoverCustomMutations
-        |> createOrUpdateConfig
-        |> TestApp.Assert_ConfigNotCreated
-        |> ignore
+    // Act
+    []
+    |> discoverCustomMutations
+    |> createOrUpdateConfigWithIO io
+    |> TestApp.Assert_ConfigNotCreated
+    |> ignore
 
-        // Assert
-        configPath
-        |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal []
-        |> TestApp.Assert_ConfigFile_OtherProperties_Equal Stub.InitExistingConfigJson
-        |> ignore
-    finally
-        Directory.SetCurrentDirectory(originalDir)
-        TestApp.CleanSimulatedEnvironment baseDir
+    // Assert
+    configPath
+    |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal io []
+    |> TestApp.Assert_ConfigFile_OtherProperties_Equal io Stub.InitExistingConfigJson
+    |> ignore
 
 
 [<Fact>]
 let ``12. when init finds the same case label in different unions, generated mutations identify each union`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let originalDir = Directory.GetCurrentDirectory()
-    try
-        Directory.SetCurrentDirectory(baseDir)
-        let sourceFile = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.InitDuplicateCaseUnionSource)
-        let discoveredUnionCases =
-            [ sourceFile ]
-            |> TestApp.Assert_DiscoveredUnionCases_Equal Stub.InitDuplicateCaseUnionCases
+    let ioMock = IoMock.Create()
+    let io = ioMock.InMemoryFileSystem.IO
+    let sourceFile = io.Path.Combine (io.Directory.GetCurrentDirectory()) Stub.TestFsName
+    io.File.WriteAllText sourceFile Stub.InitDuplicateCaseUnionSource
+    let discoveredUnionCases =
+        [ sourceFile ]
+        |> TestApp.Assert_DiscoveredUnionCases_Equal io Stub.InitDuplicateCaseUnionCases
 
-        // Act
-        discoveredUnionCases
-        |> discoverCustomMutations
-        |> createOrUpdateConfig
-        |> TestApp.Assert_ConfigCreated
-        |> ignore
+    // Act
+    discoveredUnionCases
+    |> discoverCustomMutations
+    |> createOrUpdateConfigWithIO io
+    |> TestApp.Assert_ConfigCreated
+    |> ignore
 
-        // Assert
-        Path.Combine(baseDir, Stub.ConfigFileName)
-        |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal Stub.InitDuplicateCaseUnionMutations
-        |> ignore
-    finally
-        Directory.SetCurrentDirectory(originalDir)
-        TestApp.CleanSimulatedEnvironment baseDir
+    // Assert
+    defaultConfigPathWithIO io
+    |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal io Stub.InitDuplicateCaseUnionMutations
+    |> ignore
 
 [<Fact>]
 let ``13. when selected files contain no union cases, existing custom mutations are cleared`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let originalDir = Directory.GetCurrentDirectory()
-    try
-        Directory.SetCurrentDirectory(baseDir)
-        let configPath = Path.Combine(baseDir, Stub.ConfigFileName)
-        File.WriteAllText(configPath, Stub.InitExistingConfigJson)
-        let sourceFile = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, "let answer = 42")
-        let discoveredUnionCases =
-            [ sourceFile ]
-            |> TestApp.Assert_DiscoveredUnionCases_Equal []
+    let ioMock = IoMock.Create()
+    let io = ioMock.InMemoryFileSystem.IO
+    let configPath = defaultConfigPathWithIO io
+    io.File.WriteAllText configPath Stub.InitExistingConfigJson
+    let sourceFile = io.Path.Combine (io.Directory.GetCurrentDirectory()) Stub.TestFsName
+    io.File.WriteAllText sourceFile "let answer = 42"
+    let discoveredUnionCases =
+        [ sourceFile ]
+        |> TestApp.Assert_DiscoveredUnionCases_Equal io []
 
-        // Act
-        discoveredUnionCases
-        |> discoverCustomMutations
-        |> createOrUpdateConfig
-        |> TestApp.Assert_ConfigNotCreated
-        |> ignore
+    // Act
+    discoveredUnionCases
+    |> discoverCustomMutations
+    |> createOrUpdateConfigWithIO io
+    |> TestApp.Assert_ConfigNotCreated
+    |> ignore
 
-        // Assert
-        configPath
-        |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal []
-        |> TestApp.Assert_ConfigFile_OtherProperties_Equal Stub.InitExistingConfigJson
-        |> ignore
-    finally
-        Directory.SetCurrentDirectory(originalDir)
-        TestApp.CleanSimulatedEnvironment baseDir
+    // Assert
+    configPath
+    |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal io []
+    |> TestApp.Assert_ConfigFile_OtherProperties_Equal io Stub.InitExistingConfigJson
+    |> ignore
 
 [<Fact>]
 let ``14. when init finds same-named unions in different modules, generated mutations retain their scopes`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let originalDir = Directory.GetCurrentDirectory()
-    try
-        Directory.SetCurrentDirectory(baseDir)
-        let sourceFile = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.InitScopedUnionSource)
-        let discoveredUnionCases =
-            [ sourceFile ]
-            |> TestApp.Assert_DiscoveredUnionCases_Equal Stub.InitScopedUnionCases
+    let ioMock = IoMock.Create()
+    let io = ioMock.InMemoryFileSystem.IO
+    let sourceFile = io.Path.Combine (io.Directory.GetCurrentDirectory()) Stub.TestFsName
+    io.File.WriteAllText sourceFile Stub.InitScopedUnionSource
+    let discoveredUnionCases =
+        [ sourceFile ]
+        |> TestApp.Assert_DiscoveredUnionCases_Equal io Stub.InitScopedUnionCases
 
-        // Act
-        discoveredUnionCases
-        |> discoverCustomMutations
-        |> createOrUpdateConfig
-        |> TestApp.Assert_ConfigCreated
-        |> ignore
+    // Act
+    discoveredUnionCases
+    |> discoverCustomMutations
+    |> createOrUpdateConfigWithIO io
+    |> TestApp.Assert_ConfigCreated
+    |> ignore
 
-        // Assert
-        Path.Combine(baseDir, Stub.ConfigFileName)
-        |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal Stub.InitScopedUnionMutations
-        |> ignore
-    finally
-        Directory.SetCurrentDirectory(originalDir)
-        TestApp.CleanSimulatedEnvironment baseDir
+    // Assert
+    defaultConfigPathWithIO io
+    |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal io Stub.InitScopedUnionMutations
+    |> ignore
 
 [<Fact>]
 let ``15. when a union is declared in an explicitly named top-level module, discovery retains that scope`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let sourceFile = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.InitNamedModuleSource)
+    let ioMock = IoMock.Create()
+    let io = ioMock.InMemoryFileSystem.IO
+    let sourceFile = io.Path.Combine (io.Directory.GetCurrentDirectory()) Stub.TestFsName
+    io.File.WriteAllText sourceFile Stub.InitNamedModuleSource
 
-    try
-        // Act
-        [ sourceFile ]
-        // Assert
-        |> TestApp.Assert_DiscoveredUnionCases_Equal Stub.InitNamedModuleCases
-        |> ignore
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    // Act
+    [ sourceFile ]
+    // Assert
+    |> TestApp.Assert_DiscoveredUnionCases_Equal io Stub.InitNamedModuleCases
+    |> ignore

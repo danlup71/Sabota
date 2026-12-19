@@ -262,25 +262,25 @@ type TestApp =
 
     /// Assert that init discovery returns exactly the expected file paths.
     /// Returns a function ParsedArgs -> ParsedArgs for pipeline chaining.
-    static member Assert_InitDiscoveryFiles_Equal(expected : string list) : ParsedArgs -> ParsedArgs =
+    static member Assert_InitDiscoveryFiles_Equal (io : Sabota.Types.IO.IO) (expected : string list) : ParsedArgs -> ParsedArgs =
         fun parsed ->
-            let actual = discoverInitFiles parsed
+            let actual = discoverInitFilesWithIO io parsed
             Assert.Equal<string list>(List.sort expected, List.sort actual)
             parsed
 
     /// Assert that union discovery returns exactly the expected cases.
     /// Returns a function string list -> DiscoveredUnionCase list for pipeline chaining.
-    static member Assert_DiscoveredUnionCases_Equal(expected : DiscoveredUnionCase list) : string list -> DiscoveredUnionCase list =
+    static member Assert_DiscoveredUnionCases_Equal (io : Sabota.Types.IO.IO) (expected : DiscoveredUnionCase list) : string list -> DiscoveredUnionCase list =
         fun files ->
-            let actual = discoverUnionCases files
+            let actual = discoverUnionCasesWithIO io files
             Assert.Equal<DiscoveredUnionCase list>(expected, actual)
             actual
 
     /// Assert that a config contains the expected custom mutation values and no name property.
     /// Returns a function string -> string for pipeline chaining (string is the config path).
-    static member Assert_ConfigFile_CustomMutationValues_Equal(expected : (bool * string * string * string * string) list) : string -> string =
+    static member Assert_ConfigFile_CustomMutationValues_Equal (io : Sabota.Types.IO.IO) (expected : (bool * string * string * string * string) list) : string -> string =
         fun configPath ->
-            use document = JsonDocument.Parse(File.ReadAllText configPath)
+            use document = JsonDocument.Parse(io.File.ReadAllText configPath)
             let actual =
                 document.RootElement.GetProperty("customMutations").EnumerateArray()
                 |> Seq.map (fun mutation ->
@@ -297,10 +297,10 @@ type TestApp =
 
     /// Assert that init preserves all config properties other than customMutations.
     /// Returns a function string -> string for pipeline chaining (string is the config path).
-    static member Assert_ConfigFile_OtherProperties_Equal(expectedConfig : string) : string -> string =
+    static member Assert_ConfigFile_OtherProperties_Equal (io : Sabota.Types.IO.IO) (expectedConfig : string) : string -> string =
         fun configPath ->
             let expected = JsonNode.Parse(expectedConfig).AsObject()
-            let actual = JsonNode.Parse(File.ReadAllText configPath).AsObject()
+            let actual = JsonNode.Parse(io.File.ReadAllText configPath).AsObject()
             Assert.Equal(expected.Count, actual.Count)
             for KeyValue(name, expectedValue) in expected do
                 if name <> "customMutations" then
@@ -489,18 +489,20 @@ type TestApp =
         Environment.CurrentDirectory <- newDir
         (fun () -> Environment.CurrentDirectory <- originalDir)
 
-    /// Create a nested directory tree with .fs files at specified relative paths.
+    /// Create an in-memory nested directory tree with .fs files at specified relative paths.
     /// Each tuple is (relativeSubDir, fileName) where relativeSubDir can be "" for the root.
     /// Returns the list of absolute file paths created.
     /// Example:
-    ///   let files = TestApp.CreateNestedFsFiles(baseDir, [("", "top.fs"); ("sub1", "mid.fs"); ("sub1/sub2", "deep.fs")])
-    static member CreateNestedFsFiles(baseDir : string, entries : (string * string) list) : string list =
+    ///   let files = TestApp.CreateNestedFsFiles(io, baseDir, [("", "top.fs"); ("sub1", "mid.fs"); ("sub1/sub2", "deep.fs")])
+    static member CreateNestedFsFiles(io : Sabota.Types.IO.IO, baseDir : string, entries : (string * string) list) : string list =
         entries
         |> List.map (fun (subDir, fileName) ->
-            let path = Path.Combine(baseDir, subDir, fileName)
-            let parent = defaultArg (Option.ofObj (Path.GetDirectoryName(path))) baseDir
-            Directory.CreateDirectory(parent) |> ignore
-            File.WriteAllText(path, "let x = 1")
+            let directory =
+                if String.IsNullOrEmpty subDir then baseDir
+                else io.Path.Combine baseDir subDir
+            let path = io.Path.Combine directory fileName
+            io.Directory.Create directory
+            io.File.WriteAllText path "let x = 1"
             path
         )
 
