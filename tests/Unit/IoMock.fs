@@ -189,6 +189,12 @@ let Assert_File_Content_Not_Contains project file excludedContent (ioMock: IoMoc
     | Some content -> Assert.DoesNotContain(excludedContent, content)
     | None -> Assert.Fail($"Expected file content to be available: {filePath}")
 
+let InitializeProject projectName projectContent (ioMock: IoMockObject) : IoMockObject =
+    let workingDirectory = ioMock.InMemoryFileSystem.IO.Directory.GetCurrentDirectory()
+    ioMock.Project <- ioMock.InMemoryFileSystem.IO.Path.Combine workingDirectory projectName
+    ioMock.InMemoryFileSystem.AddFile ioMock.Project projectContent
+    ioMock
+
 let InitializeSource project (files: string array) (ioMock: IoMockObject) : IoMockObject =
     ioMock.Project <- ioMock.InMemoryFileSystem.IO.Path.Combine Stub.TestSourceDirectory project
     ioMock.File <-

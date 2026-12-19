@@ -839,6 +839,18 @@ let ConfiguredTestTimeoutSeconds = 17
 /// Short process timeout in seconds used to verify timed process termination.
 let ShortTestTimeoutSeconds = 1
 
+/// Build output directory used in test-runner configuration fixtures.
+let TestBuildOutputDirectoryName = "obj"
+
+/// NuGet assets file used in test-runner configuration fixtures.
+let TestProjectAssetsFileName = "project.assets.json"
+
+/// SDK and test-runner configuration file name.
+let GlobalJsonFileName = "global.json"
+
+/// Invalid project file name used by the build-failure test.
+let InvalidTestProjectName = "Invalid.fsproj"
+
 /// Report output directory used to isolate report-generation tests.
 let ReportTestOutputDirectoryName = "reports"
 
