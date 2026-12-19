@@ -258,7 +258,7 @@ line3
     Assert.Equal("line3", getLine source 4)
 
 [<Fact>]
-let ``getLine handles CRLF line endings`` () =
+let ``15. getLine handles CRLF line endings`` () =
     let source = "line1\r\nline2\r\n"
 
     Assert.Equal("line1", getLine source 1)
@@ -267,7 +267,7 @@ let ``getLine handles CRLF line endings`` () =
 // --- ControlFlow preview tests ---
 
 [<Fact>]
-let ``15. generatePreviewMutated wraps ControlFlow condition with not`` () =
+let ``16. generatePreviewMutated wraps ControlFlow condition with not`` () =
     // Arrange
     // The F# parser includes the leading space in the condition's range
     // "if x > 0 then"
@@ -289,7 +289,7 @@ let ``15. generatePreviewMutated wraps ControlFlow condition with not`` () =
     |> ignore
 
 [<Fact>]
-let ``16. generatePreviewMutated removes not from negated ControlFlow condition`` () =
+let ``17. generatePreviewMutated removes not from negated ControlFlow condition`` () =
     // Arrange
     // "if not (x > 0) then 1 else 0"
     //    1234567890123456789
@@ -308,7 +308,7 @@ let ``16. generatePreviewMutated removes not from negated ControlFlow condition`
     |> ignore
 
 [<Fact>]
-let ``17. ControlFlow mutation range includes leading space`` () =
+let ``18. ControlFlow mutation range includes leading space`` () =
     // Arrange
     // Test with actual parsed source to get the real range
     let source = """
@@ -357,7 +357,7 @@ let check x =
     |> ignore
 
 [<Fact>]
-let ``18. when a mutation times out, the report shows its status and treats it like a survivor for scoring`` () =
+let ``19. when a mutation times out, the report shows its status and treats it like a survivor for scoring`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let reportDir = System.IO.Path.Combine(baseDir, Stub.ReportTestOutputDirectoryName)
@@ -394,7 +394,7 @@ let ``18. when a mutation times out, the report shows its status and treats it l
         TestApp.CleanSimulatedEnvironment baseDir
 
 [<Fact>]
-let ``19. when a union case mutation is previewed, surrounding parentheses and payload remain visible`` () =
+let ``20. when a union case mutation is previewed, surrounding parentheses and payload remain visible`` () =
     // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.CustomExternalPayloadUnionSource)
@@ -430,7 +430,7 @@ let ``19. when a union case mutation is previewed, surrounding parentheses and p
         TestApp.CleanSimulatedEnvironment baseDir
 
 [<Fact>]
-let ``20. equality mutation reports retain operator identity and operator-level previews`` () =
+let ``21. equality mutation reports retain operator identity and operator-level previews`` () =
     let source = "module TestModule\nlet isEqual x y = x = y\nlet isNotEqual x y = x <> y\n"
     let candidates =
         TestApp.parseSource source
@@ -559,7 +559,7 @@ let ``24. ControlFlow reports retain candidate identity and condition previews``
         "<span class=\"mutation-highlight\">value</span>"
 
 [<Fact>]
-let ``21. html report groups results by original file and source location`` () =
+let ``25. html report groups results by original file and source location`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let reportDir = System.IO.Path.Combine(baseDir, Stub.ReportTestOutputDirectoryName)
 
@@ -605,7 +605,7 @@ let ``21. html report groups results by original file and source location`` () =
         TestApp.CleanSimulatedEnvironment baseDir
 
 [<Fact>]
-let ``25. custom build failures render original previews and compiler diagnostics`` () =
+let ``26. custom build failures render original previews and compiler diagnostics`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let reportDir = System.IO.Path.Combine(baseDir, "CustomReport")
     let file = "Use.fs"

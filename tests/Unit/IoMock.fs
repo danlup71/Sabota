@@ -15,7 +15,7 @@ type InMemoryFileSystem = {
 type IoMockObject = {
     InMemoryFileSystem : InMemoryFileSystem
     mutable Project : string
-    mutable File : string
+    mutable File : string array
 }
 
 /// Create an isolated filesystem whose files and directories are stored in memory.
@@ -123,15 +123,18 @@ let Create () : IoMockObject =
     let inMemoryFileSystem = createInMemoryFileSystem ()
     { InMemoryFileSystem = inMemoryFileSystem
       Project = String.Empty
-      File = String.Empty }
+      File = [||] }
 
 let AddDirectory directory (ioMock: IoMockObject) : IoMockObject =
     ioMock.InMemoryFileSystem.AddDirectory directory
     ioMock
 
-let AddFileToPrj projectContent fileContent (ioMock: IoMockObject) : IoMockObject =
+let AddFileToPrj projectContent (fileContents: string array) (ioMock: IoMockObject) : IoMockObject =
+    if ioMock.File.Length <> fileContents.Length then
+        invalidArg (nameof fileContents) "Each initialized source file must have matching content."
+
     ioMock.InMemoryFileSystem.AddFile ioMock.Project projectContent
-    ioMock.InMemoryFileSystem.AddFile ioMock.File fileContent
+    Array.iter2 ioMock.InMemoryFileSystem.AddFile ioMock.File fileContents
     ioMock
 
 let Assert_Exist_Project project (ioMock: IoMockObject) =
@@ -154,7 +157,19 @@ let Assert_File_Content project file content (ioMock: IoMockObject) =
     let filePath = ioMock.InMemoryFileSystem.IO.Path.Combine projectDirectory file
     Assert.Equal(Some content, ioMock.InMemoryFileSystem.GetFileContent filePath)
 
-let InitializeSource project file (ioMock: IoMockObject) : IoMockObject =
+let Assert_File_Content_Not_Contains project file excludedContent (ioMock: IoMockObject) =
+    let projectDirectory =
+        ioMock.InMemoryFileSystem.IO.Path.GetDirectoryName project
+        |> Option.defaultValue ""
+    let filePath = ioMock.InMemoryFileSystem.IO.Path.Combine projectDirectory file
+
+    match ioMock.InMemoryFileSystem.GetFileContent filePath with
+    | Some content -> Assert.DoesNotContain(excludedContent, content)
+    | None -> Assert.Fail($"Expected file content to be available: {filePath}")
+
+let InitializeSource project (files: string array) (ioMock: IoMockObject) : IoMockObject =
     ioMock.Project <- ioMock.InMemoryFileSystem.IO.Path.Combine Stub.TestSourceDirectory project
-    ioMock.File <- ioMock.InMemoryFileSystem.IO.Path.Combine Stub.TestSourceDirectory file
+    ioMock.File <-
+        files
+        |> Array.map (fun file -> ioMock.InMemoryFileSystem.IO.Path.Combine Stub.TestSourceDirectory file)
     ioMock

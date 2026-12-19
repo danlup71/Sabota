@@ -9,6 +9,7 @@
         <Compile Include="Stub.fs" />
         <Compile Include="IoMock.fs" />
         <Compile Include="TestApp.fs" />
+        <Compile Include="Mock.fs" />
         <Compile Include="_001_ValidateArguments.fs" />
         <Compile Include="_002_DiscoverMutation.fs" />
         <Compile Include="_003_IndependentMutation.fs" />

@@ -1,7 +1,6 @@
 module Tests._003_IndependentMutation
 
 open System
-open System.Diagnostics
 open System.IO
 open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.Text
@@ -21,6 +20,7 @@ open Sabota.Files
 open Sabota.FilesTypes
 open Sabota.CompilerDiagnosticsTypes
 open TestApp
+open Mock
 
 // --- createWorkFolder tests ---
 
@@ -58,9 +58,9 @@ let ``02. when work folder is created, parent sabota directory is created`` () =
 let ``03. when project is copied to work folder, source files are present`` () =
     // Arrange
     let ioMock = IoMock.Create()
-                 |> IoMock.InitializeSource Stub.TestProjectName Stub.SourceFile1Name
+                 |> IoMock.InitializeSource Stub.TestProjectName [| Stub.SourceFile1Name |]
                  |> IoMock.AddDirectory Stub.TestSourceDirectory
-                 |> IoMock.AddFileToPrj Stub.TestProjectContent "let x = 1"
+                 |> IoMock.AddFileToPrj Stub.TestProjectContent [| "let x = 1" |]
 
     // Act
     let workProject = copyProjectToWorkFolderWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestWorkFolder
@@ -75,9 +75,9 @@ let ``04. when project is copied to work folder, file content is preserved`` () 
     let originalContent = "let a = true\nlet b = false"
     let ioMock =
         IoMock.Create()
-        |> IoMock.InitializeSource Stub.TestProjectName Stub.SourceFile1Name
+        |> IoMock.InitializeSource Stub.TestProjectName [| Stub.SourceFile1Name |]
         |> IoMock.AddDirectory Stub.TestSourceDirectory
-        |> IoMock.AddFileToPrj Stub.TestProjectContent originalContent
+        |> IoMock.AddFileToPrj Stub.TestProjectContent [| originalContent |]
 
     // Act
     let workProject = copyProjectToWorkFolderWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestWorkFolder
@@ -105,9 +105,9 @@ let ``05. when source file path is mapped to work folder, filename is preserved`
 let ``06. when work folder is deleted, directory is removed`` () =
     // Arrange
     let ioMock = IoMock.Create()
-                 |> IoMock.InitializeSource Stub.TestProjectName Stub.SourceFile1Name
+                 |> IoMock.InitializeSource Stub.TestProjectName [| Stub.SourceFile1Name |]
                  |> IoMock.AddDirectory Stub.TestSourceDirectory
-                 |> IoMock.AddFileToPrj Stub.TestProjectContent "let value = 1"
+                 |> IoMock.AddFileToPrj Stub.TestProjectContent [| "let value = 1" |]
 
     // Act
     deleteWorkFolderWithIO ioMock.InMemoryFileSystem.IO Stub.TestSourceDirectory
@@ -130,11 +130,10 @@ let ``08. when true to false mutation is applied, file contains false`` () =
     // Arrange
     let source = "let flag = true"
     let ioMock = IoMock.Create()
-                 |> IoMock.InitializeSource Stub.TestProjectName Stub.SourceFile1Name
+                 |> IoMock.InitializeSource Stub.TestProjectName [| Stub.SourceFile1Name |]
                  |> IoMock.AddDirectory Stub.TestSourceDirectory
-                 |> IoMock.AddFileToPrj Stub.TestProjectContent source
-                 
-    let mutation = TestApp.GenerateMutation source ioMock.File (BuiltIn BuiltInMutation.TrueToFalse)
+                 |> IoMock.AddFileToPrj Stub.TestProjectContent [| source |]
+    let mutation = TestApp.GenerateMutation source ioMock.File[0] (BuiltIn BuiltInMutation.TrueToFalse)
 
     // Act
     applyMutationWithIO ioMock.InMemoryFileSystem.IO mutation
@@ -147,10 +146,10 @@ let ``09. when false to true mutation is applied, file contains true`` () =
     // Arrange
     let source = "let flag = false"
     let ioMock = IoMock.Create()
-                 |> IoMock.InitializeSource Stub.TestProjectName Stub.SourceFile1Name
+                 |> IoMock.InitializeSource Stub.TestProjectName [| Stub.SourceFile1Name |]
                  |> IoMock.AddDirectory Stub.TestSourceDirectory
-                 |> IoMock.AddFileToPrj Stub.TestProjectContent source
-    let mutation = TestApp.GenerateMutation source ioMock.File (BuiltIn BuiltInMutation.FalseToTrue)
+                 |> IoMock.AddFileToPrj Stub.TestProjectContent [| source |]
+    let mutation = TestApp.GenerateMutation source ioMock.File[0] (BuiltIn BuiltInMutation.FalseToTrue)
 
     // Act
     applyMutationWithIO ioMock.InMemoryFileSystem.IO mutation
@@ -163,10 +162,10 @@ let ``10. when equality to inequality mutation is applied, operator changes`` ()
     // Arrange
     let source = "let isEqual x y = x = y"
     let ioMock = IoMock.Create()
-                 |> IoMock.InitializeSource Stub.TestProjectName Stub.SourceFile1Name
+                 |> IoMock.InitializeSource Stub.TestProjectName [| Stub.SourceFile1Name |]
                  |> IoMock.AddDirectory Stub.TestSourceDirectory
-                 |> IoMock.AddFileToPrj Stub.TestProjectContent source
-    let mutation = TestApp.GenerateMutation source ioMock.File (BuiltIn BuiltInMutation.EqualityToInequality)
+                 |> IoMock.AddFileToPrj Stub.TestProjectContent [| source |]
+    let mutation = TestApp.GenerateMutation source ioMock.File[0] (BuiltIn BuiltInMutation.EqualityToInequality)
 
     // Act
     applyMutationWithIO ioMock.InMemoryFileSystem.IO mutation
@@ -179,10 +178,10 @@ let ``11. when mutation is applied, surrounding code is preserved`` () =
     // Arrange
     let source = "module TestModule\nlet a = 1\nlet flag = true\nlet b = 2"
     let ioMock = IoMock.Create()
-                 |> IoMock.InitializeSource Stub.TestProjectName Stub.SourceFile1Name
+                 |> IoMock.InitializeSource Stub.TestProjectName [| Stub.SourceFile1Name |]
                  |> IoMock.AddDirectory Stub.TestSourceDirectory
-                 |> IoMock.AddFileToPrj Stub.TestProjectContent source
-    let mutation = TestApp.GenerateMutation source ioMock.File (BuiltIn BuiltInMutation.TrueToFalse)
+                 |> IoMock.AddFileToPrj Stub.TestProjectContent [| source |]
+    let mutation = TestApp.GenerateMutation source ioMock.File[0] (BuiltIn BuiltInMutation.TrueToFalse)
 
     // Act
     applyMutationWithIO ioMock.InMemoryFileSystem.IO mutation
@@ -193,114 +192,93 @@ let ``11. when mutation is applied, surrounding code is preserved`` () =
 // --- Independent mutation execution tests ---
 
 [<Fact>]
-let ``16. when multiple files are copied to work folder, each maintains distinct content`` () =
+let ``12. when multiple files are copied to work folder, each maintains distinct content`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, "", [Stub.SourceFile1Name; Stub.SourceFile2Name], [], baseDir)
     let content1 = "let a = true"
     let content2 = "let b = false"
-    File.WriteAllText(env.Files[0], content1)
-    File.WriteAllText(env.Files[1], content2)
+    let ioMock =
+        IoMock.Create()
+        |> IoMock.InitializeSource Stub.TestProjectName [| Stub.SourceFile1Name; Stub.SourceFile2Name |]
+        |> IoMock.AddDirectory Stub.TestSourceDirectory
+        |> IoMock.AddFileToPrj Stub.TestProjectContent [| content1; content2 |]
 
     // Act
-    let workFolder = createWorkFolder ()
-    try
-        let workProject = copyProjectToWorkFolder env.TestProject workFolder
-        let workDir = defaultArg (Option.ofObj (Path.GetDirectoryName workProject)) ""
+    let workProject = copyProjectToWorkFolderWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestWorkFolder
 
-        let workFile1 = mapFileToWorkFolder env.Files[0] baseDir workDir
-        let workFile2 = mapFileToWorkFolder env.Files[1] baseDir workDir
-
-        // Assert - each file has correct content
-        workFile1 |> TestApp.Assert_FileContent_Equal content1 |> ignore
-        workFile2 |> TestApp.Assert_FileContent_Equal content2 |> ignore
-
-        // Assert - work files are distinct paths
-        Assert.True(workFile1 <> workFile2)
-
-        // Assert - original files untouched
-        env.Files[0] |> TestApp.Assert_FileContent_Equal content1 |> ignore
-        env.Files[1] |> TestApp.Assert_FileContent_Equal content2 |> ignore
-    finally
-        deleteWorkFolder workFolder
-        TestApp.CleanSimulatedEnvironment baseDir
+    // Assert
+    IoMock.Assert_File_Content workProject Stub.SourceFile1Name content1 ioMock
+    IoMock.Assert_File_Content workProject Stub.SourceFile2Name content2 ioMock
+    IoMock.Assert_File_Content ioMock.Project Stub.SourceFile1Name content1 ioMock
+    IoMock.Assert_File_Content ioMock.Project Stub.SourceFile2Name content2 ioMock
 
 [<Fact>]
-let ``17. when candidate is enriched, original and replacement are set from mutation kind`` () =
+let ``13. when candidate is enriched, original and replacement are set from mutation kind`` () =
     // Arrange
-    let baseDir, _filePath, enriched = TestApp.CreateMutationTestEnv("let flag = true", BuiltInMutation.TrueToFalse)
+    let source = "let flag = true"
+    let mutation = TestApp.GenerateMutation source Stub.TestFsName (BuiltIn BuiltInMutation.TrueToFalse)
 
-    try
-        // Assert
-        enriched
-        |> TestApp.Assert_Enriched_Original "true"
-        |> TestApp.Assert_Enriched_Replacement "false"
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    // Assert
+    mutation
+    |> TestApp.Assert_Enriched_Original "true"
+    |> TestApp.Assert_Enriched_Replacement "false"
 
 [<Fact>]
-let ``18. when candidate is enriched, metadata fields are preserved`` () =
+let ``14. when candidate is enriched, metadata fields are preserved`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let filePath = Path.Combine(baseDir, Stub.CustomFsName)
+    let filePath = Stub.CustomFsName
     let source = "let isEqual x y = x = y"
-    File.WriteAllText(filePath, source)
+    let candidate =
+        source
+        |> TestApp.parseSource
+        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories filePath
+        |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.EqualityToInequality)
 
-    try
-        let parsed = TestApp.parseSource source
-        let candidates = Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories filePath parsed
-        let candidate = candidates |> List.find (fun c -> c.Kind = BuiltIn BuiltInMutation.EqualityToInequality)
+    // Act
+    let mutation = enrich Map.empty candidate
 
-        // Act
-        let enriched = enrich Map.empty candidate
-
-        // Assert
-        enriched |> TestApp.Assert_Enriched_Metadata_Preserved candidate
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    // Assert
+    mutation |> TestApp.Assert_Enriched_Metadata_Preserved candidate
 
 // --- ReturnListValueToEmpty mutation tests ---
 
 [<Fact>]
-let ``19. when ReturnListValueToEmpty mutation is applied, leading identifier is preserved`` () =
+let ``15. when ReturnListValueToEmpty mutation is applied, leading identifier is preserved`` () =
     // Regression test: the F# compiler range for ArrayOrListComputed in indexed access
     // may include a leading character before '[', causing the mutation to trim part of
     // the preceding identifier (e.g., "returnCollection[0]" -> "returnCollectio[]").
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let filePath = Path.Combine(baseDir, Stub.TestFsName)
     let source = """
     module TestModule
     let returnCollection = ["item1"; "item2"]
     let part = Some returnCollection[0]
     """
-    File.WriteAllText(filePath, source)
+    let ioMock =
+        IoMock.Create()
+        |> IoMock.InitializeSource Stub.TestProjectName [| Stub.TestFsName |]
+        |> IoMock.AddDirectory Stub.TestSourceDirectory
+        |> IoMock.AddFileToPrj Stub.TestProjectContent [| source |]
+    let listToEmpty =
+        source
+        |> TestApp.parseSource
+        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories ioMock.File[0]
+        |> List.filter (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.ReturnListValueToEmpty)
 
-    try
-        let parsed = TestApp.parseSource source
-        let candidates = Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories filePath parsed
-        let listToEmpty = candidates |> List.filter (fun c -> c.Kind = BuiltIn BuiltInMutation.ReturnListValueToEmpty)
+    // Assert - at least one candidate exists
+    Assert.True(listToEmpty.Length >= 1, "Expected at least one ReturnListValueToEmpty candidate")
 
-        // Assert - at least one candidate exists
-        Assert.True(listToEmpty.Length >= 1, "Expected at least one ReturnListValueToEmpty candidate")
-
-        // Act & Assert - apply each and verify identifier is preserved
-        for candidate in listToEmpty do
-            let enriched = enrich Map.empty candidate
-            applyMutation enriched
-            filePath |> TestApp.Assert_FileContent_NotContains "returnCollectio[]" |> ignore
-            File.WriteAllText(filePath, source)
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    // Act & Assert - apply each and verify identifier is preserved
+    for candidate in listToEmpty do
+        let mutation = enrich Map.empty candidate
+        applyMutationWithIO ioMock.InMemoryFileSystem.IO mutation
+        IoMock.Assert_File_Content_Not_Contains ioMock.Project Stub.TestFsName "returnCollectio[]" ioMock
+        ioMock.InMemoryFileSystem.AddFile ioMock.File[0] source
 
 [<Fact>]
-let ``20. when ReturnListValueToEmpty mutation is applied on multiline source, leading identifier is preserved`` () =
+let ``16. when ReturnListValueToEmpty mutation is applied on multiline source, leading identifier is preserved`` () =
     // Regression test: when the F# compiler range for ArrayOrListComputed spans
     // multiple lines, the mutation should still preserve the leading identifier
     // before the '[' bracket.
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let filePath = Path.Combine(baseDir, Stub.TestFsName)
     let source = """
     module TestModule
     let returnCollection = [
@@ -309,169 +287,29 @@ let ``20. when ReturnListValueToEmpty mutation is applied on multiline source, l
     ]
     let part = Some returnCollection[0]
     """
-    File.WriteAllText(filePath, source)
+    let ioMock =
+        IoMock.Create()
+        |> IoMock.InitializeSource Stub.TestProjectName [| Stub.TestFsName |]
+        |> IoMock.AddDirectory Stub.TestSourceDirectory
+        |> IoMock.AddFileToPrj Stub.TestProjectContent [| source |]
+    let listToEmpty =
+        source
+        |> TestApp.parseSource
+        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories ioMock.File[0]
+        |> List.filter (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.ReturnListValueToEmpty)
 
-    try
-        let parsed = TestApp.parseSource source
-        let candidates = Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories filePath parsed
-        let listToEmpty = candidates |> List.filter (fun c -> c.Kind = BuiltIn BuiltInMutation.ReturnListValueToEmpty)
+    // Assert - at least one candidate exists
+    Assert.True(listToEmpty.Length >= 1, "Expected at least one ReturnListValueToEmpty candidate")
 
-        // Assert - at least one candidate exists
-        Assert.True(listToEmpty.Length >= 1, "Expected at least one ReturnListValueToEmpty candidate")
-
-        // Act & Assert - apply each and verify identifier is preserved
-        for candidate in listToEmpty do
-            let enriched = enrich Map.empty candidate
-            applyMutation enriched
-            filePath |> TestApp.Assert_FileContent_NotContains "returnCollectio[]" |> ignore
-            File.WriteAllText(filePath, source)
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
-
-let private createBooleanCandidate (file: string) (source: string) (id: int) (mutation: BuiltInMutation) (original: string) (replacement: string) :
-    Mutation =
-    let startOffset = source.IndexOf(original, StringComparison.Ordinal)
-    if startOffset < 0 then
-        invalidArg (nameof source) $"Could not find '{original}' in the source."
-
-    let prefix = source.Substring(0, startOffset)
-    let startLine = prefix |> Seq.filter ((=) '\n') |> Seq.length |> (+) 1
-    let startColumn = startOffset - prefix.LastIndexOf('\n') - 1
-    let range = Range.mkRange file (Position.mkPos startLine startColumn) (Position.mkPos startLine (startColumn + original.Length))
-
-    { Id = id
-      Kind = BuiltIn mutation
-      File = file
-      Range = range
-      MutationSiteRange = None
-      CustomMatchClauseContext = None
-      CustomUnionTypeName = None
-      Original = original
-      Replacement = replacement
-      SurvivorInterpretation = "The tests did not detect the boolean mutation." }
-
-let private createCustomCandidate (file: string) (source: string) (id: int) (name: string) (original: string) (replacement: string) :
-    Mutation =
-    let startOffset = source.IndexOf(original, StringComparison.Ordinal)
-    if startOffset < 0 then
-        invalidArg (nameof source) $"Could not find '{original}' in the source."
-
-    let prefix = source.Substring(0, startOffset)
-    let startLine = prefix |> Seq.filter ((=) '\n') |> Seq.length |> (+) 1
-    let startColumn = startOffset - prefix.LastIndexOf('\n') - 1
-    let range = Range.mkRange file (Position.mkPos startLine startColumn) (Position.mkPos startLine (startColumn + original.Length))
-
-    { Id = id
-      Kind = MutationKind.Custom name
-      File = file
-      Range = range
-      MutationSiteRange = None
-      CustomMatchClauseContext = None
-      CustomUnionTypeName = Some "Product.Choice"
-      Original = original
-      Replacement = replacement
-      SurvivorInterpretation = "The tests did not detect the custom mutation." }
-
-let private createCustomMatchSiteCandidate (file: string) (source: string) (id: int) (name: string) (original: string) (replacement: string) :
-    Mutation =
-    let candidate = createCustomCandidate file source id name original replacement
-    let line = source.Split('\n')[candidate.Range.StartLine - 1]
-    let resultStartColumn =
-        let arrowOffset = line.IndexOf("->", candidate.Range.EndColumn, StringComparison.Ordinal)
-        if arrowOffset < 0 then
-            invalidArg (nameof source) "The custom match site has no clause arrow."
-
-        let mutable column = arrowOffset + 2
-        while column < line.Length && Char.IsWhiteSpace line[column] do
-            column <- column + 1
-        column
-    let resultRange =
-        Range.mkRange
-            file
-            (Position.mkPos candidate.Range.StartLine resultStartColumn)
-            (Position.mkPos candidate.Range.StartLine (line.TrimEnd('\r').Length))
-
-    { candidate with
-        CustomMatchClauseContext =
-            Some
-                { PatternRange = candidate.Range
-                  ResultRange = resultRange
-                  CasePatternRange = candidate.Range
-                  GuardRange = None
-                  IsNullaryCase = true
-                  PayloadPatternCount = 0 } }
-
-let private createMutationBatchFile (file: string) (source: string) (allowedBuiltInCategories: MutationCategory list) =
-    let candidates =
-        if List.contains MutationCategory.Arithmetic allowedBuiltInCategories then
-            File.WriteAllText(file, source)
-            Sabota.Discovery.discoverMutationsForFile Map.empty file allowedBuiltInCategories
-        else
-            TestApp.parseSource source
-            |> Sabota.Visitor.findMutationCandidates Map.empty allowedBuiltInCategories file
-            |> List.map (enrich Map.empty)
-
-    assignActivationIds [ { File = file; Source = source; Candidates = candidates } ]
-    |> List.head
-
-let private createArithmeticCandidateWithSiteRange (file: string) (source: string) (id: int) (startOffset: int) (endOffset: int) :
-    Mutation =
-    let range =
-        Range.mkRange
-            file
-            (Position.mkPos 1 startOffset)
-            (Position.mkPos 1 endOffset)
-    let original = source.Substring(startOffset, endOffset - startOffset)
-
-    { Id = id
-      Kind = BuiltIn BuiltInMutation.PlusToMinus
-      File = file
-      Range = range
-      MutationSiteRange = Some range
-      CustomMatchClauseContext = None
-      CustomUnionTypeName = None
-      Original = original
-      Replacement = $"mutated-{id}"
-      SurvivorInterpretation = "The tests did not detect the arithmetic mutation." }
-
-let private createArithmeticBatchFile (file: string) (source: string) (ranges: (int * int * int) list) =
-    let candidates =
-        ranges
-        |> List.map (fun (id, startOffset, endOffset) ->
-            createArithmeticCandidateWithSiteRange file source id startOffset endOffset)
-
-    assignActivationIds [ { File = file; Source = source; Candidates = candidates } ]
-    |> List.head
-
-let private runFSharpScriptWithMutationIndex (scriptPath: string) (category: MutationCategory) (runtimeIndex: string option) =
-    let startInfo = ProcessStartInfo()
-    startInfo.FileName <- "dotnet"
-    startInfo.ArgumentList.Add("fsi")
-    startInfo.ArgumentList.Add("--quiet")
-    startInfo.ArgumentList.Add("--exec")
-    startInfo.ArgumentList.Add(scriptPath)
-    startInfo.WorkingDirectory <- Path.GetDirectoryName scriptPath
-    startInfo.UseShellExecute <- false
-    startInfo.RedirectStandardOutput <- true
-    startInfo.RedirectStandardError <- true
-
-    let selectorEnvironmentVariable = getMutationSelectorEnvironmentVariableName category
-    match runtimeIndex with
-    | Some index -> startInfo.Environment[selectorEnvironmentVariable] <- index
-    | None -> startInfo.Environment.Remove(selectorEnvironmentVariable) |> ignore
-
-    use fsiProcess = new Process()
-    fsiProcess.StartInfo <- startInfo
-    Assert.True(fsiProcess.Start(), "Expected F# Interactive to start.")
-    let output = fsiProcess.StandardOutput.ReadToEnd()
-    let error = fsiProcess.StandardError.ReadToEnd()
-    fsiProcess.WaitForExit()
-
-    Assert.True(fsiProcess.ExitCode = 0, $"F# Interactive failed: {error}\nScript:\n{File.ReadAllText scriptPath}")
-    output.Trim()
+    // Act & Assert - apply each and verify identifier is preserved
+    for candidate in listToEmpty do
+        let mutation = enrich Map.empty candidate
+        applyMutationWithIO ioMock.InMemoryFileSystem.IO mutation
+        IoMock.Assert_File_Content_Not_Contains ioMock.Project Stub.TestFsName "returnCollectio[]" ioMock
+        ioMock.InMemoryFileSystem.AddFile ioMock.File[0] source
 
 [<Fact>]
-let ``21. when candidates span files, runtime selectors are unique and reports keep original metadata`` () =
+let ``17. when candidates span files, runtime selectors are unique and reports keep original metadata`` () =
     // Arrange
     let firstFile = "first.fs"
     let firstSource = "let first = true\nlet second = false"
@@ -508,7 +346,7 @@ let ``21. when candidates span files, runtime selectors are unique and reports k
     Assert.Contains("let first = true", result.PreviewOriginal)
 
 [<Fact>]
-let ``22. when candidate source ranges overlap, mutation rewrites fail clearly`` () =
+let ``18. when candidate source ranges overlap, mutation rewrites fail clearly`` () =
     // Arrange
     let file = "overlap.fs"
     let source = "let flag = true"
@@ -527,7 +365,7 @@ let ``22. when candidate source ranges overlap, mutation rewrites fail clearly``
     Assert.Contains("overlap", error.Message)
 
 [<Fact>]
-let ``nested-site mutation rejects crossing ranges separated by a nested range`` () =
+let ``19. nested-site mutation rejects crossing ranges separated by a nested range`` () =
     let file = "crossing-nested-sites.fs"
     let source = "abcdefghijklmnop"
     let batchFile = createArithmeticBatchFile file source [ (1, 0, 10); (2, 2, 3); (3, 5, 12) ]
@@ -538,7 +376,7 @@ let ``nested-site mutation rejects crossing ranges separated by a nested range``
     Assert.Contains(file, error.Message)
 
 [<Fact>]
-let ``nested-site mutation rejects identical ranges`` () =
+let ``20. nested-site mutation rejects identical ranges`` () =
     let file = "identical-nested-sites.fs"
     let source = "abcdefgh"
     let batchFile = createArithmeticBatchFile file source [ (7, 1, 5); (9, 1, 5) ]
@@ -549,7 +387,7 @@ let ``nested-site mutation rejects identical ranges`` () =
     Assert.Contains(file, error.Message)
 
 [<Fact>]
-let ``nested-site mutation allows nested shared boundaries and disjoint ranges`` () =
+let ``21. nested-site mutation allows nested shared boundaries and disjoint ranges`` () =
     let file = "valid-nested-sites.fs"
     let source = "abcdefghijklmnopqrst"
     let batchFile =
@@ -569,7 +407,7 @@ let ``nested-site mutation allows nested shared boundaries and disjoint ranges``
         Assert.Contains(expectedSelector, rewrittenSource)
 
 [<Fact>]
-let ``nested-site mutation preserves exact output for nested and disjoint sites`` () =
+let ``22. nested-site mutation preserves exact output for nested and disjoint sites`` () =
     let file = "nested-disjoint-sites.fs"
     let source = "  aa+bb+cc  dd+ee  "
     let batchFile = createArithmeticBatchFile file source [ (1, 2, 10); (2, 5, 7); (3, 12, 17) ]
@@ -584,7 +422,7 @@ let ``nested-site mutation preserves exact output for nested and disjoint sites`
 [<Theory>]
 [<InlineData("\n")>]
 [<InlineData("\r\n")>]
-let ``nested-site mutation preserves exact multiline output and source line endings`` (newline: string) =
+let ``23. nested-site mutation preserves exact multiline output and source line endings`` (newline: string) =
     let file = "nested-multiline-sites.fs"
     let source = $"first +{newline}    second"
     let parentRange = Range.mkRange file (Position.mkPos 1 0) (Position.mkPos 2 10)
@@ -619,7 +457,7 @@ let ``nested-site mutation preserves exact multiline output and source line endi
 [<Theory>]
 [<InlineData("\n")>]
 [<InlineData("\r\n")>]
-let ``custom mutation preserves exact multiline alternatives and their source locations`` (newline: string) =
+let ``24. custom mutation preserves exact multiline alternatives and their source locations`` (newline: string) =
     let file = "custom-multiline-alternatives.fs"
     let source = $"alpha +{newline}    beta"
     let siteRange = Range.mkRange file (Position.mkPos 1 0) (Position.mkPos 2 8)
@@ -673,41 +511,35 @@ let ``custom mutation preserves exact multiline alternatives and their source lo
         Assert.Equal(AttributedToCandidate location.ActivationId, attributeCompilerDiagnostic Environment.CurrentDirectory [ sourceMap ] diagnostic)
 
 [<Fact>]
-let ``23. when Boolean candidates are discovered from source, rewrite selectors are valid F#`` () =
+let ``25. when Boolean candidates are discovered from source, rewrite selectors are valid F#`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let file = Path.Combine(baseDir, Stub.TestFsName)
+    let file = Stub.TestFsName
     let source = "module TestModule\r\nlet first = true\r\nlet second = false"
-    File.WriteAllText(file, source)
+    let candidates =
+        TestApp.parseSource source
+        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories file
+        |> List.filter (fun candidate ->
+            candidate.Kind = BuiltIn BuiltInMutation.TrueToFalse
+            || candidate.Kind = BuiltIn BuiltInMutation.FalseToTrue)
+        |> List.map (enrich Map.empty)
+    let batchFile =
+        assignActivationIds [ { File = file; Source = source; Candidates = candidates } ]
+        |> List.head
 
-    try
-        let candidates =
-            TestApp.parseSource source
-            |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories file
-            |> List.filter (fun candidate ->
-                candidate.Kind = BuiltIn BuiltInMutation.TrueToFalse
-                || candidate.Kind = BuiltIn BuiltInMutation.FalseToTrue)
-            |> List.map (enrich Map.empty)
-        let batchFile =
-            assignActivationIds [ { File = file; Source = source; Candidates = candidates } ]
-            |> List.head
+    // Act
+    let rewrittenSource = applyBuiltInMutations batchFile
 
-        // Act
-        let rewrittenSource = applyBuiltInMutations batchFile
+    // Assert
+    Assert.Contains("then (false) else (true)", rewrittenSource)
+    Assert.Contains("then (true) else (false)", rewrittenSource)
 
-        // Assert
-        Assert.Contains("then (false) else (true)", rewrittenSource)
-        Assert.Contains("then (true) else (false)", rewrittenSource)
+    let parsingOptions = { FSharpParsingOptions.Default with SourceFiles = [| file |] }
+    let parseResult =
+        FSharpChecker.Create().ParseFile(file, SourceText.ofString rewrittenSource, parsingOptions)
+        |> Async.RunSynchronously
+    Assert.Empty(parseResult.Diagnostics)
 
-        let parsingOptions = { FSharpParsingOptions.Default with SourceFiles = [| file |] }
-        let parseResult =
-            FSharpChecker.Create().ParseFile(file, SourceText.ofString rewrittenSource, parsingOptions)
-            |> Async.RunSynchronously
-        Assert.Empty(parseResult.Diagnostics)
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
-
-let ``24. equality candidates guard whole comparisons and preserve original behavior for other selectors`` () =
+let ``26. equality candidates guard whole comparisons and preserve original behavior for other selectors`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let scriptPath = Path.Combine(baseDir, "EqualitySelectors.fsx")
     let source =
@@ -742,7 +574,7 @@ let ``24. equality candidates guard whole comparisons and preserve original beha
         TestApp.CleanSimulatedEnvironment baseDir
 
 [<Fact>]
-let ``25. overlapping equality mutation-site ranges fail clearly`` () =
+let ``27. overlapping equality mutation-site ranges fail clearly`` () =
     let file = "overlapping-equality.fs"
     let source = "let compare x y = x = y"
     let equalityCandidate =
@@ -774,7 +606,7 @@ let ``25. overlapping equality mutation-site ranges fail clearly`` () =
 
     Assert.Contains("overlap", error.Message)
 
-let ``32. nested Conditional selectors change only their selected operator and preserve short-circuiting`` () =
+let ``28. nested Conditional selectors change only their selected operator and preserve short-circuiting`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let scriptPath = Path.Combine(baseDir, "ConditionalSelectors.fsx")
     let source =
@@ -825,7 +657,7 @@ let ``32. nested Conditional selectors change only their selected operator and p
         TestApp.CleanSimulatedEnvironment baseDir
 
 [<Fact(Skip="TOO slow")>]
-let ``33. qualified Conditional operator functions receive matching function replacements`` () =
+let ``29. qualified Conditional operator functions receive matching function replacements`` () =
     let file = "qualified-conditional.fs"
     let source = "let qualified left right = LanguagePrimitives.op_BooleanAnd(left, right)"
     let batchFile = createMutationBatchFile file source [ MutationCategory.Conditional ]
@@ -838,7 +670,7 @@ let ``33. qualified Conditional operator functions receive matching function rep
     Assert.Contains("Operators.op_BooleanOr", rewrittenSource)
 
 [<Fact>]
-let ``26. discovered candidates are partitioned by category without changing their source metadata`` () =
+let ``30. discovered candidates are partitioned by category without changing their source metadata`` () =
     let file = "category-partition.fs"
     let source = "let enabled = true\nlet disabled = false\nlet equal = 1 = 1"
     let candidates: Mutation list =
@@ -860,7 +692,7 @@ let ``26. discovered candidates are partitioned by category without changing the
         categoryDiscoveries
         |> List.find (fun categoryDiscovery -> categoryDiscovery.Category = MutationCategory.Equality)
 
-    let assertOriginalCandidates (categoryDiscovery: Sabota.WorkspaceTypes.MutationCategoryDiscovery) (expectedCandidates:
+    let assertOriginalCandidates (categoryDiscovery: MutationCategoryDiscovery) (expectedCandidates:
             Mutation list) =
         Assert.Equal(1, categoryDiscovery.Files.Length)
         let fileDiscovery = List.head categoryDiscovery.Files
@@ -877,7 +709,7 @@ let ``26. discovered candidates are partitioned by category without changing the
     |> assertOriginalCandidates equalityDiscovery
 
 [<Fact>]
-let ``38. custom definitions share one category batch and runtime index space`` () =
+let ``31. custom definitions share one category batch and runtime index space`` () =
     let file = "custom-category-batch.fs"
     let source = "let first = alpha\nlet second = beta\nlet enabled = true"
     let customCandidates =
@@ -916,7 +748,7 @@ let ``38. custom definitions share one category batch and runtime index space`` 
     Assert.Equal<int list>([ 1; 2 ], indexedCustomCandidates |> List.map _.ActivationId)
 
 [<Fact>]
-let ``39. custom rewrite locations map generated selector ranges to unique runtime indexes`` () =
+let ``32. custom rewrite locations map generated selector ranges to unique runtime indexes`` () =
     let file = "custom-source-map.fs"
     let source = "let first = alpha\nlet second = beta"
     let candidates =
@@ -971,7 +803,7 @@ let ``39. custom rewrite locations map generated selector ranges to unique runti
     Assert.Equal(AmbiguousDiagnostic "Diagnostic location overlaps runtime indexes 1, 99.", attributeCompilerDiagnostic Environment.CurrentDirectory [ ambiguousSourceMap ] ambiguousDiagnostic)
 
 [<Fact>]
-let ``40. custom candidates sharing a source range keep separate selector and diagnostic locations`` () =
+let ``33. custom candidates sharing a source range keep separate selector and diagnostic locations`` () =
     let file = "custom-same-range.fs"
     let source = "let value = alpha"
     let candidates =
@@ -1035,7 +867,7 @@ let ``40. custom candidates sharing a source range keep separate selector and di
     Assert.Equal(AttributedToCandidate 1, attributeCompilerDiagnostic Environment.CurrentDirectory [ sourceMap ] parenthesisDiagnostic)
 
 [<Fact(Skip="TOO SLOW")>]
-let ``41. custom batch removes an attributable compiler failure and retries from original sources`` () =
+let ``34. custom batch removes an attributable compiler failure and retries from original sources`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let solutionRoot = Path.Combine(baseDir, "Product")
     let workFolder = Path.Combine(baseDir, "CustomWork")
@@ -1104,52 +936,7 @@ let ``41. custom batch removes an attributable compiler failure and retries from
         Console.SetOut(originalOutput)
         TestApp.CleanSimulatedEnvironment baseDir
 
-type private CustomRecoveryTestWorkspace =
-    { BaseDirectory: string
-      SolutionRoot: string
-      WorkFolder: string
-      WorkSolutionDir: string
-      TestProject: string
-      SourceFile: string
-      BatchFiles: SourceFileWithMutationCandidates list }
-
-let private createCustomRecoveryTestWorkspace () =
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let solutionRoot = Path.Combine(baseDir, "Product")
-    let workFolder = Path.Combine(baseDir, "CustomWork")
-    let workSolutionDir = Path.Combine(workFolder, "Product")
-    Directory.CreateDirectory(solutionRoot) |> ignore
-    Directory.CreateDirectory(workSolutionDir) |> ignore
-
-    let projectFile = Path.Combine(solutionRoot, "Product.fsproj")
-    let caseFile = Path.Combine(solutionRoot, "Choice.fs")
-    let sourceFile = Path.Combine(solutionRoot, "Use.fs")
-    let testProject = Path.Combine(workFolder, "ProductTests.fsproj")
-    let source = String.concat Environment.NewLine [ "module Use"; ""; "open Product"; ""; "let first = Alpha"; "let second = Beta"; "let third = Gamma" ]
-
-    File.WriteAllText(projectFile, String.concat Environment.NewLine
-        [ "<Project Sdk=\"Microsoft.NET.Sdk\">"
-          "  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>"
-          "  <ItemGroup><Compile Include=\"Choice.fs\" /><Compile Include=\"Use.fs\" /></ItemGroup>"
-          "</Project>"])
-    File.WriteAllText(caseFile, "module Product\ntype Choice = | Alpha | Beta | Gamma")
-    File.WriteAllText(sourceFile, source)
-    copyDirectoryRecursive solutionRoot workSolutionDir
-
-    let candidates =
-        [ createCustomCandidate sourceFile source 1 "AlphaToMissing" "Alpha" "MissingAlpha"
-          createCustomCandidate sourceFile source 2 "BetaToMissing" "Beta" "MissingBeta"
-          createCustomCandidate sourceFile source 3 "GammaToAlpha" "Gamma" "Alpha" ]
-
-    { BaseDirectory = baseDir
-      SolutionRoot = solutionRoot
-      WorkFolder = workFolder
-      WorkSolutionDir = workSolutionDir
-      TestProject = testProject
-      SourceFile = sourceFile
-      BatchFiles = assignActivationIds [ { File = sourceFile; Source = source; Candidates = candidates } ] }
-
-let ``42. custom recovery attributes compiler errors on generated match-pattern guards`` () =
+let ``35. custom recovery attributes compiler errors on generated match-pattern guards`` () =
     let workspace = createCustomRecoveryTestWorkspace ()
     let source =
         String.concat Environment.NewLine
@@ -1217,7 +1004,7 @@ let ``42. custom recovery attributes compiler errors on generated match-pattern 
     finally
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
-let ``43. custom alternatives sharing a source range compile in one batch`` () =
+let ``36. custom alternatives sharing a source range compile in one batch`` () =
     let workspace = createCustomRecoveryTestWorkspace ()
     let source = workspace.BatchFiles.Head.Source
     let candidates =
@@ -1251,7 +1038,7 @@ let ``43. custom alternatives sharing a source range compile in one batch`` () =
     finally
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
-let ``44. custom alternatives in a match pattern compile as guarded patterns`` () =
+let ``37. custom alternatives in a match pattern compile as guarded patterns`` () =
     let workspace = createCustomRecoveryTestWorkspace ()
     let caseFile = Path.Combine(workspace.SolutionRoot, "Choice.fs")
     let workCaseFile = Path.Combine(workspace.WorkSolutionDir, "Choice.fs")
@@ -1328,7 +1115,7 @@ let ``44. custom alternatives in a match pattern compile as guarded patterns`` (
     finally
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
-let ``45. custom payload patterns preserve bindings in selected match alternatives`` () =
+let ``38. custom payload patterns preserve bindings in selected match alternatives`` () =
     let workspace = createCustomRecoveryTestWorkspace ()
     let caseFile = Path.Combine(workspace.SolutionRoot, "Choice.fs")
     let workCaseFile = Path.Combine(workspace.WorkSolutionDir, "Choice.fs")
@@ -1441,7 +1228,7 @@ let ``45. custom payload patterns preserve bindings in selected match alternativ
     finally
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
-let ``46. custom pattern recovery reports replacement cases shadowed by earlier match clauses`` () =
+let ``39. custom pattern recovery reports replacement cases shadowed by earlier match clauses`` () =
     let workspace = createCustomRecoveryTestWorkspace ()
     let source =
         String.concat Environment.NewLine
@@ -1522,7 +1309,7 @@ let ``46. custom pattern recovery reports replacement cases shadowed by earlier 
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
 [<Fact>]
-let ``47. custom batch returns a clear error for unsupported partial range overlaps`` () =
+let ``40. custom batch returns a clear error for unsupported partial range overlaps`` () =
     let workspace = createCustomRecoveryTestWorkspace ()
     let source = "module Use\n\nlet value = alpha beta"
     let candidates =
@@ -1551,22 +1338,8 @@ let ``47. custom batch returns a clear error for unsupported partial range overl
     finally
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
-let private customDiagnosticForRuntimeIndex (workspace: CustomRecoveryTestWorkspace) runtimeIndex =
-    let workFile = Path.Combine(workspace.WorkSolutionDir, "Use.fs")
-    let generatedSource = File.ReadAllText workFile
-    let marker = $"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\""
-    let offset = generatedSource.IndexOf(marker, StringComparison.Ordinal)
-    if offset < 0 then
-        failwithf "Runtime index %d was not applied in %s." runtimeIndex workFile
-
-    let prefix = generatedSource.Substring(0, offset)
-    let line = prefix |> Seq.filter ((=) '\n') |> Seq.length |> (+) 1
-    let column = offset - prefix.LastIndexOf('\n')
-    let rawText = $"{workFile}({line},{column}): error FS0039: Missing replacement for runtime index {runtimeIndex}."
-    parseCompilerDiagnostics rawText |> List.exactlyOne
-
 [<Fact>]
-let ``48. custom recovery removes only implicated candidates as later diagnostics surface`` () =
+let ``41. custom recovery removes only implicated candidates as later diagnostics surface`` () =
     let workspace = createCustomRecoveryTestWorkspace ()
     let source =
         String.concat Environment.NewLine
@@ -1639,7 +1412,7 @@ let ``48. custom recovery removes only implicated candidates as later diagnostic
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
 [<Fact>]
-let ``49. custom recovery keeps unrelated candidates with unresolved DU identity active`` () =
+let ``42. custom recovery keeps unrelated candidates with unresolved DU identity active`` () =
     let workspace = createCustomRecoveryTestWorkspace ()
     let batchFiles =
         workspace.BatchFiles
@@ -1706,7 +1479,7 @@ let ``49. custom recovery keeps unrelated candidates with unresolved DU identity
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
 [<Fact>]
-let ``50. custom recovery reports failures from separate sites on the same DU`` () =
+let ``43. custom recovery reports failures from separate sites on the same DU`` () =
     let workspace = createCustomRecoveryTestWorkspace ()
     let source =
         String.concat Environment.NewLine
@@ -1800,7 +1573,7 @@ let ``50. custom recovery reports failures from separate sites on the same DU`` 
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
 [<Fact>]
-let ``51. custom recovery triages failures at separate sites even when they share a DU`` () =
+let ``44. custom recovery triages failures at separate sites even when they share a DU`` () =
     let workspace = createCustomRecoveryTestWorkspace ()
     let source =
         String.concat Environment.NewLine
@@ -1881,7 +1654,7 @@ let ``51. custom recovery triages failures at separate sites even when they shar
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
 [<Fact>]
-let ``52. custom recovery removes every diagnostic-mapped candidate across match sites`` () =
+let ``45. custom recovery removes every diagnostic-mapped candidate across match sites`` () =
     let workspace = createCustomRecoveryTestWorkspace ()
     let source =
         String.concat Environment.NewLine
@@ -1962,55 +1735,8 @@ let ``52. custom recovery removes every diagnostic-mapped candidate across match
     finally
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
-let private runScriptedSameSiteCustomRecovery (workspace: CustomRecoveryTestWorkspace) =
-    let source =
-        String.concat Environment.NewLine
-            [ "module Use"
-              ""
-              "let choose value = match value with | Alpha -> 1" ]
-    let candidates =
-        [ createCustomMatchSiteCandidate workspace.SourceFile source 1 "AlphaToMissing" "Alpha" "MissingAlpha"
-          createCustomMatchSiteCandidate workspace.SourceFile source 2 "BetaToMissing" "Alpha" "MissingBeta"
-          createCustomMatchSiteCandidate workspace.SourceFile source 3 "AlphaToGamma" "Alpha" "Gamma" ]
-    let batchFiles = assignActivationIds [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
-    let attempts = ResizeArray<int list>()
-    let workFile = Path.Combine(workspace.WorkSolutionDir, "Use.fs")
-
-    let buildBatch _testProject _workingDirectory _timeoutSeconds _collector =
-        let generatedSource = File.ReadAllText workFile
-        let activeRuntimeIndexes =
-            [ 1; 2; 3 ]
-            |> List.filter (fun runtimeIndex ->
-                generatedSource.Contains($"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\"", StringComparison.Ordinal))
-        attempts.Add activeRuntimeIndexes
-
-        let success: RunnerBatchResult =
-            { Failure = None
-              StandardOutput = ""
-              StandardError = ""
-              Diagnostics = [] }
-
-        let failAt runtimeIndex =
-            let diagnostic = customDiagnosticForRuntimeIndex workspace runtimeIndex
-            { Failure = Some RunnerOutcome.OutcomeBuildFailed
-              StandardOutput = diagnostic.RawText
-              StandardError = ""
-              Diagnostics = [ diagnostic ] }
-
-        match activeRuntimeIndexes with
-        | [ 1; 2; 3 ] -> failAt 1
-        | [ 2; 3 ] -> failAt 2
-        | [ 3 ] -> success
-        | indexes -> failwithf "Unexpected custom recovery build with active runtime indexes %A." indexes
-
-    let result =
-        buildCustomMutationBatchUntilCompilesWith buildBatch workspace.SolutionRoot workspace.WorkFolder workspace.WorkSolutionDir workspace.TestProject 60 batchFiles (
-            instrumentCreateTimeCollector ())
-
-    result, attempts, workFile, buildBatch, batchFiles
-
 [<Fact>]
-let ``53. custom recovery does not reintroduce failed alternatives from the same site`` () =
+let ``46. custom recovery does not reintroduce failed alternatives from the same site`` () =
     let workspace = createCustomRecoveryTestWorkspace ()
     try
         let result, attempts, workFile, _, _ = runScriptedSameSiteCustomRecovery workspace
@@ -2038,7 +1764,7 @@ let ``53. custom recovery does not reintroduce failed alternatives from the same
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
 [<Fact>]
-let ``54. custom recovery stops when a compiler diagnostic cannot be mapped`` () =
+let ``47. custom recovery stops when a compiler diagnostic cannot be mapped`` () =
     let workspace = createCustomRecoveryTestWorkspace ()
     try
         let mutable buildCount = 0
@@ -2065,7 +1791,7 @@ let ``54. custom recovery stops when a compiler diagnostic cannot be mapped`` ()
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
 [<Fact>]
-let ``55. successful initial custom build returns active candidates after one build`` () =
+let ``48. successful initial custom build returns active candidates after one build`` () =
     let workspace = createCustomRecoveryTestWorkspace ()
     let mutable buildCount = 0
     let buildBatch _testProject _workingDirectory _timeoutSeconds _collector =
@@ -2099,7 +1825,7 @@ let ``55. successful initial custom build returns active candidates after one bu
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
 [<Fact>]
-let ``56. custom batch with no candidates skips build and leaves work source unchanged`` () =
+let ``49. custom batch with no candidates skips build and leaves work source unchanged`` () =
     let workspace = createCustomRecoveryTestWorkspace ()
     let mutable buildCount = 0
     let buildBatch _testProject _workingDirectory _timeoutSeconds _collector =
@@ -2130,7 +1856,7 @@ let ``56. custom batch with no candidates skips build and leaves work source unc
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
 [<Fact(Skip="TODO too slow")>]
-let ``27. categories build in isolated batches and select their own runtime indices`` () =
+let ``50. categories build in isolated batches and select their own runtime indices`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let solutionRoot = Path.Combine(baseDir, "Product")
     let testProjectDirectory = Path.Combine(baseDir, "ProductTests")
@@ -2584,7 +2310,7 @@ let ``27. categories build in isolated batches and select their own runtime indi
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
-let ``28. RelationalBoundary selectors change only their comparison and preserve report metadata`` () =
+let ``51. RelationalBoundary selectors change only their comparison and preserve report metadata`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let scriptPath = Path.Combine(baseDir, "RelationalBoundarySelectors.fsx")
     let source =
@@ -2631,7 +2357,7 @@ let ``28. RelationalBoundary selectors change only their comparison and preserve
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
-let ``29. RelationalReversal selectors choose one same-site alternative and preserve report metadata`` () =
+let ``52. RelationalReversal selectors choose one same-site alternative and preserve report metadata`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let scriptPath = Path.Combine(baseDir, "RelationalReversalSelectors.fsx")
     let source =
@@ -2680,7 +2406,7 @@ let ``29. RelationalReversal selectors choose one same-site alternative and pres
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
-let ``30. nested Arithmetic selectors change only their selected operator`` () =
+let ``53. nested Arithmetic selectors change only their selected operator`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let scriptPath = Path.Combine(baseDir, "ArithmeticSelectors.fsx")
     let source =
@@ -2732,38 +2458,38 @@ let ``30. nested Arithmetic selectors change only their selected operator`` () =
         TestApp.CleanSimulatedEnvironment baseDir
 
 [<Fact(Skip="TODO too slow")>]
-let ``31. crossing Arithmetic mutation-site ranges fail clearly`` () =
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let file = Path.Combine(baseDir, "crossing-arithmetic.fs")
+let ``54. crossing Arithmetic mutation-site ranges fail clearly`` () =
+    let file = "crossing-arithmetic.fs"
     let source = "let calculate x y z = x + y * z"
+    let ioMock = IoMock.Create()
+    ioMock.InMemoryFileSystem.AddFile file source
+    let candidates =
+        discoverMutationsForFileWithIO
+            ioMock.InMemoryFileSystem.IO
+            Map.empty
+            file
+            [ MutationCategory.Arithmetic ]
 
-    try
-        File.WriteAllText(file, source)
-        let candidates =
-            Sabota.Discovery.discoverMutationsForFile Map.empty file [ MutationCategory.Arithmetic ]
+    let withMutationSiteRange (candidate: Mutation) startColumn endColumn : Mutation =
+        { candidate with
+            MutationSiteRange = Some(Range.mkRange file (Position.mkPos 1 startColumn) (Position.mkPos 1 endColumn)) }
 
-        let withMutationSiteRange (candidate: Mutation) startColumn endColumn : Mutation =
-            { candidate with
-                MutationSiteRange = Some(Range.mkRange file (Position.mkPos 1 startColumn) (Position.mkPos 1 endColumn)) }
+    let plusCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.PlusToMinus)
+    let timesCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.TimesToDivide)
+    let discoveries: SourceFileWithDiscoveredCandidates list =
+        [ { File = file
+            Source = source
+            Candidates =
+                [ withMutationSiteRange plusCandidate 23 29
+                  withMutationSiteRange timesCandidate 27 31 ] } ]
+    let batchFile = assignActivationIds discoveries |> List.head
 
-        let plusCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.PlusToMinus)
-        let timesCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.TimesToDivide)
-        let discoveries: SourceFileWithDiscoveredCandidates list =
-            [ { File = file
-                Source = source
-                Candidates =
-                    [ withMutationSiteRange plusCandidate 23 29
-                      withMutationSiteRange timesCandidate 27 31 ] } ]
-        let batchFile = assignActivationIds discoveries |> List.head
+    let error = Assert.Throws<ArgumentException>(fun () -> applyBuiltInMutations batchFile |> ignore)
 
-        let error = Assert.Throws<ArgumentException>(fun () -> applyBuiltInMutations batchFile |> ignore)
-
-        Assert.Contains("overlap", error.Message)
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    Assert.Contains("overlap", error.Message)
 
 [<Fact>]
-let ``34. crossing Conditional mutation-site ranges fail clearly`` () =
+let ``55. crossing Conditional mutation-site ranges fail clearly`` () =
     let file = "crossing-conditional.fs"
     let source = "let combine left middle right = left && middle || right"
     let candidates =
@@ -2792,7 +2518,7 @@ let ``34. crossing Conditional mutation-site ranges fail clearly`` () =
     Assert.Contains("Conditional", error.Message)
     Assert.Contains("overlap", error.Message)
 
-let ``35. nested Option selectors change only their selected Some construction`` () =
+let ``56. nested Option selectors change only their selected Some construction`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let scriptPath = Path.Combine(baseDir, "OptionSelectors.fsx")
     let source =
@@ -2821,7 +2547,7 @@ let ``35. nested Option selectors change only their selected Some construction``
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
-let ``36. nested ReturnListValue selectors change only their selected list expression`` () =
+let ``57. nested ReturnListValue selectors change only their selected list expression`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let scriptPath = Path.Combine(baseDir, "ReturnListValueSelectors.fsx")
     let source =
@@ -2853,7 +2579,7 @@ let ``36. nested ReturnListValue selectors change only their selected list expre
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
-let ``37. nested ControlFlow selectors change only their selected conditions`` () =
+let ``58. nested ControlFlow selectors change only their selected conditions`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let scriptPath = Path.Combine(baseDir, "ControlFlowSelectors.fsx")
     let source =
@@ -2910,7 +2636,7 @@ let ``37. nested ControlFlow selectors change only their selected conditions`` (
         TestApp.CleanSimulatedEnvironment baseDir
 
 [<Fact>]
-let ``console status messages are suppressed in overwrite mode and appended otherwise`` () =
+let ``59. console status messages are suppressed in overwrite mode and appended otherwise`` () =
     let originalOutput = Console.Out
     use capturedOutput = new StringWriter()
 

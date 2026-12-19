@@ -541,7 +541,7 @@ let ``33. discover SomeToNone in nested Option expression`` () =
     |> TestApp.Assert_MutationKind_Contains BuiltInMutation.SomeToNone
 
 [<Fact>]
-let ``Option candidates retain complete simple qualified and nested Some applications`` () =
+let ``34. Option candidates retain complete simple qualified and nested Some applications`` () =
     let source =
         "let simple value = Some value\n"
         + "let nested value = Some (Some value)\n"
@@ -560,7 +560,7 @@ let ``Option candidates retain complete simple qualified and nested Some applica
     Assert.Equal<string list>([ "Some value"; "Some (Some value)"; "Some value"; "Option.Some value" ], someExpressions)
 
 [<Fact>]
-let ``34. discover SomeToNone in record update expression`` () =
+let ``35. discover SomeToNone in record update expression`` () =
     // Arrange
     """
     module TestModule
@@ -574,7 +574,7 @@ let ``34. discover SomeToNone in record update expression`` () =
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.SomeToNone
 
 [<Fact>]
-let ``35. discover SomeToNone in record update inside lambda pipeline`` () =
+let ``36. discover SomeToNone in record update inside lambda pipeline`` () =
     // Arrange
     """
     module TestModule
@@ -592,7 +592,7 @@ let ``35. discover SomeToNone in record update inside lambda pipeline`` () =
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.SomeToNone
 
 [<Fact>]
-let ``36. discover SomeToNone with qualified Option.Some`` () =
+let ``37. discover SomeToNone with qualified Option.Some`` () =
     // Arrange
     """
     module TestModule
@@ -608,13 +608,13 @@ let ``36. discover SomeToNone with qualified Option.Some`` () =
 // --- Qualified operator tests ---
 
 [<Fact>]
-let ``37. exclude qualified LanguagePrimitives.op_Addition when its arithmetic symbol is unresolved`` () =
+let ``38. exclude qualified LanguagePrimitives.op_Addition when its arithmetic symbol is unresolved`` () =
     let candidates = findArithmeticMutationCandidates "let add x y = LanguagePrimitives.op_Addition(x, y)"
 
     Assert.DoesNotContain(candidates, fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.PlusToMinus)
 
 [<Fact>]
-let ``38. discover AndToOr with qualified LanguagePrimitives.op_BooleanAnd`` () =
+let ``39. discover AndToOr with qualified LanguagePrimitives.op_BooleanAnd`` () =
     // Arrange
     """
     module TestModule
@@ -627,7 +627,7 @@ let ``38. discover AndToOr with qualified LanguagePrimitives.op_BooleanAnd`` () 
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.AndToOr
 
 [<Fact>]
-let ``39. discover GreaterToLess with qualified LanguagePrimitives.op_GreaterThan`` () =
+let ``40. discover GreaterToLess with qualified LanguagePrimitives.op_GreaterThan`` () =
     // Arrange
     """
     module TestModule
@@ -640,7 +640,7 @@ let ``39. discover GreaterToLess with qualified LanguagePrimitives.op_GreaterTha
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.GreaterToLess
 
 [<Fact>]
-let ``40. discover TrueToFalse with qualified bool true`` () =
+let ``41. discover TrueToFalse with qualified bool true`` () =
     // Arrange
     """
     module TestModule
@@ -655,7 +655,7 @@ let ``40. discover TrueToFalse with qualified bool true`` () =
 // --- ReturnValue mutation tests ---
 
 [<Fact>]
-let ``41. discover ListReturnValueToEmpty for list expression`` () =
+let ``42. discover ListReturnValueToEmpty for list expression`` () =
     // Arrange
     """
     module TestModule
@@ -668,7 +668,7 @@ let ``41. discover ListReturnValueToEmpty for list expression`` () =
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.ReturnListValueToEmpty
 
 [<Fact>]
-let ``42. discover ListReturnValueToEmpty in function return`` () =
+let ``43. discover ListReturnValueToEmpty in function return`` () =
     // Arrange
     """
     module TestModule
@@ -682,7 +682,7 @@ let ``42. discover ListReturnValueToEmpty in function return`` () =
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.ReturnListValueToEmpty
 
 [<Fact>]
-let ``43. discover ListReturnValueToEmpty in nested expression`` () =
+let ``44. discover ListReturnValueToEmpty in nested expression`` () =
     // Arrange
     """
     module TestModule
@@ -697,7 +697,7 @@ let ``43. discover ListReturnValueToEmpty in nested expression`` () =
     |> TestApp.Assert_MutationKind_Contains BuiltInMutation.ReturnListValueToEmpty
 
 [<Fact>]
-let ``ReturnListValue candidates retain complete list expressions including nested comprehensions`` () =
+let ``45. ReturnListValue candidates retain complete list expressions including nested comprehensions`` () =
     let source =
         "let items = [1; 2; 3]\n"
         + "let nested items = [ for item in [ for nestedItem in items do yield nestedItem ] do yield item ]"
@@ -721,7 +721,7 @@ let ``ReturnListValue candidates retain complete list expressions including nest
     Assert.EndsWith("]", innerExpression.Trim())
 
 [<Fact>]
-let ``ReturnListValue discovery does not treat an indexed access as a list value`` () =
+let ``46. ReturnListValue discovery does not treat an indexed access as a list value`` () =
     let source =
         "let returnCollection = [\"first\"; \"second\"]\n"
         + "let part = returnCollection[0]\n"
@@ -737,7 +737,7 @@ let ``ReturnListValue discovery does not treat an indexed access as a list value
 // --- Edge cases ---
 
 [<Fact>]
-let ``44. return empty list when no mutation candidates exist`` () =
+let ``47. return empty list when no mutation candidates exist`` () =
     // Arrange
     """
     module TestModule
@@ -751,7 +751,7 @@ let ``44. return empty list when no mutation candidates exist`` () =
     |> TestApp.Assert_NoCandidates
 
 [<Fact>]
-let ``45. candidate file path matches the input file`` () =
+let ``48. candidate file path matches the input file`` () =
     // Arrange
     let customFile = "customPath.fs"
     """
@@ -765,7 +765,7 @@ let ``45. candidate file path matches the input file`` () =
     |> TestApp.Assert_AllCandidatesFile customFile
 
 [<Fact>]
-let ``46. candidate IDs are unique and sequential`` () =
+let ``49. candidate IDs are unique and sequential`` () =
     // Arrange
     """
     module TestModule
@@ -786,7 +786,7 @@ let ``46. candidate IDs are unique and sequential`` () =
 // --- ControlFlow mutation tests ---
 
 [<Fact>]
-let ``47. discover ConditionToNotCondition in simple if-then`` () =
+let ``50. discover ConditionToNotCondition in simple if-then`` () =
     // Arrange
     """
     module TestModule
@@ -801,7 +801,7 @@ let ``47. discover ConditionToNotCondition in simple if-then`` () =
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.ConditionToNotCondition
 
 [<Fact>]
-let ``48. discover ConditionToNotCondition in if-then-else`` () =
+let ``51. discover ConditionToNotCondition in if-then-else`` () =
     // Arrange
     """
     module TestModule
@@ -818,7 +818,7 @@ let ``48. discover ConditionToNotCondition in if-then-else`` () =
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.ConditionToNotCondition
 
 [<Fact>]
-let ``49. discover NotConditionToCondition in negated if`` () =
+let ``52. discover NotConditionToCondition in negated if`` () =
     // Arrange
     """
     module TestModule
@@ -835,7 +835,7 @@ let ``49. discover NotConditionToCondition in negated if`` () =
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.NotConditionToCondition
 
 [<Fact>]
-let ``50. discover ConditionToNotCondition in nested if`` () =
+let ``53. discover ConditionToNotCondition in nested if`` () =
     // Arrange
     """
     module TestModule
@@ -855,7 +855,7 @@ let ``50. discover ConditionToNotCondition in nested if`` () =
     |> TestApp.Assert_MutationKind_Count BuiltInMutation.ConditionToNotCondition 2
 
 [<Fact>]
-let ``ControlFlow candidates retain nested if condition source spans`` () =
+let ``54. ControlFlow candidates retain nested if condition source spans`` () =
     let source =
         "let check outer inner =\n"
         + "    if (if outer then inner else false) then 1 else 0"
@@ -879,7 +879,7 @@ let ``ControlFlow candidates retain nested if condition source spans`` () =
     Assert.True(outerCandidate.Range.EndColumn >= innerCandidate.Range.EndColumn)
 
 [<Fact>]
-let ``51. discover both ConditionToNotCondition and NotConditionToCondition`` () =
+let ``55. discover both ConditionToNotCondition and NotConditionToCondition`` () =
     // Arrange
     """
     module TestModule
@@ -898,7 +898,7 @@ let ``51. discover both ConditionToNotCondition and NotConditionToCondition`` ()
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.NotConditionToCondition
 
 [<Fact>]
-let ``52. only candidates in allowed built-in categories are discovered`` () =
+let ``56. only candidates in allowed built-in categories are discovered`` () =
     // Arrange
     let source = """
     module TestModule
@@ -916,7 +916,7 @@ let ``52. only candidates in allowed built-in categories are discovered`` () =
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.EqualityToInequality
 
 [<Fact>]
-let ``53. equality discovery keeps the operator report span and comparison mutation-site span`` () =
+let ``57. equality discovery keeps the operator report span and comparison mutation-site span`` () =
     let source = """
     module TestModule
     let isEqual x y = (x = y)
@@ -925,7 +925,7 @@ let ``53. equality discovery keeps the operator report span and comparison mutat
     assertEqualitySpans source BuiltInMutation.EqualityToInequality "=" |> ignore
 
 [<Fact>]
-let ``54. inequality discovery keeps the operator report span and multiline comparison span`` () =
+let ``58. inequality discovery keeps the operator report span and multiline comparison span`` () =
     let source = """
     module TestModule
     let isNotEqual x y =
@@ -938,7 +938,7 @@ let ``54. inequality discovery keeps the operator report span and multiline comp
     Assert.Contains("\n", comparisonSource)
 
 [<Fact>]
-let ``55. RelationalBoundary candidates keep operator report spans and comparison mutation-site spans`` () =
+let ``59. RelationalBoundary candidates keep operator report spans and comparison mutation-site spans`` () =
     let source = """
     module TestModule
     let greater left right = (left > right)
@@ -977,7 +977,7 @@ let ``55. RelationalBoundary candidates keep operator report spans and compariso
         | None -> Assert.Fail($"Expected {kind} to retain its full comparison mutation-site span.")
 
 [<Fact>]
-let ``56. RelationalReversal alternatives keep shared operator and comparison spans`` () =
+let ``60. RelationalReversal alternatives keep shared operator and comparison spans`` () =
     let source =
         "let greater left right = left > right\n"
         + "let less left right = left < right\n"
@@ -1009,7 +1009,7 @@ let ``56. RelationalReversal alternatives keep shared operator and comparison sp
         | None -> Assert.Fail($"Expected {kind} to retain its full comparison mutation-site span.")
 
 [<Fact>]
-let ``57. Arithmetic candidates keep operator and full expression spans for nested operators`` () =
+let ``61. Arithmetic candidates keep operator and full expression spans for nested operators`` () =
     let source =
         "let nested left middle right = left + middle * right"
 
@@ -1036,7 +1036,7 @@ let ``57. Arithmetic candidates keep operator and full expression spans for nest
     Assert.Contains("middle * right", mutationSiteSource timesCandidate)
 
 [<Fact>]
-let ``58. Conditional candidates retain operator and full expression spans including nested and qualified calls`` () =
+let ``62. Conditional candidates retain operator and full expression spans including nested and qualified calls`` () =
     let source =
         "let nested left middle right = left && (middle || right)\n"
         + "let qualified left right = LanguagePrimitives.op_BooleanAnd(left, right)\n"

@@ -31,7 +31,7 @@ let ``02. all mutation categories have at least one kind`` () =
         |> ignore)
 
 [<Fact>]
-let ``built-in categories have distinct selector variables and custom mutations share one`` () =
+let ``03. built-in categories have distinct selector variables and custom mutations share one`` () =
     let builtInMappings: (MutationCategory * string) list =
         [ Equality, "SABOTA_EQUALITY"
           RelationalBoundary, "SABOTA_RELATIONAL_BOUNDARY"
@@ -61,7 +61,7 @@ let ``built-in categories have distinct selector variables and custom mutations 
     Assert.DoesNotContain("SABOTA_CUSTOM", builtInSelectorNames)
 
 [<Fact>]
-let ``03. all mutation kinds have a definition`` () =
+let ``04. all mutation kinds have a definition`` () =
     // Arrange
     Stub.AllMutationKinds
     // Act & Assert
@@ -71,7 +71,7 @@ let ``03. all mutation kinds have a definition`` () =
         |> ignore)
 
 [<Fact>]
-let ``04. all mutation kinds have a report label`` () =
+let ``05. all mutation kinds have a report label`` () =
     // Arrange
     Stub.AllMutationKinds
     // Act & Assert
@@ -81,7 +81,7 @@ let ``04. all mutation kinds have a report label`` () =
         |> ignore)
 
 [<Fact>]
-let ``05. mutation kinds count matches type definition`` () =
+let ``06. mutation kinds count matches type definition`` () =
     // Arrange
     let kinds = Stub.AllMutationKinds
     
@@ -93,7 +93,7 @@ let ``05. mutation kinds count matches type definition`` () =
     Assert.Equal(duCount, kinds.Length)
 
 [<Fact>]
-let ``06. mutation category constructors include one custom category beyond built-in categories`` () =
+let ``07. mutation category constructors include one custom category beyond built-in categories`` () =
     // Arrange
     let categories = Stub.AllMutationCategories
     
@@ -105,7 +105,7 @@ let ``06. mutation category constructors include one custom category beyond buil
     Assert.Equal(duCount, categories.Length + 1)
 
 [<Fact>]
-let ``07. custom mutation names map to the single custom category`` () =
+let ``08. custom mutation names map to the single custom category`` () =
     // Arrange
     let kinds =
         [ MutationKind.Custom Stub.CustomMutationKindName
@@ -119,7 +119,7 @@ let ``07. custom mutation names map to the single custom category`` () =
     Assert.Equal(1, categories |> List.distinct |> List.length)
 
 [<Fact>]
-let ``08. when a custom mutation kind is displayed, its name is used as the label`` () =
+let ``09. when a custom mutation kind is displayed, its name is used as the label`` () =
     // Arrange
     let kind = MutationKind.Custom Stub.CustomMutationKindName
 
@@ -130,7 +130,7 @@ let ``08. when a custom mutation kind is displayed, its name is used as the labe
     |> ignore
 
 [<Fact>]
-let ``09. when a custom mutation kind matches a definition key, lookup returns its definition`` () =
+let ``10. when a custom mutation kind matches a definition key, lookup returns its definition`` () =
     // Arrange
     let kind = MutationKind.Custom Stub.CustomMutationKindName
 
@@ -142,7 +142,7 @@ let ``09. when a custom mutation kind matches a definition key, lookup returns i
     |> ignore
 
 [<Fact>]
-let ``10. when a custom candidate has a matching definition key, enrichment applies its definition`` () =
+let ``11. when a custom candidate has a matching definition key, enrichment applies its definition`` () =
     // Arrange
     let kind = MutationKind.Custom Stub.CustomMutationKindName
     let candidate =
@@ -161,7 +161,7 @@ let ``10. when a custom candidate has a matching definition key, enrichment appl
     |> ignore
 
 [<Fact>]
-let ``11. when a custom mutation kind has no matching definition key, lookup reports the missing definition`` () =
+let ``12. when a custom mutation kind has no matching definition key, lookup reports the missing definition`` () =
     // Arrange
     let kind = MutationKind.Custom Stub.CustomMutationKindName
 

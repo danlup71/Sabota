@@ -1,0 +1,266 @@
+module Mock
+
+open System
+open System.Diagnostics
+open System.IO
+open FSharp.Compiler.Text
+open Sabota.MuationDefinitions
+open Sabota.MutationCandidates
+open Sabota.MutationTypes
+open Sabota.Discovery
+open Sabota.MutatorTypes
+open Sabota.Files
+open Sabota.FilesTypes
+open Sabota.Performance
+open Sabota.Workspace
+open Xunit
+open TestApp
+
+let createBooleanCandidate (file: string) (source: string) (id: int) (mutation: BuiltInMutation) (original: string) (replacement: string) :
+    Mutation =
+    let startOffset = source.IndexOf(original, StringComparison.Ordinal)
+    if startOffset < 0 then
+        invalidArg (nameof source) $"Could not find '{original}' in the source."
+
+    let prefix = source.Substring(0, startOffset)
+    let startLine = prefix |> Seq.filter ((=) '\n') |> Seq.length |> (+) 1
+    let startColumn = startOffset - prefix.LastIndexOf('\n') - 1
+    let range = Range.mkRange file (Position.mkPos startLine startColumn) (Position.mkPos startLine (startColumn + original.Length))
+
+    { Id = id
+      Kind = BuiltIn mutation
+      File = file
+      Range = range
+      MutationSiteRange = None
+      CustomMatchClauseContext = None
+      CustomUnionTypeName = None
+      Original = original
+      Replacement = replacement
+      SurvivorInterpretation = "The tests did not detect the boolean mutation." }
+
+let createCustomCandidate (file: string) (source: string) (id: int) (name: string) (original: string) (replacement: string) :
+    Mutation =
+    let startOffset = source.IndexOf(original, StringComparison.Ordinal)
+    if startOffset < 0 then
+        invalidArg (nameof source) $"Could not find '{original}' in the source."
+
+    let prefix = source.Substring(0, startOffset)
+    let startLine = prefix |> Seq.filter ((=) '\n') |> Seq.length |> (+) 1
+    let startColumn = startOffset - prefix.LastIndexOf('\n') - 1
+    let range = Range.mkRange file (Position.mkPos startLine startColumn) (Position.mkPos startLine (startColumn + original.Length))
+
+    { Id = id
+      Kind = MutationKind.Custom name
+      File = file
+      Range = range
+      MutationSiteRange = None
+      CustomMatchClauseContext = None
+      CustomUnionTypeName = Some "Product.Choice"
+      Original = original
+      Replacement = replacement
+      SurvivorInterpretation = "The tests did not detect the custom mutation." }
+
+let createCustomMatchSiteCandidate (file: string) (source: string) (id: int) (name: string) (original: string) (replacement: string) :
+    Mutation =
+    let candidate = createCustomCandidate file source id name original replacement
+    let line = source.Split('\n')[candidate.Range.StartLine - 1]
+    let resultStartColumn =
+        let arrowOffset = line.IndexOf("->", candidate.Range.EndColumn, StringComparison.Ordinal)
+        if arrowOffset < 0 then
+            invalidArg (nameof source) "The custom match site has no clause arrow."
+
+        let mutable column = arrowOffset + 2
+        while column < line.Length && Char.IsWhiteSpace line[column] do
+            column <- column + 1
+        column
+    let resultRange =
+        Range.mkRange
+            file
+            (Position.mkPos candidate.Range.StartLine resultStartColumn)
+            (Position.mkPos candidate.Range.StartLine (line.TrimEnd('\r').Length))
+
+    { candidate with
+        CustomMatchClauseContext =
+            Some
+                { PatternRange = candidate.Range
+                  ResultRange = resultRange
+                  CasePatternRange = candidate.Range
+                  GuardRange = None
+                  IsNullaryCase = true
+                  PayloadPatternCount = 0 } }
+
+let createMutationBatchFile (file: string) (source: string) (allowedBuiltInCategories: MutationCategory list) =
+    let candidates =
+        if List.contains MutationCategory.Arithmetic allowedBuiltInCategories then
+            let ioMock = IoMock.Create()
+            ioMock.InMemoryFileSystem.AddFile file source
+            discoverMutationsForFileWithIO ioMock.InMemoryFileSystem.IO Map.empty file allowedBuiltInCategories
+        else
+            TestApp.parseSource source
+            |> Sabota.Visitor.findMutationCandidates Map.empty allowedBuiltInCategories file
+            |> List.map (enrich Map.empty)
+
+    assignActivationIds [ { File = file; Source = source; Candidates = candidates } ]
+    |> List.head
+
+let private createArithmeticCandidateWithSiteRange (file: string) (source: string) (id: int) (startOffset: int) (endOffset: int) :
+    Mutation =
+    let range =
+        Range.mkRange
+            file
+            (Position.mkPos 1 startOffset)
+            (Position.mkPos 1 endOffset)
+    let original = source.Substring(startOffset, endOffset - startOffset)
+
+    { Id = id
+      Kind = BuiltIn BuiltInMutation.PlusToMinus
+      File = file
+      Range = range
+      MutationSiteRange = Some range
+      CustomMatchClauseContext = None
+      CustomUnionTypeName = None
+      Original = original
+      Replacement = $"mutated-{id}"
+      SurvivorInterpretation = "The tests did not detect the arithmetic mutation." }
+
+let createArithmeticBatchFile (file: string) (source: string) (ranges: (int * int * int) list) =
+    let candidates =
+        ranges
+        |> List.map (fun (id, startOffset, endOffset) ->
+            createArithmeticCandidateWithSiteRange file source id startOffset endOffset)
+
+    assignActivationIds [ { File = file; Source = source; Candidates = candidates } ]
+    |> List.head
+
+type CustomRecoveryTestWorkspace =
+    { BaseDirectory: string
+      SolutionRoot: string
+      WorkFolder: string
+      WorkSolutionDir: string
+      TestProject: string
+      SourceFile: string
+      BatchFiles: SourceFileWithMutationCandidates list }
+
+let createCustomRecoveryTestWorkspace () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let solutionRoot = Path.Combine(baseDir, "Product")
+    let workFolder = Path.Combine(baseDir, "CustomWork")
+    let workSolutionDir = Path.Combine(workFolder, "Product")
+    Directory.CreateDirectory(solutionRoot) |> ignore
+    Directory.CreateDirectory(workSolutionDir) |> ignore
+
+    let projectFile = Path.Combine(solutionRoot, "Product.fsproj")
+    let caseFile = Path.Combine(solutionRoot, "Choice.fs")
+    let sourceFile = Path.Combine(solutionRoot, "Use.fs")
+    let testProject = Path.Combine(workFolder, "ProductTests.fsproj")
+    let source = String.concat Environment.NewLine [ "module Use"; ""; "open Product"; ""; "let first = Alpha"; "let second = Beta"; "let third = Gamma" ]
+
+    File.WriteAllText(projectFile, String.concat Environment.NewLine
+        [ "<Project Sdk=\"Microsoft.NET.Sdk\">"
+          "  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>"
+          "  <ItemGroup><Compile Include=\"Choice.fs\" /><Compile Include=\"Use.fs\" /></ItemGroup>"
+          "</Project>"])
+    File.WriteAllText(caseFile, "module Product\ntype Choice = | Alpha | Beta | Gamma")
+    File.WriteAllText(sourceFile, source)
+    copyDirectoryRecursive solutionRoot workSolutionDir
+
+    let candidates =
+        [ createCustomCandidate sourceFile source 1 "AlphaToMissing" "Alpha" "MissingAlpha"
+          createCustomCandidate sourceFile source 2 "BetaToMissing" "Beta" "MissingBeta"
+          createCustomCandidate sourceFile source 3 "GammaToAlpha" "Gamma" "Alpha" ]
+
+    { BaseDirectory = baseDir
+      SolutionRoot = solutionRoot
+      WorkFolder = workFolder
+      WorkSolutionDir = workSolutionDir
+      TestProject = testProject
+      SourceFile = sourceFile
+      BatchFiles = assignActivationIds [ { File = sourceFile; Source = source; Candidates = candidates } ] }
+
+let customDiagnosticForRuntimeIndex (workspace: CustomRecoveryTestWorkspace) runtimeIndex =
+    let workFile = Path.Combine(workspace.WorkSolutionDir, "Use.fs")
+    let generatedSource = File.ReadAllText workFile
+    let marker = $"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\""
+    let offset = generatedSource.IndexOf(marker, StringComparison.Ordinal)
+    if offset < 0 then
+        failwithf "Runtime index %d was not applied in %s." runtimeIndex workFile
+
+    let prefix = generatedSource.Substring(0, offset)
+    let line = prefix |> Seq.filter ((=) '\n') |> Seq.length |> (+) 1
+    let column = offset - prefix.LastIndexOf('\n')
+    let rawText = $"{workFile}({line},{column}): error FS0039: Missing replacement for runtime index {runtimeIndex}."
+    parseCompilerDiagnostics rawText |> List.exactlyOne
+
+let runScriptedSameSiteCustomRecovery (workspace: CustomRecoveryTestWorkspace) =
+    let source =
+        String.concat Environment.NewLine
+            [ "module Use"
+              ""
+              "let choose value = match value with | Alpha -> 1" ]
+    let candidates =
+        [ createCustomMatchSiteCandidate workspace.SourceFile source 1 "AlphaToMissing" "Alpha" "MissingAlpha"
+          createCustomMatchSiteCandidate workspace.SourceFile source 2 "BetaToMissing" "Alpha" "MissingBeta"
+          createCustomMatchSiteCandidate workspace.SourceFile source 3 "AlphaToGamma" "Alpha" "Gamma" ]
+    let batchFiles = assignActivationIds [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
+    let attempts = ResizeArray<int list>()
+    let workFile = Path.Combine(workspace.WorkSolutionDir, "Use.fs")
+
+    let buildBatch _testProject _workingDirectory _timeoutSeconds _collector =
+        let generatedSource = File.ReadAllText workFile
+        let activeRuntimeIndexes =
+            [ 1; 2; 3 ]
+            |> List.filter (fun runtimeIndex ->
+                generatedSource.Contains($"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\"", StringComparison.Ordinal))
+        attempts.Add activeRuntimeIndexes
+
+        let success: RunnerBatchResult =
+            { Failure = None
+              StandardOutput = ""
+              StandardError = ""
+              Diagnostics = [] }
+
+        let failAt runtimeIndex =
+            let diagnostic = customDiagnosticForRuntimeIndex workspace runtimeIndex
+            { Failure = Some RunnerOutcome.OutcomeBuildFailed
+              StandardOutput = diagnostic.RawText
+              StandardError = ""
+              Diagnostics = [ diagnostic ] }
+
+        match activeRuntimeIndexes with
+        | [ 1; 2; 3 ] -> failAt 1
+        | [ 2; 3 ] -> failAt 2
+        | [ 3 ] -> success
+        | indexes -> failwithf "Unexpected custom recovery build with active runtime indexes %A." indexes
+
+    let result =
+        buildCustomMutationBatchUntilCompilesWith buildBatch workspace.SolutionRoot workspace.WorkFolder workspace.WorkSolutionDir workspace.TestProject 60 batchFiles (
+            instrumentCreateTimeCollector ())
+
+    result, attempts, workFile, buildBatch, batchFiles
+
+let runFSharpScriptWithMutationIndex (scriptPath: string) (category: MutationCategory) (runtimeIndex: string option) =
+    let startInfo = ProcessStartInfo()
+    startInfo.FileName <- "dotnet"
+    startInfo.ArgumentList.Add("fsi")
+    startInfo.ArgumentList.Add("--quiet")
+    startInfo.ArgumentList.Add("--exec")
+    startInfo.ArgumentList.Add(scriptPath)
+    startInfo.WorkingDirectory <- Path.GetDirectoryName scriptPath
+    startInfo.UseShellExecute <- false
+    startInfo.RedirectStandardOutput <- true
+    startInfo.RedirectStandardError <- true
+
+    let selectorEnvironmentVariable = getMutationSelectorEnvironmentVariableName category
+    match runtimeIndex with
+    | Some index -> startInfo.Environment[selectorEnvironmentVariable] <- index
+    | None -> startInfo.Environment.Remove(selectorEnvironmentVariable) |> ignore
+
+    use fsiProcess = new Process()
+    fsiProcess.StartInfo <- startInfo
+    Assert.True(fsiProcess.Start(), "Expected F# Interactive to start.")
+    let output = fsiProcess.StandardOutput.ReadToEnd()
+    let error = fsiProcess.StandardError.ReadToEnd()
+    fsiProcess.WaitForExit()
+
+    Assert.True(fsiProcess.ExitCode = 0, $"F# Interactive failed: {error}\nScript:\n{File.ReadAllText scriptPath}")
+    output.Trim()
