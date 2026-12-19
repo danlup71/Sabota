@@ -446,62 +446,16 @@ let ``25. when Boolean candidates are discovered from source, rewrite selectors 
     Assert.Contains("then (true) else (false)", rewrittenSource)
     TestApp.Assert_CanParse rewrittenSource file
 
-let ``26. equality candidates guard whole comparisons and preserve original behavior for other selectors`` () =
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let scriptPath = Path.Combine(baseDir, "EqualitySelectors.fsx")
-    let source =
-        "let left x = x\n"
-        + "let right y = y\n"
-        + "let areEqual x y = (left x = right y)\n"
-        + "let areNotEqual x y =\n    (left x\n     <>\n     right y)\n"
-        + "let isEnabled = true\n"
-        + "let isDisabled = false\n"
-
-    try
-        let batchFile = createMutationBatchFile scriptPath source [ MutationCategory.Equality ]
-        Assert.Equal(2, batchFile.Candidates.Length)
-
-        // Act
-        let rewrittenSource = applyBuiltInMutations batchFile
-        let script = rewrittenSource + "\nprintfn \"%b,%b\" (areEqual 1 1) (areNotEqual 1 1)\n"
-        File.WriteAllText(scriptPath, script)
-
-        // Assert - both mutation directions use complete call comparisons.
-        Assert.Contains("GetEnvironmentVariable(\"SABOTA_EQUALITY\")", rewrittenSource)
-        Assert.Contains("then (left x <> right y) else (left x = right y)", rewrittenSource)
-        let normalizedSource = System.Text.RegularExpressions.Regex.Replace(rewrittenSource, @"\s+", " ")
-        Assert.Contains("then (left x = right y) else (left x <> right y)", normalizedSource)
-        Assert.Contains("left x\n", rewrittenSource)
-        Assert.Equal("false,false", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Equality (Some "1"))
-        Assert.Equal("true,true", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Equality (Some "2"))
-        Assert.Equal("true,false", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Equality None)
-        Assert.Equal("true,false", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Equality (Some "999"))
-        Assert.Equal("true,false", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Boolean (Some "1"))
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
-
 [<Fact>]
-let ``27. overlapping equality mutation-site ranges fail clearly`` () =
+let ``26. overlapping equality mutation-site ranges fail clearly`` () =
+    // Arrange
     let file = "overlapping-equality.fs"
     let source = "let compare x y = x = y"
-    let equalityCandidate =
-        TestApp.parseSource source
-        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories file
-        |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.EqualityToInequality)
-        |> enrich Map.empty
+    let equalityCandidate = TestApp.GenerateMutation source file (BuiltIn BuiltInMutation.EqualityToInequality)
     let comparisonRange =
         equalityCandidate.MutationSiteRange
         |> Option.defaultWith (fun () -> failwith "Expected an equality mutation-site range.")
-    let conflictingCandidate =
-        { equalityCandidate with
-            Id = equalityCandidate.Id + 1
-            Kind = BuiltIn BuiltInMutation.EqualityToInequality
-            Range = comparisonRange
-            MutationSiteRange = None
-            CustomMatchClauseContext = None
-            CustomUnionTypeName = None
-            Original = "x = y"
-            Replacement = "true" }
+    let conflictingCandidate = fakeEqualityCandidate equalityCandidate comparisonRange "x = y" "true"
     let batchFile =
         assignActivationIds
             [ { File = file
@@ -509,60 +463,14 @@ let ``27. overlapping equality mutation-site ranges fail clearly`` () =
                 Candidates = [ equalityCandidate; conflictingCandidate ] } ]
         |> List.head
 
-    TestApp.Assert_ThrowErrors (fun () -> applyBuiltInMutations batchFile) [ "overlap" ]
+    // Act
+    let applyMutationBatch () = applyBuiltInMutations batchFile
 
-let ``28. nested Conditional selectors change only their selected operator and preserve short-circuiting`` () =
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let scriptPath = Path.Combine(baseDir, "ConditionalSelectors.fsx")
-    let source =
-        "let nested left middle right = left && (middle || right)\n"
-        + "let mutable evaluations = 0\n"
-        + "let mark value = evaluations <- evaluations + 1; value\n"
-        + "let shortCircuit left = left && (false || mark true)\n"
-        + "let evaluationCount () = evaluations\n"
+    // Assert
+    TestApp.Assert_ThrowErrors applyMutationBatch [ "overlap" ]
 
-    try
-        let batchFile = createMutationBatchFile scriptPath source [ MutationCategory.Conditional ]
-        Assert.Equal(4, batchFile.Candidates.Length)
-
-        let rewrittenSource = applyBuiltInMutations batchFile
-        let script =
-            rewrittenSource
-            + "\nprintfn \"%b,%b,%b,%b,%d\" (nested true true false) (nested false false true) (nested true false true) (shortCircuit false) (evaluationCount ())\n"
-        File.WriteAllText(scriptPath, script)
-
-        let runtimeIndex line mutationKind =
-            batchFile.Candidates
-            |> List.find (fun indexed ->
-                indexed.Candidate.Kind = BuiltIn mutationKind
-                && indexed.Candidate.Range.StartLine = line)
-            |> fun indexed -> string indexed.ActivationId
-
-        Assert.Equal("true,false,true,false,0", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Conditional None)
-        Assert.Equal("true,false,true,false,0", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Conditional (Some "999"))
-        Assert.Equal("true,true,true,false,0", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Conditional (Some(runtimeIndex 1 BuiltInMutation.AndToOr)))
-        Assert.Equal("false,false,false,false,0", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Conditional (Some(runtimeIndex 1 BuiltInMutation.OrToAnd)))
-        Assert.Equal("true,false,true,true,1", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Conditional (Some(runtimeIndex 4 BuiltInMutation.AndToOr)))
-        Assert.Equal("true,false,true,false,0", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Conditional (Some(runtimeIndex 4 BuiltInMutation.OrToAnd)))
-
-        let candidate =
-            batchFile.Candidates
-            |> List.find (fun indexed -> indexed.Candidate.Kind = BuiltIn BuiltInMutation.AndToOr)
-            |> _.Candidate
-        let result =
-            Sabota.Report.createMutationResult candidate source
-                { Status = Killed
-                  Interpretation = candidate.SurvivorInterpretation }
-
-        Assert.Equal("&&", result.Original)
-        Assert.Equal("||", result.Mutated)
-        Assert.DoesNotContain("SABOTA_", result.PreviewOriginal)
-        Assert.DoesNotContain("SABOTA_", result.PreviewMutated)
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
-
-[<Fact(Skip="TOO slow")>]
-let ``29. qualified Conditional operator functions receive matching function replacements`` () =
+[<Fact>]
+let ``27. qualified Conditional operator functions receive matching function replacements`` () =
     let file = "qualified-conditional.fs"
     let source = "let qualified left right = LanguagePrimitives.op_BooleanAnd(left, right)"
     let batchFile = createMutationBatchFile file source [ MutationCategory.Conditional ]
@@ -575,60 +483,44 @@ let ``29. qualified Conditional operator functions receive matching function rep
     Assert.Contains("Operators.op_BooleanOr", rewrittenSource)
 
 [<Fact>]
-let ``30. discovered candidates are partitioned by category without changing their source metadata`` () =
+let ``28. discovered candidates are partitioned by category without changing their source metadata`` () =
+    // Arrange
     let file = "category-partition.fs"
     let source = "let enabled = true\nlet disabled = false\nlet equal = 1 = 1"
-    let candidates: Mutation list =
-        TestApp.parseSource source
-        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories file
-        |> List.map (enrich Map.empty)
+    let candidates = TestApp.GenerateMutations source file
+                            [ BuiltIn BuiltInMutation.TrueToFalse
+                              BuiltIn BuiltInMutation.FalseToTrue
+                              BuiltIn BuiltInMutation.EqualityToInequality ]
     let discoveries: SourceFileWithDiscoveredCandidates list =
         [ { File = file; Source = source; Candidates = candidates }
           { File = "empty.fs"; Source = "let value = 42"; Candidates = [] } ]
 
+    // Act
     let categoryDiscoveries = partitionMutationFilesByCategory discoveries
 
+    // Assert
     Assert.Equal(2, categoryDiscoveries.Length)
-
-    let booleanDiscovery =
-        categoryDiscoveries
-        |> List.find (fun categoryDiscovery -> categoryDiscovery.Category = MutationCategory.Boolean)
-    let equalityDiscovery =
-        categoryDiscoveries
-        |> List.find (fun categoryDiscovery -> categoryDiscovery.Category = MutationCategory.Equality)
-
-    let assertOriginalCandidates (categoryDiscovery: MutationCategoryDiscovery) (expectedCandidates:
-            Mutation list) =
-        Assert.Equal(1, categoryDiscovery.Files.Length)
-        let fileDiscovery = List.head categoryDiscovery.Files
-        Assert.Equal(file, fileDiscovery.File)
-        Assert.Equal(source, fileDiscovery.Source)
-        Assert.Equal<Mutation list>(expectedCandidates, fileDiscovery.Candidates)
-
-    candidates
-    |> List.filter (fun candidate -> getCategory candidate.Kind = MutationCategory.Boolean)
-    |> assertOriginalCandidates booleanDiscovery
-
-    candidates
-    |> List.filter (fun candidate -> getCategory candidate.Kind = MutationCategory.Equality)
-    |> assertOriginalCandidates equalityDiscovery
+    TestApp.Assert_PartitionedCategory_Candidates file source candidates categoryDiscoveries MutationCategory.Boolean
+    TestApp.Assert_PartitionedCategory_Candidates file source candidates categoryDiscoveries MutationCategory.Equality
 
 [<Fact>]
 let ``31. custom definitions share one category batch and runtime index space`` () =
+    // Arrange
     let file = "custom-category-batch.fs"
     let source = "let first = alpha\nlet second = beta\nlet enabled = true"
-    let customCandidates =
-        [ createCustomCandidate file source 1 "AlphaToBeta" "alpha" "beta"
-          createCustomCandidate file source 2 "BetaToGamma" "beta" "gamma" ]
-    let builtInCandidate = createBooleanCandidate file source 1 TrueToFalse "true" "false"
+    let candidates = [ createCustomCandidate file source 1 "AlphaToBeta" "alpha" "beta"
+                       createCustomCandidate file source 2 "BetaToGamma" "beta" "gamma"
+                       createBooleanCandidate file source 1 TrueToFalse "true" "false" ]
     let discoveries: SourceFileWithDiscoveredCandidates list =
-        [ { File = file
-            Source = source
-            Candidates = customCandidates @ [ builtInCandidate ] } ]
+        [ { File = file; Source = source; Candidates = candidates } ]
 
+    // Act
     let categoryDiscoveries = partitionMutationFilesByCategory discoveries
+
+    // Assert
+    Assert.Equal(2, categoryDiscoveries.Length)
+    
     let customDiscovery = categoryDiscoveries |> List.find (fun item -> item.Category = MutationCategory.Custom)
-    let booleanDiscovery = categoryDiscoveries |> List.find (fun item -> item.Category = MutationCategory.Boolean)
     let customKinds =
         customDiscovery.Files
         |> List.collect _.Candidates
@@ -636,6 +528,14 @@ let ``31. custom definitions share one category batch and runtime index space`` 
             match candidate.Kind with
             | MutationKind.Custom name -> name
             | kind -> failwithf "Unexpected custom kind %A" kind)
+    Assert.Equal("SABOTA_CUSTOM", getMutationSelectorEnvironmentVariableName customDiscovery.Category)
+    Assert.Equal<string list>([ "AlphaToBeta"; "BetaToGamma" ], customKinds)
+    
+    let indexedCustomCandidates = assignActivationIds customDiscovery.Files |> List.collect _.Candidates
+    Assert.Equal<int list>([ 1; 2 ], indexedCustomCandidates |> List.map _.ActivationId)
+
+        
+    let booleanDiscovery = categoryDiscoveries |> List.find (fun item -> item.Category = MutationCategory.Boolean)
     let builtInKinds =
         booleanDiscovery.Files
         |> List.collect _.Candidates
@@ -643,17 +543,12 @@ let ``31. custom definitions share one category batch and runtime index space`` 
             match candidate.Kind with
             | BuiltIn kind -> kind
             | kind -> failwithf "Unexpected built-in kind %A" kind)
-
-    Assert.Equal(2, categoryDiscoveries.Length)
-    Assert.Equal("SABOTA_CUSTOM", getMutationSelectorEnvironmentVariableName customDiscovery.Category)
-    Assert.Equal<string list>([ "AlphaToBeta"; "BetaToGamma" ], customKinds)
     Assert.Equal<BuiltInMutation list>([ TrueToFalse ], builtInKinds)
 
-    let indexedCustomCandidates = assignActivationIds customDiscovery.Files |> List.collect _.Candidates
-    Assert.Equal<int list>([ 1; 2 ], indexedCustomCandidates |> List.map _.ActivationId)
 
 [<Fact>]
 let ``32. custom rewrite locations map generated selector ranges to unique runtime indexes`` () =
+    // Arrange
     let file = "custom-source-map.fs"
     let source = "let first = alpha\nlet second = beta"
     let candidates =
@@ -662,9 +557,11 @@ let ``32. custom rewrite locations map generated selector ranges to unique runti
     let batchFile =
         assignActivationIds [ { File = file; Source = source; Candidates = candidates } ]
         |> List.head
+    // Act
     let rewrittenFile = applyCustomMutations batchFile
     let sourceMap = { File = file; RewrittenSource = rewrittenFile }
 
+    // Assert
     TestApp.Assert_ActivationIds [ 1; 2 ] rewrittenFile
 
     for location in rewrittenFile.CandidateLocations do
@@ -696,6 +593,7 @@ let ``32. custom rewrite locations map generated selector ranges to unique runti
 
 [<Fact>]
 let ``33. custom candidates sharing a source range keep separate selector and diagnostic locations`` () =
+    // Arrange
     let file = "custom-same-range.fs"
     let source = "let value = alpha"
     let candidates =
@@ -705,9 +603,11 @@ let ``33. custom candidates sharing a source range keep separate selector and di
         assignActivationIds [ { File = file; Source = source; Candidates = candidates } ]
         |> List.head
 
+    // Act
     let rewrittenFile = applyCustomMutations batchFile
     let sourceMap = { File = file; RewrittenSource = rewrittenFile }
 
+    // Assert
     Assert.Contains("GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"1\" then (beta)", rewrittenFile.Source)
     Assert.Contains("GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"2\" then (gamma)", rewrittenFile.Source)
     TestApp.Assert_ActivationIds [ 1; 2 ] rewrittenFile
@@ -745,6 +645,7 @@ let ``33. custom candidates sharing a source range keep separate selector and di
 
 [<Fact(Skip="TOO SLOW")>]
 let ``34. custom batch removes an attributable compiler failure and retries from original sources`` () =
+    // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let solutionRoot = Path.Combine(baseDir, "Product")
     let workFolder = Path.Combine(baseDir, "CustomWork")
@@ -775,6 +676,7 @@ let ``34. custom batch removes an attributable compiler failure and retries from
     let capturedOutput = new StringWriter()
 
     try
+        // Act
         let result =
             try
                 Console.SetOut(capturedOutput)
@@ -783,6 +685,7 @@ let ``34. custom batch removes an attributable compiler failure and retries from
             finally
                 Console.SetOut(originalOutput)
 
+        // Assert
         match result with
         | Result.Error error -> Assert.Fail($"Expected the custom batch to compile after excluding one candidate: {error}")
         | Result.Ok buildState ->
@@ -814,6 +717,7 @@ let ``34. custom batch removes an attributable compiler failure and retries from
         TestApp.CleanSimulatedEnvironment baseDir
 
 let ``35. custom recovery attributes compiler errors on generated match-pattern guards`` () =
+    // Arrange
     let workspace = createCustomRecoveryTestWorkspace ()
     let source =
         String.concat Environment.NewLine
@@ -840,12 +744,13 @@ let ``35. custom recovery attributes compiler errors on generated match-pattern 
     let categories = [ MutationCategory.Custom ]
     File.WriteAllText(workspace.SourceFile, source)
 
-    let discoveredUnionCases =
-        Sabota.UnionDiscovery.discoverUnionCases
-            [ Path.Combine(Path.GetDirectoryName workspace.SourceFile, "Choice.fs"); workspace.SourceFile ]
     let invalidReplacements = Map.ofList [ "Alpha", "Missing.MissingAlpha"; "Beta", "Missing.MissingBeta"; "Gamma", "Missing.MissingGamma" ]
     let candidates =
-        getUnionCasesCandidates definitions discoveredUnionCases workspace.SourceFile categories
+        TestApp.GenerateCustomMutations
+            definitions
+            [ Path.Combine(Path.GetDirectoryName workspace.SourceFile, "Choice.fs"); workspace.SourceFile ]
+            workspace.SourceFile
+            categories
         |> List.map (fun candidate -> { candidate with Replacement = invalidReplacements[candidate.Original] })
     let batchFiles = assignActivationIds [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
     let projectFile = Path.Combine(workspace.WorkSolutionDir, "Product.fsproj")
@@ -854,6 +759,7 @@ let ``35. custom recovery attributes compiler errors on generated match-pattern 
         Assert.Equal(3, candidates.Length)
         Assert.All(candidates, fun candidate -> Assert.Equal(Some "Product.Choice", candidate.CustomUnionTypeName))
 
+        // Act
         let result =
             buildCustomMutationBatchUntilCompilesWith
                 buildMutationBatch
@@ -865,6 +771,7 @@ let ``35. custom recovery attributes compiler errors on generated match-pattern 
                 batchFiles
                 (instrumentCreateTimeCollector ())
 
+        // Assert
         match result with
         | Result.Error error -> Assert.Fail($"Expected all three pattern-guard failures to be attributed: {error}")
         | Result.Ok buildState ->
@@ -882,6 +789,7 @@ let ``35. custom recovery attributes compiler errors on generated match-pattern 
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
 let ``36. custom alternatives sharing a source range compile in one batch`` () =
+    // Arrange
     let workspace = createCustomRecoveryTestWorkspace ()
     let source = workspace.BatchFiles.Head.Source
     let candidates =
@@ -892,6 +800,7 @@ let ``36. custom alternatives sharing a source range compile in one batch`` () =
 
     try
         let projectFile = Path.Combine(workspace.WorkSolutionDir, "Product.fsproj")
+        // Act
         let result =
             buildCustomMutationBatchUntilCompiles
                 workspace.SolutionRoot
@@ -902,6 +811,7 @@ let ``36. custom alternatives sharing a source range compile in one batch`` () =
                 batchFiles
                 (instrumentCreateTimeCollector ())
 
+        // Assert
         match result with
         | Result.Error error -> Assert.Fail($"Expected same-range custom alternatives to compile: {error}")
         | Result.Ok buildState ->
@@ -916,6 +826,7 @@ let ``36. custom alternatives sharing a source range compile in one batch`` () =
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
 let ``37. custom alternatives in a match pattern compile as guarded patterns`` () =
+    // Arrange
     let workspace = createCustomRecoveryTestWorkspace ()
     let caseFile = Path.Combine(workspace.SolutionRoot, "Choice.fs")
     let workCaseFile = Path.Combine(workspace.WorkSolutionDir, "Choice.fs")
@@ -952,9 +863,8 @@ let ``37. custom alternatives in a match pattern compile as guarded patterns`` (
     File.WriteAllText(workspace.SourceFile, source)
     File.WriteAllText(Path.Combine(workspace.WorkSolutionDir, "Use.fs"), source)
 
-    let discoveredUnionCases =
-        Sabota.UnionDiscovery.discoverUnionCases [ caseFile; workspace.SourceFile ]
-    let candidates = getUnionCasesCandidates definitions discoveredUnionCases workspace.SourceFile categories
+    let candidates =
+        TestApp.GenerateCustomMutations definitions [ caseFile; workspace.SourceFile ] workspace.SourceFile categories
     let batchFiles = assignActivationIds [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
 
     try
@@ -962,6 +872,7 @@ let ``37. custom alternatives in a match pattern compile as guarded patterns`` (
         Assert.Equal(candidates.Head.Range, candidates.Tail.Head.Range)
 
         let projectFile = Path.Combine(workspace.WorkSolutionDir, "Product.fsproj")
+        // Act
         let result =
             buildCustomMutationBatchUntilCompilesWith
                 buildMutationBatch
@@ -973,6 +884,7 @@ let ``37. custom alternatives in a match pattern compile as guarded patterns`` (
                 batchFiles
                 (instrumentCreateTimeCollector ())
 
+        // Assert
         match result with
         | Result.Error error -> Assert.Fail($"Expected valid custom pattern selectors to compile: {error}")
         | Result.Ok buildState ->
@@ -993,6 +905,7 @@ let ``37. custom alternatives in a match pattern compile as guarded patterns`` (
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
 let ``38. custom payload patterns preserve bindings in selected match alternatives`` () =
+    // Arrange
     let workspace = createCustomRecoveryTestWorkspace ()
     let caseFile = Path.Combine(workspace.SolutionRoot, "Choice.fs")
     let workCaseFile = Path.Combine(workspace.WorkSolutionDir, "Choice.fs")
@@ -1031,15 +944,15 @@ let ``38. custom payload patterns preserve bindings in selected match alternativ
     File.WriteAllText(workspace.SourceFile, source)
     File.WriteAllText(Path.Combine(workspace.WorkSolutionDir, "Use.fs"), source)
 
-    let discoveredUnionCases =
-        Sabota.UnionDiscovery.discoverUnionCases [ caseFile; workspace.SourceFile ]
-    let candidates = getUnionCasesCandidates definitions discoveredUnionCases workspace.SourceFile categories
+    let candidates =
+        TestApp.GenerateCustomMutations definitions [ caseFile; workspace.SourceFile ] workspace.SourceFile categories
     let batchFiles = assignActivationIds [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
 
     try
         Assert.Equal(2, candidates.Length)
 
         let projectFile = Path.Combine(workspace.WorkSolutionDir, "Product.fsproj")
+        // Act
         let result =
             buildCustomMutationBatchUntilCompilesWith
                 buildMutationBatch
@@ -1051,6 +964,7 @@ let ``38. custom payload patterns preserve bindings in selected match alternativ
                 batchFiles
                 (instrumentCreateTimeCollector ())
 
+        // Assert
         match result with
         | Result.Error error -> Assert.Fail($"Expected payload-bearing custom patterns to compile: {error}")
         | Result.Ok buildState ->
@@ -1087,11 +1001,11 @@ let ``38. custom payload patterns preserve bindings in selected match alternativ
                       "printfn \"%s\" (choose ProfilingSessionVerified (VerifyEmailResponse \"carol\"))" ])
 
             let category = MutationCategory.Custom
-            let unselectedOutput = runFSharpScriptWithMutationIndex scriptPath category None
+            let unselectedOutput = runFSharpFileWithMutationIndex scriptPath category None
             let validateSelectedOutput =
-                runFSharpScriptWithMutationIndex scriptPath category (Some(string validateRuntimeIndex))
+                runFSharpFileWithMutationIndex scriptPath category (Some(string validateRuntimeIndex))
             let verifySelectedOutput =
-                runFSharpScriptWithMutationIndex scriptPath category (Some(string verifyRuntimeIndex))
+                runFSharpFileWithMutationIndex scriptPath category (Some(string verifyRuntimeIndex))
 
             Assert.Equal(
                 "original:alice" + Environment.NewLine + "replacement:bob" + Environment.NewLine + "verify:carol",
@@ -1106,6 +1020,7 @@ let ``38. custom payload patterns preserve bindings in selected match alternativ
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
 let ``39. custom pattern recovery reports replacement cases shadowed by earlier match clauses`` () =
+    // Arrange
     let workspace = createCustomRecoveryTestWorkspace ()
     let source =
         String.concat Environment.NewLine
@@ -1148,21 +1063,24 @@ let ``39. custom pattern recovery reports replacement cases shadowed by earlier 
             "<TargetFramework>net10.0</TargetFramework>",
             "<TargetFramework>net10.0</TargetFramework><TreatWarningsAsErrors>true</TreatWarningsAsErrors>"))
 
-    let discoveredUnionCases = Sabota.UnionDiscovery.discoverUnionCases [ caseFile; workspace.SourceFile ]
-    let candidates = getUnionCasesCandidates definitions discoveredUnionCases workspace.SourceFile [ category ]
+    let candidates =
+        TestApp.GenerateCustomMutations definitions [ caseFile; workspace.SourceFile ] workspace.SourceFile [ category ]
     let batchFiles = assignActivationIds [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
 
     try
         Assert.Single(candidates) |> ignore
         Assert.Equal(Some "Product.Event", candidates.Head.CustomUnionTypeName)
 
+        // Act
         let manualMutation = source.Replace("LoginVerificationResult sessionId", "VerifyEmail sessionId")
         File.WriteAllText(workSourceFile, manualMutation)
         let manualBuild = buildMutationBatch projectFile workspace.WorkSolutionDir 60 (instrumentCreateTimeCollector ())
+        // Assert
         Assert.Equal(Some RunnerOutcome.OutcomeBuildFailed, manualBuild.Failure)
         Assert.Contains(manualBuild.Diagnostics, fun diagnostic -> diagnostic.Code = "FS0026")
 
         File.WriteAllText(workSourceFile, source)
+        // Act
         let result =
             buildCustomMutationBatchUntilCompilesWith
                 buildMutationBatch
@@ -1174,6 +1092,7 @@ let ``39. custom pattern recovery reports replacement cases shadowed by earlier 
                 batchFiles
                 (instrumentCreateTimeCollector ())
 
+        // Assert
         match result with
         | Result.Error error -> Assert.Fail($"Expected the shadowed replacement to be reported as a candidate build failure: {error}")
         | Result.Ok buildState ->
@@ -1187,6 +1106,7 @@ let ``39. custom pattern recovery reports replacement cases shadowed by earlier 
 
 [<Fact>]
 let ``40. custom batch returns a clear error for unsupported partial range overlaps`` () =
+    // Arrange
     let workspace = createCustomRecoveryTestWorkspace ()
     let source = "module Use\n\nlet value = alpha beta"
     let candidates =
@@ -1196,6 +1116,7 @@ let ``40. custom batch returns a clear error for unsupported partial range overl
         assignActivationIds [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
 
     try
+        // Act
         let result =
             buildCustomMutationBatchUntilCompilesWith
                 (fun _ _ _ _ -> failwith "The compiler must not run when mutation-site ranges overlap.")
@@ -1207,6 +1128,7 @@ let ``40. custom batch returns a clear error for unsupported partial range overl
                 batchFiles
                 (instrumentCreateTimeCollector ())
 
+        // Assert
         match result with
         | Result.Ok _ -> Assert.Fail("Expected a partial overlap error before building the custom batch.")
         | Result.Error error ->
@@ -1217,6 +1139,7 @@ let ``40. custom batch returns a clear error for unsupported partial range overl
 
 [<Fact>]
 let ``41. custom recovery removes only implicated candidates as later diagnostics surface`` () =
+    // Arrange
     let workspace = createCustomRecoveryTestWorkspace ()
     let source =
         String.concat Environment.NewLine
@@ -1262,6 +1185,7 @@ let ``41. custom recovery removes only implicated candidates as later diagnostic
         | indexes -> failwithf "Unexpected custom recovery build with active runtime indexes %A." indexes
 
     try
+        // Act
         let result =
             buildCustomMutationBatchUntilCompilesWith
                 buildBatch
@@ -1273,6 +1197,7 @@ let ``41. custom recovery removes only implicated candidates as later diagnostic
                 batchFiles
                 (instrumentCreateTimeCollector ())
 
+        // Assert
         match result with
         | Result.Error error -> Assert.Fail($"Expected recovery to remove only mapped candidates: {error}")
         | Result.Ok recoveryState ->
@@ -1290,6 +1215,7 @@ let ``41. custom recovery removes only implicated candidates as later diagnostic
 
 [<Fact>]
 let ``42. custom recovery keeps unrelated candidates with unresolved DU identity active`` () =
+    // Arrange
     let workspace = createCustomRecoveryTestWorkspace ()
     let batchFiles =
         workspace.BatchFiles
@@ -1333,6 +1259,7 @@ let ``42. custom recovery keeps unrelated candidates with unresolved DU identity
         | indexes -> failwithf "Unexpected custom recovery build with active runtime indexes %A." indexes
 
     try
+        // Act
         let result =
             buildCustomMutationBatchUntilCompilesWith
                 buildBatch
@@ -1344,6 +1271,7 @@ let ``42. custom recovery keeps unrelated candidates with unresolved DU identity
                 batchFiles
                 (instrumentCreateTimeCollector ())
 
+        // Assert
         match result with
         | Result.Error error -> Assert.Fail($"Expected recovery to ignore the unrelated unresolved DU identity: {error}")
         | Result.Ok recoveryState ->
@@ -1357,6 +1285,7 @@ let ``42. custom recovery keeps unrelated candidates with unresolved DU identity
 
 [<Fact>]
 let ``43. custom recovery reports failures from separate sites on the same DU`` () =
+    // Arrange
     let workspace = createCustomRecoveryTestWorkspace ()
     let source =
         String.concat Environment.NewLine
@@ -1425,6 +1354,7 @@ let ``43. custom recovery reports failures from separate sites on the same DU`` 
         | indexes -> failwithf "Unexpected custom recovery build with active runtime indexes %A." indexes
 
     try
+        // Act
         let result =
             buildCustomMutationBatchUntilCompilesWith
                 buildBatch
@@ -1436,6 +1366,7 @@ let ``43. custom recovery reports failures from separate sites on the same DU`` 
                 batchFiles
                 (instrumentCreateTimeCollector ())
 
+        // Assert
         match result with
         | Result.Error error -> Assert.Fail($"Expected recovery to isolate the three implicated candidates: {error}")
         | Result.Ok recoveryState ->
@@ -1451,6 +1382,7 @@ let ``43. custom recovery reports failures from separate sites on the same DU`` 
 
 [<Fact>]
 let ``44. custom recovery triages failures at separate sites even when they share a DU`` () =
+    // Arrange
     let workspace = createCustomRecoveryTestWorkspace ()
     let source =
         String.concat Environment.NewLine
@@ -1507,6 +1439,7 @@ let ``44. custom recovery triages failures at separate sites even when they shar
         | indexes -> failwithf "Unexpected custom recovery build with active runtime indexes %A." indexes
 
     try
+        // Act
         let result =
             buildCustomMutationBatchUntilCompilesWith
                 buildBatch
@@ -1518,6 +1451,7 @@ let ``44. custom recovery triages failures at separate sites even when they shar
                 batchFiles
                 (instrumentCreateTimeCollector ())
 
+        // Assert
         match result with
         | Result.Error error -> Assert.Fail($"Expected all diagnostic-mapped candidates to be excluded before the combined retry: {error}")
         | Result.Ok recoveryState ->
@@ -1532,6 +1466,7 @@ let ``44. custom recovery triages failures at separate sites even when they shar
 
 [<Fact>]
 let ``45. custom recovery removes every diagnostic-mapped candidate across match sites`` () =
+    // Arrange
     let workspace = createCustomRecoveryTestWorkspace ()
     let source =
         String.concat Environment.NewLine
@@ -1583,6 +1518,7 @@ let ``45. custom recovery removes every diagnostic-mapped candidate across match
         | indexes -> failwithf "Expected one combined retry after the initial diagnostics; got active runtime indexes %A." indexes
 
     try
+        // Act
         let result =
             buildCustomMutationBatchUntilCompilesWith
                 buildBatch
@@ -1594,6 +1530,7 @@ let ``45. custom recovery removes every diagnostic-mapped candidate across match
                 batchFiles
                 (instrumentCreateTimeCollector ())
 
+        // Assert
         match result with
         | Result.Error error -> Assert.Fail($"Expected the combined survivor batch to compile: {error}")
         | Result.Ok recoveryState ->
@@ -1614,10 +1551,13 @@ let ``45. custom recovery removes every diagnostic-mapped candidate across match
 
 [<Fact>]
 let ``46. custom recovery does not reintroduce failed alternatives from the same site`` () =
+    // Arrange
     let workspace = createCustomRecoveryTestWorkspace ()
     try
+        // Act
         let result, attempts, workFile, _, _ = runScriptedSameSiteCustomRecovery workspace
 
+        // Assert
         match result with
         | Result.Error error -> Assert.Fail($"Expected the combined remaining alternatives to compile: {error}")
         | Result.Ok buildState ->
@@ -1642,6 +1582,7 @@ let ``46. custom recovery does not reintroduce failed alternatives from the same
 
 [<Fact>]
 let ``47. custom recovery stops when a compiler diagnostic cannot be mapped`` () =
+    // Arrange
     let workspace = createCustomRecoveryTestWorkspace ()
     try
         let mutable buildCount = 0
@@ -1654,10 +1595,12 @@ let ``47. custom recovery stops when a compiler diagnostic cannot be mapped`` ()
               StandardError = ""
               Diagnostics = [ diagnostic ] }
 
+        // Act
         let result =
             buildCustomMutationBatchUntilCompilesWith buildBatch workspace.SolutionRoot workspace.WorkFolder workspace.WorkSolutionDir workspace.TestProject 60 workspace.BatchFiles (
                 instrumentCreateTimeCollector ())
 
+        // Assert
         match result with
         | Result.Ok _ -> Assert.Fail("Expected an unmapped diagnostic to stop custom recovery.")
         | Result.Error error ->
@@ -1669,6 +1612,7 @@ let ``47. custom recovery stops when a compiler diagnostic cannot be mapped`` ()
 
 [<Fact>]
 let ``48. successful initial custom build returns active candidates after one build`` () =
+    // Arrange
     let workspace = createCustomRecoveryTestWorkspace ()
     let mutable buildCount = 0
     let buildBatch _testProject _workingDirectory _timeoutSeconds _collector =
@@ -1679,6 +1623,7 @@ let ``48. successful initial custom build returns active candidates after one bu
           Diagnostics = [] }
 
     try
+        // Act
         let result =
             buildCustomMutationBatchUntilCompilesWith
                 buildBatch
@@ -1690,6 +1635,7 @@ let ``48. successful initial custom build returns active candidates after one bu
                 workspace.BatchFiles
                 (instrumentCreateTimeCollector ())
 
+        // Assert
         match result with
         | Result.Error error -> Assert.Fail($"Expected the initial custom batch to compile: {error}")
         | Result.Ok buildState ->
@@ -1703,6 +1649,7 @@ let ``48. successful initial custom build returns active candidates after one bu
 
 [<Fact>]
 let ``49. custom batch with no candidates skips build and leaves work source unchanged`` () =
+    // Arrange
     let workspace = createCustomRecoveryTestWorkspace ()
     let mutable buildCount = 0
     let buildBatch _testProject _workingDirectory _timeoutSeconds _collector =
@@ -1710,6 +1657,7 @@ let ``49. custom batch with no candidates skips build and leaves work source unc
         failwith "The compiler must not run when there are no custom mutation candidates."
 
     try
+        // Act
         let result =
             buildCustomMutationBatchUntilCompilesWith
                 buildBatch
@@ -1721,6 +1669,7 @@ let ``49. custom batch with no candidates skips build and leaves work source unc
                 []
                 (instrumentCreateTimeCollector ())
 
+        // Assert
         match result with
         | Result.Error error -> Assert.Fail($"Expected an empty custom batch to complete without building: {error}")
         | Result.Ok buildState ->
@@ -1734,6 +1683,7 @@ let ``49. custom batch with no candidates skips build and leaves work source unc
 
 [<Fact(Skip="TODO too slow")>]
 let ``50. categories build in isolated batches and select their own runtime indices`` () =
+    // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let solutionRoot = Path.Combine(baseDir, "Product")
     let testProjectDirectory = Path.Combine(baseDir, "ProductTests")
@@ -1859,6 +1809,7 @@ let ``50. categories build in isolated batches and select their own runtime indi
           CustomMutations = Map.empty }
 
     try
+        // Act
         let workspace =
             match createWorkspace config with
             | Result.Ok workspace -> workspace
@@ -1874,6 +1825,7 @@ let ``50. categories build in isolated batches and select their own runtime indi
             finally
                 Console.SetOut(originalOutput)
 
+        // Assert
         match result with
         | Result.Error error -> Assert.Fail($"Category mutation analysis failed: {error}")
         | Result.Ok runResult ->
@@ -2188,6 +2140,7 @@ let ``50. categories build in isolated batches and select their own runtime indi
         TestApp.CleanSimulatedEnvironment baseDir
 
 let ``51. RelationalBoundary selectors change only their comparison and preserve report metadata`` () =
+    // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let scriptPath = Path.Combine(baseDir, "RelationalBoundarySelectors.fsx")
     let source =
@@ -2200,6 +2153,7 @@ let ``51. RelationalBoundary selectors change only their comparison and preserve
         let batchFile = createMutationBatchFile scriptPath source [ MutationCategory.RelationalBoundary ]
         Assert.Equal(4, batchFile.Candidates.Length)
 
+        // Act
         let rewrittenSource = applyBuiltInMutations batchFile
         let script = rewrittenSource + "\nprintfn \"%b,%b,%b,%b\" (greater 1 1) (greaterOrEqual 1 1) (less 1 1) (lessOrEqual 1 1)\n"
         File.WriteAllText(scriptPath, script)
@@ -2209,12 +2163,13 @@ let ``51. RelationalBoundary selectors change only their comparison and preserve
             |> List.find (fun indexed -> indexed.Candidate.Kind = BuiltIn mutationKind)
             |> fun indexed -> string indexed.ActivationId
 
-        Assert.Equal("false,true,false,true", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalBoundary None)
-        Assert.Equal("false,true,false,true", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalBoundary (Some "999"))
-        Assert.Equal("true,true,false,true", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalBoundary (Some(runtimeIndex BuiltInMutation.GreaterToGreaterOrEqual)))
-        Assert.Equal("false,false,false,true", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalBoundary (Some(runtimeIndex BuiltInMutation.GreaterOrEqualToGreater)))
-        Assert.Equal("false,true,true,true", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalBoundary (Some(runtimeIndex BuiltInMutation.LessToLessOrEqual)))
-        Assert.Equal("false,true,false,false", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalBoundary (Some(runtimeIndex BuiltInMutation.LessOrEqualToLess)))
+        // Assert
+        Assert.Equal("false,true,false,true", runFSharpFileWithMutationIndex scriptPath MutationCategory.RelationalBoundary None)
+        Assert.Equal("false,true,false,true", runFSharpFileWithMutationIndex scriptPath MutationCategory.RelationalBoundary (Some "999"))
+        Assert.Equal("true,true,false,true", runFSharpFileWithMutationIndex scriptPath MutationCategory.RelationalBoundary (Some(runtimeIndex BuiltInMutation.GreaterToGreaterOrEqual)))
+        Assert.Equal("false,false,false,true", runFSharpFileWithMutationIndex scriptPath MutationCategory.RelationalBoundary (Some(runtimeIndex BuiltInMutation.GreaterOrEqualToGreater)))
+        Assert.Equal("false,true,true,true", runFSharpFileWithMutationIndex scriptPath MutationCategory.RelationalBoundary (Some(runtimeIndex BuiltInMutation.LessToLessOrEqual)))
+        Assert.Equal("false,true,false,false", runFSharpFileWithMutationIndex scriptPath MutationCategory.RelationalBoundary (Some(runtimeIndex BuiltInMutation.LessOrEqualToLess)))
 
         let greaterCandidate =
             batchFile.Candidates
@@ -2235,6 +2190,7 @@ let ``51. RelationalBoundary selectors change only their comparison and preserve
         TestApp.CleanSimulatedEnvironment baseDir
 
 let ``52. RelationalReversal selectors choose one same-site alternative and preserve report metadata`` () =
+    // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let scriptPath = Path.Combine(baseDir, "RelationalReversalSelectors.fsx")
     let source =
@@ -2247,6 +2203,7 @@ let ``52. RelationalReversal selectors choose one same-site alternative and pres
         let batchFile = createMutationBatchFile scriptPath source [ MutationCategory.RelationalReversal ]
         Assert.Equal(4, batchFile.Candidates.Length)
 
+        // Act
         let rewrittenSource = applyBuiltInMutations batchFile
         let script =
             rewrittenSource
@@ -2258,12 +2215,13 @@ let ``52. RelationalReversal selectors choose one same-site alternative and pres
             |> List.find (fun indexed -> indexed.Candidate.Kind = BuiltIn mutationKind)
             |> fun indexed -> string indexed.ActivationId
 
-        Assert.Equal("true,false,false,true,false,false", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalReversal None)
-        Assert.Equal("true,false,false,true,false,false", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalReversal (Some "999"))
-        Assert.Equal("false,false,true,true,false,false", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalReversal (Some(runtimeIndex BuiltInMutation.GreaterToLess)))
-        Assert.Equal("false,true,true,true,false,false", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalReversal (Some(runtimeIndex BuiltInMutation.GreaterToLessOrEqual)))
-        Assert.Equal("true,false,false,false,false,true", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalReversal (Some(runtimeIndex BuiltInMutation.LessToGreater)))
-        Assert.Equal("true,false,false,false,true,true", runFSharpScriptWithMutationIndex scriptPath MutationCategory.RelationalReversal (Some(runtimeIndex BuiltInMutation.LessToGreaterOrEqual)))
+        // Assert
+        Assert.Equal("true,false,false,true,false,false", runFSharpFileWithMutationIndex scriptPath MutationCategory.RelationalReversal None)
+        Assert.Equal("true,false,false,true,false,false", runFSharpFileWithMutationIndex scriptPath MutationCategory.RelationalReversal (Some "999"))
+        Assert.Equal("false,false,true,true,false,false", runFSharpFileWithMutationIndex scriptPath MutationCategory.RelationalReversal (Some(runtimeIndex BuiltInMutation.GreaterToLess)))
+        Assert.Equal("false,true,true,true,false,false", runFSharpFileWithMutationIndex scriptPath MutationCategory.RelationalReversal (Some(runtimeIndex BuiltInMutation.GreaterToLessOrEqual)))
+        Assert.Equal("true,false,false,false,false,true", runFSharpFileWithMutationIndex scriptPath MutationCategory.RelationalReversal (Some(runtimeIndex BuiltInMutation.LessToGreater)))
+        Assert.Equal("true,false,false,false,true,true", runFSharpFileWithMutationIndex scriptPath MutationCategory.RelationalReversal (Some(runtimeIndex BuiltInMutation.LessToGreaterOrEqual)))
 
         let greaterCandidate =
             batchFile.Candidates
@@ -2284,6 +2242,7 @@ let ``52. RelationalReversal selectors choose one same-site alternative and pres
         TestApp.CleanSimulatedEnvironment baseDir
 
 let ``53. nested Arithmetic selectors change only their selected operator`` () =
+    // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let scriptPath = Path.Combine(baseDir, "ArithmeticSelectors.fsx")
     let source =
@@ -2298,6 +2257,7 @@ let ``53. nested Arithmetic selectors change only their selected operator`` () =
         let batchFile = createMutationBatchFile scriptPath source [ MutationCategory.Arithmetic ]
         Assert.Equal(4, batchFile.Candidates.Length)
 
+        // Act
         let rewrittenSource = applyBuiltInMutations batchFile
         let script = rewrittenSource + "\nprintfn \"%d,%d,%d\" (calculate 2 3 4) (subtract 2 1) (divide 8 2)\n"
         File.WriteAllText(scriptPath, script)
@@ -2309,12 +2269,13 @@ let ``53. nested Arithmetic selectors change only their selected operator`` () =
                 && indexed.Candidate.Range.StartLine = line)
             |> fun indexed -> string indexed.ActivationId
 
-        Assert.Equal("14,1,4", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Arithmetic None)
-        Assert.Equal("14,1,4", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Arithmetic (Some "999"))
-        Assert.Equal("-10,1,4", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Arithmetic (Some(runtimeIndex 2 BuiltInMutation.PlusToMinus)))
-        Assert.Equal("2,1,4", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Arithmetic (Some(runtimeIndex 3 BuiltInMutation.TimesToDivide)))
-        Assert.Equal("14,3,4", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Arithmetic (Some(runtimeIndex 5 BuiltInMutation.MinusToPlus)))
-        Assert.Equal("14,1,16", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Arithmetic (Some(runtimeIndex 6 BuiltInMutation.DivideToTimes)))
+        // Assert
+        Assert.Equal("14,1,4", runFSharpFileWithMutationIndex scriptPath MutationCategory.Arithmetic None)
+        Assert.Equal("14,1,4", runFSharpFileWithMutationIndex scriptPath MutationCategory.Arithmetic (Some "999"))
+        Assert.Equal("-10,1,4", runFSharpFileWithMutationIndex scriptPath MutationCategory.Arithmetic (Some(runtimeIndex 2 BuiltInMutation.PlusToMinus)))
+        Assert.Equal("2,1,4", runFSharpFileWithMutationIndex scriptPath MutationCategory.Arithmetic (Some(runtimeIndex 3 BuiltInMutation.TimesToDivide)))
+        Assert.Equal("14,3,4", runFSharpFileWithMutationIndex scriptPath MutationCategory.Arithmetic (Some(runtimeIndex 5 BuiltInMutation.MinusToPlus)))
+        Assert.Equal("14,1,16", runFSharpFileWithMutationIndex scriptPath MutationCategory.Arithmetic (Some(runtimeIndex 6 BuiltInMutation.DivideToTimes)))
 
         let originalCandidate =
             batchFile.Candidates
@@ -2336,6 +2297,7 @@ let ``53. nested Arithmetic selectors change only their selected operator`` () =
 
 [<Fact(Skip="TODO too slow")>]
 let ``54. crossing Arithmetic mutation-site ranges fail clearly`` () =
+    // Arrange
     let file = "crossing-arithmetic.fs"
     let source = "let calculate x y z = x + y * z"
     let ioMock = IoMock.Create()
@@ -2361,10 +2323,15 @@ let ``54. crossing Arithmetic mutation-site ranges fail clearly`` () =
                   withMutationSiteRange timesCandidate 27 31 ] } ]
     let batchFile = assignActivationIds discoveries |> List.head
 
-    TestApp.Assert_ThrowErrors (fun () -> applyBuiltInMutations batchFile) [ "overlap" ]
+    // Act
+    let applyMutationBatch () = applyBuiltInMutations batchFile
+
+    // Assert
+    TestApp.Assert_ThrowErrors applyMutationBatch [ "overlap" ]
 
 [<Fact>]
 let ``55. crossing Conditional mutation-site ranges fail clearly`` () =
+    // Arrange
     let file = "crossing-conditional.fs"
     let source = "let combine left middle right = left && middle || right"
     let candidates =
@@ -2388,9 +2355,14 @@ let ``55. crossing Conditional mutation-site ranges fail clearly`` () =
                   withMutationSiteRange orCandidate (andStart + 1) source.Length ] } ]
     let batchFile = assignActivationIds discoveries |> List.head
 
-    TestApp.Assert_ThrowErrors (fun () -> applyBuiltInMutations batchFile) [ "Conditional"; "overlap" ]
+    // Act
+    let applyMutationBatch () = applyBuiltInMutations batchFile
+
+    // Assert
+    TestApp.Assert_ThrowErrors applyMutationBatch [ "Conditional"; "overlap" ]
 
 let ``56. nested Option selectors change only their selected Some construction`` () =
+    // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let scriptPath = Path.Combine(baseDir, "OptionSelectors.fsx")
     let source =
@@ -2405,21 +2377,24 @@ let ``56. nested Option selectors change only their selected Some construction``
         let indexedCandidates = batchFile.Candidates |> List.sortBy (fun indexed -> indexed.Candidate.Range.EndColumn - indexed.Candidate.Range.StartColumn)
         let innerCandidate = List.head indexedCandidates
         let outerCandidate = List.last indexedCandidates
+        // Act
         let rewrittenSource = applyBuiltInMutations batchFile
         File.WriteAllText(scriptPath, rewrittenSource + "\nprintfn \"%A,%d\" (nested 1) evaluations\n")
 
-        Assert.Equal("Some (Some 1),1", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Option None)
-        Assert.Equal("Some (Some 1),1", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Option (Some "999"))
-        Assert.Equal("None,0", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Option (Some(string outerCandidate.
+        // Assert
+        Assert.Equal("Some (Some 1),1", runFSharpFileWithMutationIndex scriptPath MutationCategory.Option None)
+        Assert.Equal("Some (Some 1),1", runFSharpFileWithMutationIndex scriptPath MutationCategory.Option (Some "999"))
+        Assert.Equal("None,0", runFSharpFileWithMutationIndex scriptPath MutationCategory.Option (Some(string outerCandidate.
                                                                                                                     ActivationId
                                                                                                         )))
-        Assert.Equal("Some None,0", runFSharpScriptWithMutationIndex scriptPath MutationCategory.Option (Some(string innerCandidate.
+        Assert.Equal("Some None,0", runFSharpFileWithMutationIndex scriptPath MutationCategory.Option (Some(string innerCandidate.
                                                                                                                          ActivationId
                                                                                                              )))
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
 let ``57. nested ReturnListValue selectors change only their selected list expression`` () =
+    // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let scriptPath = Path.Combine(baseDir, "ReturnListValueSelectors.fsx")
     let source =
@@ -2437,21 +2412,24 @@ let ``57. nested ReturnListValue selectors change only their selected list expre
             |> List.sortBy (fun indexed -> indexed.Candidate.Range.EndColumn - indexed.Candidate.Range.StartColumn)
         let innerCandidate = List.head indexedCandidates
         let outerCandidate = List.last indexedCandidates
+        // Act
         let rewrittenSource = applyBuiltInMutations batchFile
         File.WriteAllText(scriptPath, rewrittenSource)
 
-        Assert.Equal("[[1; 2]],1", runFSharpScriptWithMutationIndex scriptPath MutationCategory.ReturnListValue None)
-        Assert.Equal("[[1; 2]],1", runFSharpScriptWithMutationIndex scriptPath MutationCategory.ReturnListValue (Some "999"))
-        Assert.Equal("[],0", runFSharpScriptWithMutationIndex scriptPath MutationCategory.ReturnListValue (Some(string outerCandidate.
+        // Assert
+        Assert.Equal("[[1; 2]],1", runFSharpFileWithMutationIndex scriptPath MutationCategory.ReturnListValue None)
+        Assert.Equal("[[1; 2]],1", runFSharpFileWithMutationIndex scriptPath MutationCategory.ReturnListValue (Some "999"))
+        Assert.Equal("[],0", runFSharpFileWithMutationIndex scriptPath MutationCategory.ReturnListValue (Some(string outerCandidate.
                                                                                                                            ActivationId
                                                                                                                )))
-        Assert.Equal("[[]],0", runFSharpScriptWithMutationIndex scriptPath MutationCategory.ReturnListValue (Some(string innerCandidate.
+        Assert.Equal("[[]],0", runFSharpFileWithMutationIndex scriptPath MutationCategory.ReturnListValue (Some(string innerCandidate.
                                                                                                                              ActivationId
                                                                                                                  )))
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
 let ``58. nested ControlFlow selectors change only their selected conditions`` () =
+    // Arrange
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let scriptPath = Path.Combine(baseDir, "ControlFlowSelectors.fsx")
     let source =
@@ -2487,21 +2465,23 @@ let ``58. nested ControlFlow selectors change only their selected conditions`` (
             batchFile.Candidates
             |> List.find (fun indexed -> indexed.Candidate.Kind = BuiltIn BuiltInMutation.NotConditionToCondition)
 
+        // Act
         let rewrittenSource = applyBuiltInMutations batchFile
         File.WriteAllText(
             scriptPath,
             rewrittenSource
             + "\nprintfn \"%A,%A,%A,%A\" (observeNested false false) (observeNested true true) (observeNegated true) (observeNegated false)\n")
 
-        Assert.Equal("(0, 1),(1, 2),(0, 1),(1, 1)", runFSharpScriptWithMutationIndex scriptPath MutationCategory.ControlFlow None)
-        Assert.Equal("(0, 1),(1, 2),(0, 1),(1, 1)", runFSharpScriptWithMutationIndex scriptPath MutationCategory.ControlFlow (Some "999"))
-        Assert.Equal("(1, 1),(0, 2),(0, 1),(1, 1)", runFSharpScriptWithMutationIndex scriptPath MutationCategory.ControlFlow (Some(string outerCandidate.
+        // Assert
+        Assert.Equal("(0, 1),(1, 2),(0, 1),(1, 1)", runFSharpFileWithMutationIndex scriptPath MutationCategory.ControlFlow None)
+        Assert.Equal("(0, 1),(1, 2),(0, 1),(1, 1)", runFSharpFileWithMutationIndex scriptPath MutationCategory.ControlFlow (Some "999"))
+        Assert.Equal("(1, 1),(0, 2),(0, 1),(1, 1)", runFSharpFileWithMutationIndex scriptPath MutationCategory.ControlFlow (Some(string outerCandidate.
                                                                                                                                               ActivationId
                                                                                                                                   )))
-        Assert.Equal("(0, 2),(0, 1),(0, 1),(1, 1)", runFSharpScriptWithMutationIndex scriptPath MutationCategory.ControlFlow (Some(string innerCandidate.
+        Assert.Equal("(0, 2),(0, 1),(0, 1),(1, 1)", runFSharpFileWithMutationIndex scriptPath MutationCategory.ControlFlow (Some(string innerCandidate.
                                                                                                                                               ActivationId
                                                                                                                                   )))
-        Assert.Equal("(0, 1),(1, 2),(1, 1),(0, 1)", runFSharpScriptWithMutationIndex scriptPath MutationCategory.ControlFlow (Some(string notCandidate.
+        Assert.Equal("(0, 1),(1, 2),(1, 1),(0, 1)", runFSharpFileWithMutationIndex scriptPath MutationCategory.ControlFlow (Some(string notCandidate.
                                                                                                                                               ActivationId
                                                                                                                                   )))
     finally
@@ -2509,9 +2489,11 @@ let ``58. nested ControlFlow selectors change only their selected conditions`` (
 
 [<Fact>]
 let ``59. console status messages are suppressed in overwrite mode and appended otherwise`` () =
+    // Arrange
     let originalOutput = Console.Out
     use capturedOutput = new StringWriter()
 
+    // Act
     try
         Console.SetOut(capturedOutput)
         Sabota.Console.configureOutput true
@@ -2524,5 +2506,6 @@ let ``59. console status messages are suppressed in overwrite mode and appended 
         Sabota.Console.configureOutput false
         Console.SetOut(originalOutput)
 
+    // Assert
     Assert.Equal($"Append{Environment.NewLine}", capturedOutput.ToString())
 

@@ -773,6 +773,35 @@ type TestApp =
             Assert.True(List.forall (fun c -> c.File = expected) candidates, $"Expected all candidates to have file '{expected}'")
             candidates
 
+    /// Assert that a category discovery preserves the original file and source for the expected candidates.
+    static member Assert_OriginalCandidates
+        (file : string)
+        (source : string)
+        (categoryDiscovery : MutationCategoryDiscovery)
+        (expectedCandidates : Mutation list)
+        : unit =
+        Assert.Equal(1, categoryDiscovery.Files.Length)
+        let fileDiscovery = List.head categoryDiscovery.Files
+        Assert.Equal(file, fileDiscovery.File)
+        Assert.Equal(source, fileDiscovery.Source)
+        Assert.Equal<Mutation list>(expectedCandidates, fileDiscovery.Candidates)
+
+    /// Assert that candidates are partitioned into the requested category without changing their source metadata.
+    static member Assert_PartitionedCategory_Candidates
+        (file : string)
+        (source : string)
+        (candidates : Mutation list)
+        (categoryDiscoveries : MutationCategoryDiscovery list)
+        (category : MutationCategory)
+        : unit =
+        let categoryDiscovery =
+            categoryDiscoveries
+            |> List.find (fun discovery -> discovery.Category = category)
+        let categoryCandidates =
+            candidates
+            |> List.filter (fun candidate -> getCategory candidate.Kind = category)
+        TestApp.Assert_OriginalCandidates file source categoryDiscovery categoryCandidates
+
     /// Parse F# source code into a ParsedInput (parse tree) using the F# compiler service.
     /// Example:
     ///   let parsed = TestApp.parseSource "let x = 1"
@@ -812,6 +841,16 @@ type TestApp =
         |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories file
         |> List.filter (fun candidate -> List.contains candidate.Kind mutationKinds)
         |> List.map (Sabota.MuationDefinitions.enrich Map.empty)
+
+    /// Generate custom mutations from definitions and union-case source files.
+    static member GenerateCustomMutations
+        (definitions : Map<string, MutationDefinition>)
+        (unionCaseFiles : string list)
+        (sourceFile : string)
+        (allowedCategories : MutationCategory list)
+        : Mutation list =
+        let unionCases = Sabota.UnionDiscovery.discoverUnionCases unionCaseFiles
+        Sabota.Discovery.getUnionCasesCandidates definitions unionCases sourceFile allowedCategories
 
     /// Assert that a file's content contains the expected substring.
     /// Returns a function string -> string for pipeline chaining (string is the file path).

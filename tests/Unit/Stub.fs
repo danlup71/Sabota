@@ -641,6 +641,23 @@ let NonExistentDirName = "no_dir"
 /// Test file name used in independent mutation tests.
 let TestFsName = "test.fs"
 
+/// Source fixture containing equality comparisons and unrelated Boolean values for selector tests.
+let EqualitySelectorsSource =
+    "let left x = x\n"
+    + "let right y = y\n"
+    + "let areEqual x y = (left x = right y)\n"
+    + "let areNotEqual x y =\n    (left x\n     <>\n     right y)\n"
+    + "let isEnabled = true\n"
+    + "let isDisabled = false\n"
+
+/// Source fixture containing nested conditional expressions and observable short-circuiting.
+let NestedConditionalSelectorsSource =
+    "let nested left middle right = left && (middle || right)\n"
+    + "let mutable evaluations = 0\n"
+    + "let mark value = evaluations <- evaluations + 1; value\n"
+    + "let shortCircuit left = left && (false || mark true)\n"
+    + "let evaluationCount () = evaluations\n"
+
 /// First source file name used to verify runtime selector assignment across files.
 let RuntimeSelectorFirstFileName = "first.fs"
 

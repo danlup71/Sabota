@@ -75,6 +75,14 @@ let fakeCandidate (file: string) (id: int) (range: range) (original: string) (re
       Replacement = replacement
       SurvivorInterpretation = "The tests did not detect the ReturnListValue mutation." }
 
+let fakeEqualityCandidate (candidate: Mutation) (range: range) (original: string) (replacement: string) : Mutation =
+    { candidate with
+        Id = candidate.Id + 1
+        Range = range
+        MutationSiteRange = None
+        Original = original
+        Replacement = replacement }
+
 let fakeCustomCandidate
     (file: string)
     (id: int)
@@ -278,17 +286,21 @@ let runScriptedSameSiteCustomRecovery (workspace: CustomRecoveryTestWorkspace) =
 
     result, attempts, workFile, buildBatch, batchFiles
 
-let runFSharpScriptWithMutationIndex (scriptPath: string) (category: MutationCategory) (runtimeIndex: string option) =
+let private runFSharpScriptFromDirectory
+    (workingDirectory: string)
+    (scriptText: string)
+    (category: MutationCategory)
+    (runtimeIndex: string option)
+    =
     let startInfo = ProcessStartInfo()
     startInfo.FileName <- "dotnet"
     startInfo.ArgumentList.Add("fsi")
     startInfo.ArgumentList.Add("--quiet")
-    startInfo.ArgumentList.Add("--exec")
-    startInfo.ArgumentList.Add(scriptPath)
-    startInfo.WorkingDirectory <- Path.GetDirectoryName scriptPath
+    startInfo.WorkingDirectory <- workingDirectory
     startInfo.UseShellExecute <- false
     startInfo.RedirectStandardOutput <- true
     startInfo.RedirectStandardError <- true
+    startInfo.RedirectStandardInput <- true
 
     let selectorEnvironmentVariable = getMutationSelectorEnvironmentVariableName category
     match runtimeIndex with
@@ -298,9 +310,25 @@ let runFSharpScriptWithMutationIndex (scriptPath: string) (category: MutationCat
     use fsiProcess = new Process()
     fsiProcess.StartInfo <- startInfo
     Assert.True(fsiProcess.Start(), "Expected F# Interactive to start.")
-    let output = fsiProcess.StandardOutput.ReadToEnd()
-    let error = fsiProcess.StandardError.ReadToEnd()
+    let outputTask = fsiProcess.StandardOutput.ReadToEndAsync()
+    let errorTask = fsiProcess.StandardError.ReadToEndAsync()
+    fsiProcess.StandardInput.WriteLine(scriptText)
+    fsiProcess.StandardInput.WriteLine(";;")
+    fsiProcess.StandardInput.WriteLine("#quit;;")
+    fsiProcess.StandardInput.Close()
     fsiProcess.WaitForExit()
+    let output = outputTask.GetAwaiter().GetResult()
+    let error = errorTask.GetAwaiter().GetResult()
 
-    Assert.True(fsiProcess.ExitCode = 0, $"F# Interactive failed: {error}\nScript:\n{File.ReadAllText scriptPath}")
+    Assert.True(fsiProcess.ExitCode = 0, $"F# Interactive failed: {error}\nScript:\n{scriptText}")
     output.Trim()
+
+let runFSharpScriptWithMutationIndex (scriptText: string) (category: MutationCategory) (runtimeIndex: string option) =
+    runFSharpScriptFromDirectory Environment.CurrentDirectory scriptText category runtimeIndex
+
+let runFSharpFileWithMutationIndex (scriptPath: string) (category: MutationCategory) (runtimeIndex: string option) =
+    runFSharpScriptFromDirectory
+        (Path.GetDirectoryName scriptPath)
+        (File.ReadAllText scriptPath)
+        category
+        runtimeIndex
