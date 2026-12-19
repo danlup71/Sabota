@@ -134,6 +134,10 @@ let AddDirectory directory (ioMock: IoMockObject) : IoMockObject =
     ioMock.InMemoryFileSystem.AddDirectory directory
     ioMock
 
+let AddFile file content (ioMock: IoMockObject) : IoMockObject =
+    ioMock.InMemoryFileSystem.AddFile file content
+    ioMock
+
 let AddDirectoriesUnder directory (relativeDirectories: string list) (ioMock: IoMockObject) : IoMockObject =
     relativeDirectories
     |> List.iter (fun relativeDirectory ->
@@ -168,6 +172,10 @@ let Assert_File_Content project file content (ioMock: IoMockObject) =
         |> Option.defaultValue ""
     let filePath = ioMock.InMemoryFileSystem.IO.Path.Combine projectDirectory file
     Assert.Equal(Some content, ioMock.InMemoryFileSystem.GetFileContent filePath)
+
+let Assert_File_Content_Equal filePath expectedContent (ioMock: IoMockObject) : IoMockObject =
+    Assert.Equal(Some expectedContent, ioMock.InMemoryFileSystem.GetFileContent filePath)
+    ioMock
 
 let Assert_File_Content_Contains project file expectedContent (ioMock: IoMockObject) =
     let projectDirectory =
