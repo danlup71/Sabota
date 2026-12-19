@@ -1194,8 +1194,8 @@ type TestApp =
             actual
 
     /// Assert that config loading fails and return the thrown error.
-    static member Assert_ConfigLoad_Fails (configPath : string) : exn =
-        Assert.Throws<Sabota.ConfigJson.ConfigLoadException>(fun () -> Sabota.Config.loadConfig configPath |> ignore)
+    static member Assert_ConfigLoad_Fails (io : Sabota.Types.IO.IO) (configPath : string) : exn =
+        Assert.Throws<Sabota.ConfigJson.ConfigLoadException>(fun () -> Sabota.Config.loadConfigWithIO io configPath |> ignore)
 
     /// Assert that a config loading error contains the expected text.
     /// Returns the error for pipeline chaining.
@@ -1514,7 +1514,7 @@ type TestApp =
 
     /// Create a JSON config file with the specified fields and return its path.
     /// Returns the full path to the created config file.
-    static member CreateConfigFile(baseDir : string, fileName : string, testProject : string, solutionRoot : string, file : string option, directory : string option, categories : (string * bool) list, ?customMutations : (string * bool * Sabota.MutationTypes.MutationDefinition) list, ?timeoutSeconds : int) : string =
+    static member CreateConfigFile(io : Sabota.Types.IO.IO, baseDir : string, fileName : string, testProject : string, solutionRoot : string, file : string option, directory : string option, categories : (string * bool) list, ?customMutations : (string * bool * Sabota.MutationTypes.MutationDefinition) list, ?timeoutSeconds : int) : string =
         let escape = TestApp.escapeJsonString
         let categoriesJson =
             categories
@@ -1559,8 +1559,8 @@ type TestApp =
             "    }" +
             customMutationsJson + "\n" +
             "}"
-        let path = Path.Combine(baseDir, fileName)
-        File.WriteAllText(path, json)
+        let path = io.Path.Combine baseDir fileName
+        io.File.WriteAllText path json
         path
 
 

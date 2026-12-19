@@ -818,6 +818,9 @@ let CustomRecoveryMatchSitesAndStandaloneValueSource =
 /// Config file name used in config loading tests.
 let ConfigFileName = "sabota.json"
 
+/// Base directory used for virtual config-loading test paths.
+let ConfigTestBaseDirectory = @"C:\Projects\ConfigTest"
+
 /// Placeholder test-project path generated in a new config file.
 let ConfigTestProjectPlaceholder = "Path_To_UnitTest.fsproj"
 
