@@ -4,6 +4,9 @@ open System
 open System.IO
 open System.Xml.Linq
 open Xunit
+open Sabota.MutationCandidates
+open Sabota.MutationTypes
+open TestApp
 
 type InMemoryFileSystem = {
     IO : Sabota.Types.IO.IO
@@ -16,6 +19,7 @@ type IoMockObject = {
     InMemoryFileSystem : InMemoryFileSystem
     mutable Project : string
     mutable File : string array
+    mutable Mutations : Mutation list
 }
 
 /// Create an isolated filesystem whose files and directories are stored in memory.
@@ -123,7 +127,8 @@ let Create () : IoMockObject =
     let inMemoryFileSystem = createInMemoryFileSystem ()
     { InMemoryFileSystem = inMemoryFileSystem
       Project = String.Empty
-      File = [||] }
+      File = [||]
+      Mutations = [] }
 
 let AddDirectory directory (ioMock: IoMockObject) : IoMockObject =
     ioMock.InMemoryFileSystem.AddDirectory directory
@@ -157,6 +162,16 @@ let Assert_File_Content project file content (ioMock: IoMockObject) =
     let filePath = ioMock.InMemoryFileSystem.IO.Path.Combine projectDirectory file
     Assert.Equal(Some content, ioMock.InMemoryFileSystem.GetFileContent filePath)
 
+let Assert_File_Content_Contains project file expectedContent (ioMock: IoMockObject) =
+    let projectDirectory =
+        ioMock.InMemoryFileSystem.IO.Path.GetDirectoryName project
+        |> Option.defaultValue ""
+    let filePath = ioMock.InMemoryFileSystem.IO.Path.Combine projectDirectory file
+
+    match ioMock.InMemoryFileSystem.GetFileContent filePath with
+    | Some content -> Assert.Contains(expectedContent, content)
+    | None -> Assert.Fail($"Expected file content to be available: {filePath}")
+
 let Assert_File_Content_Not_Contains project file excludedContent (ioMock: IoMockObject) =
     let projectDirectory =
         ioMock.InMemoryFileSystem.IO.Path.GetDirectoryName project
@@ -172,4 +187,13 @@ let InitializeSource project (files: string array) (ioMock: IoMockObject) : IoMo
     ioMock.File <-
         files
         |> Array.map (fun file -> ioMock.InMemoryFileSystem.IO.Path.Combine Stub.TestSourceDirectory file)
+    ioMock
+
+let GenerateMutationList source (mutationKind: MutationKind) (ioMock: IoMockObject) : IoMockObject =
+    ioMock.Mutations <-
+        source
+        |> TestApp.parseSource
+        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories ioMock.File[0]
+        |> List.filter (fun candidate -> candidate.Kind = mutationKind)
+        |> List.map (Sabota.MuationDefinitions.enrich Map.empty)
     ioMock

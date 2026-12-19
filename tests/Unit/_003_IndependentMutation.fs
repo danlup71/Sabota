@@ -213,65 +213,47 @@ let ``12. when multiple files are copied to work folder, each maintains distinct
 
 [<Fact>]
 let ``13. when candidate is enriched, original and replacement are set from mutation kind`` () =
-    // Arrange
-    let source = "let flag = true"
-    let mutation = TestApp.GenerateMutation source Stub.TestFsName (BuiltIn BuiltInMutation.TrueToFalse)
-
+    // Arrange Act
+    TestApp.GenerateMutation "let flag = true" Stub.TestFsName (BuiltIn BuiltInMutation.TrueToFalse)
     // Assert
-    mutation
     |> TestApp.Assert_Enriched_Original "true"
     |> TestApp.Assert_Enriched_Replacement "false"
 
 [<Fact>]
 let ``14. when candidate is enriched, metadata fields are preserved`` () =
     // Arrange
-    let filePath = Stub.CustomFsName
-    let source = "let isEqual x y = x = y"
     let candidate =
-        source
+        "let isEqual x y = x = y"
         |> TestApp.parseSource
-        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories filePath
+        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories Stub.CustomFsName
         |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.EqualityToInequality)
 
     // Act
-    let mutation = enrich Map.empty candidate
-
+    candidate|> enrich Map.empty
+    
     // Assert
-    mutation |> TestApp.Assert_Enriched_Metadata_Preserved candidate
+    |> TestApp.Assert_Enriched_Metadata_Preserved candidate
 
 // --- ReturnListValueToEmpty mutation tests ---
 
 [<Fact>]
-let ``15. when ReturnListValueToEmpty mutation is applied, leading identifier is preserved`` () =
-    // Regression test: the F# compiler range for ArrayOrListComputed in indexed access
-    // may include a leading character before '[', causing the mutation to trim part of
-    // the preceding identifier (e.g., "returnCollection[0]" -> "returnCollectio[]").
+let ``15. when ReturnListValueToEmpty mutation is applied to a list argument, it becomes empty`` () =
+    // Keep a space before [0]: without it, the brackets are parsed as indexing rather than a list argument.
     // Arrange
-    let source = """
-    module TestModule
-    let returnCollection = ["item1"; "item2"]
-    let part = Some returnCollection[0]
-    """
     let ioMock =
         IoMock.Create()
         |> IoMock.InitializeSource Stub.TestProjectName [| Stub.TestFsName |]
         |> IoMock.AddDirectory Stub.TestSourceDirectory
-        |> IoMock.AddFileToPrj Stub.TestProjectContent [| source |]
-    let listToEmpty =
-        source
-        |> TestApp.parseSource
-        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories ioMock.File[0]
-        |> List.filter (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.ReturnListValueToEmpty)
+        |> IoMock.AddFileToPrj Stub.TestProjectContent [| Stub.ListArgumentSource |]
+        |> IoMock.GenerateMutationList Stub.ListArgumentSource (BuiltIn BuiltInMutation.ReturnListValueToEmpty)
 
-    // Assert - at least one candidate exists
-    Assert.True(listToEmpty.Length >= 1, "Expected at least one ReturnListValueToEmpty candidate")
+    // Act
+    ioMock.Mutations
+    |> List.head
+    |> applyMutationWithIO ioMock.InMemoryFileSystem.IO
 
-    // Act & Assert - apply each and verify identifier is preserved
-    for candidate in listToEmpty do
-        let mutation = enrich Map.empty candidate
-        applyMutationWithIO ioMock.InMemoryFileSystem.IO mutation
-        IoMock.Assert_File_Content_Not_Contains ioMock.Project Stub.TestFsName "returnCollectio[]" ioMock
-        ioMock.InMemoryFileSystem.AddFile ioMock.File[0] source
+    // Assert
+    IoMock.Assert_File_Content_Contains ioMock.Project Stub.TestFsName "returnCollection []" ioMock
 
 [<Fact>]
 let ``16. when ReturnListValueToEmpty mutation is applied on multiline source, leading identifier is preserved`` () =

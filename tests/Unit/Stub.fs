@@ -641,6 +641,12 @@ let NonExistentDirName = "no_dir"
 /// Test file name used in independent mutation tests.
 let TestFsName = "test.fs"
 
+/// Source fixture containing a function application with a list argument.
+let ListArgumentSource = """
+    module TestModule
+    let part = returnCollection [0]
+    """
+
 /// Source directory used in copy tests.
 let TestSourceDirectory = @"C:\Projects\Sample1"
 
