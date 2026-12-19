@@ -525,6 +525,39 @@ type TestApp =
             Assert.Equal(expected, category)
             category
 
+    /// Assert that built-in selector mappings are correct, distinct, and separate from the custom selector.
+    static member Assert_BuiltInMutationSelectorMappings (customSelectorName : string) (mappings : (MutationCategory * string) list) : unit =
+        mappings
+        |> List.iter (fun (category, expectedName) ->
+            Assert.Equal(expectedName, getMutationSelectorEnvironmentVariableName category))
+
+        let selectorNames = mappings |> List.map snd
+        Assert.Equal(selectorNames.Length, selectorNames |> List.distinct |> List.length)
+        Assert.DoesNotContain(customSelectorName, selectorNames)
+
+    /// Assert that custom mutation kinds use the expected category and selector.
+    static member Assert_CustomMutationKinds_UseSelector (expectedCategory : MutationCategory) (expectedSelector : string) (kinds : MutationKind list) : unit =
+        let categories = kinds |> List.map getCategory
+        Assert.All(categories, fun category -> Assert.Equal(expectedCategory, category))
+
+        categories
+        |> List.map getMutationSelectorEnvironmentVariableName
+        |> fun selectorNames -> Assert.All(selectorNames, fun selector -> Assert.Equal(expectedSelector, selector))
+
+    /// Assert that the built-in mutation kinds cover every case in their union type.
+    static member Assert_MutationKind_Count_MatchesDefinition (kinds : MutationKind list) : unit =
+        let definedKindCount = Microsoft.FSharp.Reflection.FSharpType.GetUnionCases(typeof<BuiltInMutation>).Length
+        Assert.Equal(definedKindCount, kinds.Length)
+
+    /// Assert that the mutation category type has exactly one more case than the built-in categories.
+    static member Assert_MutationCategory_Count_IncludesCustomCategory (categories : MutationCategory list) : unit =
+        let categoryCaseCount = Microsoft.FSharp.Reflection.FSharpType.GetUnionCases(typeof<MutationCategory>).Length
+        Assert.Equal(categoryCaseCount, categories.Length + 1)
+
+    /// Assert that mutation kinds map to the expected categories in order.
+    static member Assert_MutationCategories_Equal (expected : MutationCategory list) (actual : MutationCategory list) : unit =
+        Assert.Equal<MutationCategory list>(expected, actual)
+
     /// Assert that a MutationDefinition has non-empty Original and Replacement fields.
     /// Returns a function MutationDefinition -> MutationDefinition for pipeline chaining.
     static member Assert_Mutation_Definition_NonEmpty: MutationDefinition -> MutationDefinition =

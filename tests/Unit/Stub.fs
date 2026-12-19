@@ -22,6 +22,18 @@ let AllMutationCategories : MutationCategory list =
       ReturnListValue
       ControlFlow ]
 
+/// Built-in mutation categories and their selector environment-variable names.
+let BuiltInMutationSelectorEnvironmentVariableNames : (MutationCategory * string) list =
+    [ Equality, "SABOTA_EQUALITY"
+      RelationalBoundary, "SABOTA_RELATIONAL_BOUNDARY"
+      RelationalReversal, "SABOTA_RELATIONAL_REVERSAL"
+      Boolean, "SABOTA_BOOLEAN"
+      Arithmetic, "SABOTA_ARITHMETIC"
+      Conditional, "SABOTA_CONDITIONAL"
+      Option, "SABOTA_OPTION"
+      ReturnListValue, "SABOTA_RETURN_LIST_VALUE"
+      ControlFlow, "SABOTA_CONTROL_FLOW" ]
+
 /// All built-in MutationKind values for test consistency checks.
 let AllMutationKinds : MutationKind list =
     [ EqualityToInequality
