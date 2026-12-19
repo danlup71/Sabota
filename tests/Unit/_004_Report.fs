@@ -433,9 +433,9 @@ let ``20. when a union case mutation is previewed, surrounding parentheses and p
 let ``21. equality mutation reports retain operator identity and operator-level previews`` () =
     let source = "module TestModule\nlet isEqual x y = x = y\nlet isNotEqual x y = x <> y\n"
     let candidates =
-        TestApp.parseSource source
-        |> findMutationCandidates Stub.AllMutationCategories "test.fs"
-        |> List.map (enrich Map.empty)
+        TestApp.GenerateMutations source "test.fs"
+            [ BuiltIn BuiltInMutation.EqualityToInequality
+              BuiltIn BuiltInMutation.InequalityToEquality ]
 
     let expectedMutations =
         [ BuiltInMutation.EqualityToInequality, "=", "<>"
@@ -467,10 +467,7 @@ let ``21. equality mutation reports retain operator identity and operator-level 
 let ``22. Option mutation reports retain candidate identity and whole expression previews`` () =
     let source = "let nested value = Some (Some value)"
     let candidate =
-        TestApp.parseSource source
-        |> findMutationCandidates Stub.AllMutationCategories "test.fs"
-        |> List.map (enrich Map.empty)
-        |> List.filter (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.SomeToNone)
+        TestApp.GenerateMutations source "test.fs" [ BuiltIn BuiltInMutation.SomeToNone ]
         |> List.maxBy (fun candidate -> candidate.Range.EndColumn - candidate.Range.StartColumn)
     let result =
         createMutationResult candidate source
@@ -495,10 +492,7 @@ let ``22. Option mutation reports retain candidate identity and whole expression
 let ``23. ReturnListValue reports retain candidate identity and original list previews`` () =
     let source = "let returnValues value = [value]"
     let candidate =
-        TestApp.parseSource source
-        |> findMutationCandidates Stub.AllMutationCategories "test.fs"
-        |> List.map (enrich Map.empty)
-        |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.ReturnListValueToEmpty)
+        TestApp.GenerateMutation source "test.fs" (BuiltIn BuiltInMutation.ReturnListValueToEmpty)
     let result =
         createMutationResult candidate source
             { Status = Survived
@@ -523,9 +517,9 @@ let ``24. ControlFlow reports retain candidate identity and condition previews``
         "let condition value = if value then 1 else 0\n"
         + "let negated value = if not value then 1 else 0"
     let candidates =
-        TestApp.parseSource source
-        |> findMutationCandidates Stub.AllMutationCategories "test.fs"
-        |> List.map (enrich Map.empty)
+        TestApp.GenerateMutations source "test.fs"
+            [ BuiltIn BuiltInMutation.ConditionToNotCondition
+              BuiltIn BuiltInMutation.NotConditionToCondition ]
 
     let assertReport mutationKind original replacement sourceLine mutationPreview =
         let candidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn mutationKind)

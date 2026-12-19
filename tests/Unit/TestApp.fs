@@ -597,6 +597,11 @@ type TestApp =
             Assert.DoesNotContain(excluded, actual)
             actual
 
+    /// Assert that an operation throws an ArgumentException containing each expected message fragment.
+    static member Assert_ThrowErrors (operation : unit -> 'T) (expectedMessages : string list) : unit =
+        let error = Assert.Throws<ArgumentException>(fun () -> operation() |> ignore)
+        expectedMessages |> List.iter (fun expected -> Assert.Contains(expected, error.Message))
+
     /// Assert that a MutationResult has the expected MutationId.
     /// Returns a function MutationResult -> MutationResult for pipeline chaining.
     static member Assert_MutationResult_MutationId_Equal (expected : int) : MutationResult -> MutationResult =
@@ -675,6 +680,42 @@ type TestApp =
         Assert.Contains(preview, result.PreviewOriginal)
         result
 
+    /// Verify that rewritten candidate locations have the expected activation IDs.
+    static member Assert_ActivationIds (expected : int list) (rewrittenFile : Sabota.DiagnosticTypes.RewrittenSourceWithLocations) : unit =
+        Assert.Equal<int list>(expected, rewrittenFile.CandidateLocations |> List.map _.ActivationId)
+
+    /// Assert that a diagnostic at a rewritten candidate location is attributed to that candidate.
+    static member Assert_Diagnostic
+        (sourceMap : Sabota.DiagnosticTypes.RewrittenMutationSourceMap)
+        (location : Sabota.DiagnosticTypes.RewrittenCandidateLocation)
+        : unit =
+        let prefix = sourceMap.RewrittenSource.Source.Substring(0, location.StartOffset)
+        let line = prefix |> Seq.filter ((=) '\n') |> Seq.length |> (+) 1
+        let column = location.StartOffset - prefix.LastIndexOf('\n')
+        let diagnostic : Sabota.CompilerDiagnosticsTypes.CompilerDiagnostic =
+            { FilePath = sourceMap.File
+              StartLine = line
+              StartColumn = column
+              EndLine = None
+              EndColumn = None
+              Severity = "error"
+              Code = "FS0001"
+              Message = "Candidate branch has an incompatible type."
+              RawText = $"{sourceMap.File}({line},{column}): error FS0001: Candidate branch has an incompatible type." }
+
+        let attribution =
+            Sabota.Diagnostic.attributeCompilerDiagnostic Environment.CurrentDirectory [ sourceMap ] diagnostic
+
+        Assert.Equal(Sabota.CompilerDiagnosticsTypes.AttributedToCandidate location.ActivationId, attribution)
+
+    /// Assert that a rewritten candidate location's generated expression contains the expected text.
+    static member Assert_locationExpression
+        (location : Sabota.DiagnosticTypes.RewrittenCandidateLocation)
+        (expected : string)
+        (rewrittenFile : Sabota.DiagnosticTypes.RewrittenSourceWithLocations)
+        : unit =
+        let generatedExpression = location.GetGeneratedExpression rewrittenFile.Source
+        Assert.Contains(expected, generatedExpression)
 
     /// Assert that the candidates list contains exactly one mutation of the given Kind.
     /// Returns a function Mutation list -> Mutation list for pipeline chaining.
@@ -747,6 +788,15 @@ type TestApp =
             |> Async.RunSynchronously
         parseResult.ParseTree
 
+    /// Assert that rewritten F# source parses without diagnostics.
+    static member Assert_CanParse (rewrittenSource : string) (file : string) : unit =
+        let parsingOptions =
+            { FSharpParsingOptions.Default with SourceFiles = [| file |] }
+        let parseResult =
+            sourceParser.ParseFile(file, SourceText.ofString rewrittenSource, parsingOptions)
+            |> Async.RunSynchronously
+        Assert.Empty(parseResult.Diagnostics)
+
     /// Generate the enriched mutation of the requested kind from source text.
     static member GenerateMutation (source : string) (file : string) (mutationKind : MutationKind) : Mutation =
         source
@@ -754,6 +804,14 @@ type TestApp =
         |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories file
         |> List.find (fun candidate -> candidate.Kind = mutationKind)
         |> Sabota.MuationDefinitions.enrich Map.empty
+
+    /// Generate enriched mutations of the requested kinds from source text.
+    static member GenerateMutations (source : string) (file : string) (mutationKinds : MutationKind list) : Mutation list =
+        source
+        |> TestApp.parseSource
+        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories file
+        |> List.filter (fun candidate -> List.contains candidate.Kind mutationKinds)
+        |> List.map (Sabota.MuationDefinitions.enrich Map.empty)
 
     /// Assert that a file's content contains the expected substring.
     /// Returns a function string -> string for pipeline chaining (string is the file path).

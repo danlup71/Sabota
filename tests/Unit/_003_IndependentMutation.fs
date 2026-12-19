@@ -2,7 +2,6 @@ module Tests._003_IndependentMutation
 
 open System
 open System.IO
-open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.Text
 open Sabota.MutationTypes
 open Sabota.Diagnostic
@@ -316,12 +315,8 @@ let ``18. when custom candidate source ranges partially overlap, mutation rewrit
                       createCustomCandidate "overlap.fs" "alpha-beta" 2 "BetaToSecond" "-beta" "second" ] } ]
         |> List.head
 
-    // Act
-    let error = Assert.Throws<ArgumentException>(fun () -> applyCustomMutations batchFile |> ignore)
-
     // Assert
-    Assert.Contains("overlap", error.Message)
-    Assert.Contains("cannot be combined", error.Message)
+    TestApp.Assert_ThrowErrors (fun () -> applyCustomMutations batchFile) [ "overlap"; "cannot be combined" ]
 
 [<Fact>]
 let ``19. nested-site mutation rejects crossing ranges separated by a nested range`` () =
@@ -330,12 +325,8 @@ let ``19. nested-site mutation rejects crossing ranges separated by a nested ran
         createBatchFileWithFakeMutationRanges "crossing-nested-sites.fs" "abcdefghijklmnop"
             [ (1, 0, 10); (2, 2, 3); (3, 5, 12) ]
 
-    // Act
-    let error = Assert.Throws<ArgumentException>(fun () -> applyBuiltInMutations batchFile |> ignore)
-
     // Assert
-    Assert.Contains("1 and 3", error.Message)
-    Assert.Contains("crossing-nested-sites.fs", error.Message)
+    TestApp.Assert_ThrowErrors (fun () -> applyBuiltInMutations batchFile) [ "1 and 3"; "crossing-nested-sites.fs" ]
 
 [<Fact>]
 let ``20. nested-site mutation rejects identical ranges`` () =
@@ -343,12 +334,8 @@ let ``20. nested-site mutation rejects identical ranges`` () =
     let batchFile =
         createBatchFileWithFakeMutationRanges "identical-nested-sites.fs" "abcdefgh" [ (7, 1, 5); (9, 1, 5) ]
 
-    // Act
-    let error = Assert.Throws<ArgumentException>(fun () -> applyBuiltInMutations batchFile |> ignore)
-
     // Assert
-    Assert.Contains("7 and 9", error.Message)
-    Assert.Contains("identical-nested-sites.fs", error.Message)
+    TestApp.Assert_ThrowErrors (fun () -> applyBuiltInMutations batchFile) [ "7 and 9"; "identical-nested-sites.fs" ]
 
 [<Fact>]
 let ``21. nested-site mutation allows nested shared boundaries and disjoint ranges`` () =
@@ -388,31 +375,24 @@ let ``22. nested-site mutation preserves exact output for nested and disjoint si
 [<InlineData("\n")>]
 [<InlineData("\r\n")>]
 let ``23. nested-site mutation preserves exact multiline output and source line endings`` (newline: string) =
+    // Arrange
     let file = "nested-multiline-sites.fs"
     let source = $"first +{newline}    second"
     let parentRange = Range.mkRange file (Position.mkPos 1 0) (Position.mkPos 2 10)
     let childRange = Range.mkRange file (Position.mkPos 2 4) (Position.mkPos 2 10)
-    let createCandidate id range original replacement : Mutation =
-        { Id = id
-          Kind = BuiltIn BuiltInMutation.ReturnListValueToEmpty
-          File = file
-          Range = range
-          MutationSiteRange = Some range
-          CustomMatchClauseContext = None
-          CustomUnionTypeName = None
-          Original = original
-          Replacement = replacement
-          SurvivorInterpretation = "The tests did not detect the ReturnListValue mutation." }
     let batchFile =
         assignActivationIds
             [ { File = file
                 Source = source
                 Candidates =
-                    [ createCandidate 1 parentRange source "mutated-1"
-                      createCandidate 2 childRange "second" "mutated-2" ] } ]
+                    [ fakeCandidate file 1 parentRange source "mutated-1"
+                      fakeCandidate file 2 childRange "second" "mutated-2" ] } ]
         |> List.head
 
+    // Act
     let rewrittenSource = applyBuiltInMutations batchFile
+
+    // Assert
     let selector = getMutationSelectorEnvironmentVariableName ReturnListValue
     let expectedSource =
         $"(if System.Environment.GetEnvironmentVariable(\"{selector}\") = \"1\" then{newline}    (mutated-1){newline} else{newline}    (first +{newline}        (if System.Environment.GetEnvironmentVariable(\"{selector}\") = \"2\" then (mutated-2) else (second))))"
@@ -423,86 +403,48 @@ let ``23. nested-site mutation preserves exact multiline output and source line 
 [<InlineData("\n")>]
 [<InlineData("\r\n")>]
 let ``24. custom mutation preserves exact multiline alternatives and their source locations`` (newline: string) =
+    // Arrange
     let file = "custom-multiline-alternatives.fs"
     let source = $"alpha +{newline}    beta"
     let siteRange = Range.mkRange file (Position.mkPos 1 0) (Position.mkPos 2 8)
-    let createCandidate id name replacement : Mutation =
-        { Id = id
-          Kind = MutationKind.Custom name
-          File = file
-          Range = siteRange
-          MutationSiteRange = Some siteRange
-          CustomMatchClauseContext = None
-          CustomUnionTypeName = Some "Product.Choice"
-          Original = source
-          Replacement = replacement
-          SurvivorInterpretation = "The tests did not detect the custom mutation." }
-    let candidates =
-        [ createCandidate 1 "AlphaToBeta" "beta"
-          createCandidate 2 "BetaToGamma" "gamma" ]
+    let candidates = [ fakeCustomCandidate file 1 siteRange "AlphaToBeta" "Product.Choice" source "beta"
+                       fakeCustomCandidate file 2 siteRange "BetaToGamma" "Product.Choice" source "gamma" ]
+
+    // Act
     let batchFile = assignActivationIds [ { File = file; Source = source; Candidates = candidates } ] |> List.head
-
     let rewrittenFile = applyCustomMutations batchFile
-    let selector = getMutationSelectorEnvironmentVariableName MutationCategory.Custom
-    let expectedSource =
-        $"(if System.Environment.GetEnvironmentVariable(\"{selector}\") = \"1\" then{newline}    (beta){newline} else if System.Environment.GetEnvironmentVariable(\"{selector}\") = \"2\" then{newline}    (gamma){newline} else{newline}    (alpha +{newline}        beta))"
-    Assert.Equal(expectedSource, rewrittenFile.Source)
-    Assert.Equal<int list>([ 1; 2 ], rewrittenFile.CandidateLocations |> List.map _.ActivationId)
 
-    let error = Assert.Throws<ArgumentException>(fun () -> applyBuiltInMutations batchFile |> ignore)
-    Assert.Contains("Custom", error.Message)
-    Assert.Contains("applyCustomMutations", error.Message)
+    // Assert
+    let selector = getMutationSelectorEnvironmentVariableName MutationCategory.Custom
+    Assert.Equal($"(if System.Environment.GetEnvironmentVariable(\"{selector}\") = \"1\" then{newline}    (beta){newline} else if System.Environment.GetEnvironmentVariable(\"{selector}\") = \"2\" then{newline}    (gamma){newline} else{newline}    (alpha +{newline}        beta))"
+                 , rewrittenFile.Source)
+    TestApp.Assert_ActivationIds [ 1; 2 ] rewrittenFile
+    TestApp.Assert_ThrowErrors (fun () -> applyBuiltInMutations batchFile) [ "Custom"; "applyCustomMutations" ]
 
     let sourceMap = { File = file; RewrittenSource = rewrittenFile }
     for location in rewrittenFile.CandidateLocations do
-        let generatedExpression = rewrittenFile.Source.Substring(location.StartOffset, location.EndOffset - location.StartOffset)
         let expectedReplacement = if location.ActivationId = 1 then "beta" else "gamma"
-        Assert.Contains(expectedReplacement, generatedExpression)
-
-        let prefix = rewrittenFile.Source.Substring(0, location.StartOffset)
-        let line = prefix |> Seq.filter ((=) '\n') |> Seq.length |> (+) 1
-        let column = location.StartOffset - prefix.LastIndexOf('\n')
-        let diagnostic: CompilerDiagnostic =
-            { FilePath = file
-              StartLine = line
-              StartColumn = column
-              EndLine = None
-              EndColumn = None
-              Severity = "error"
-              Code = "FS0001"
-              Message = "Candidate branch has an incompatible type."
-              RawText = "custom-multiline-alternatives.fs(1,1): error FS0001: Candidate branch has an incompatible type." }
-
-        Assert.Equal(AttributedToCandidate location.ActivationId, attributeCompilerDiagnostic Environment.CurrentDirectory [ sourceMap ] diagnostic)
+        TestApp.Assert_locationExpression location expectedReplacement rewrittenFile
+        TestApp.Assert_Diagnostic sourceMap location
 
 [<Fact>]
 let ``25. when Boolean candidates are discovered from source, rewrite selectors are valid F#`` () =
     // Arrange
     let file = Stub.TestFsName
     let source = "module TestModule\r\nlet first = true\r\nlet second = false"
-    let candidates =
-        TestApp.parseSource source
-        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories file
-        |> List.filter (fun candidate ->
-            candidate.Kind = BuiltIn BuiltInMutation.TrueToFalse
-            || candidate.Kind = BuiltIn BuiltInMutation.FalseToTrue)
-        |> List.map (enrich Map.empty)
-    let batchFile =
-        assignActivationIds [ { File = file; Source = source; Candidates = candidates } ]
-        |> List.head
+    let candidates = TestApp.GenerateMutations source file
+                        [ BuiltIn BuiltInMutation.TrueToFalse
+                          BuiltIn BuiltInMutation.FalseToTrue ]
 
     // Act
+    let batchFile = assignActivationIds [ { File = file; Source = source; Candidates = candidates } ]
+                    |> List.head
     let rewrittenSource = applyBuiltInMutations batchFile
 
     // Assert
     Assert.Contains("then (false) else (true)", rewrittenSource)
     Assert.Contains("then (true) else (false)", rewrittenSource)
-
-    let parsingOptions = { FSharpParsingOptions.Default with SourceFiles = [| file |] }
-    let parseResult =
-        FSharpChecker.Create().ParseFile(file, SourceText.ofString rewrittenSource, parsingOptions)
-        |> Async.RunSynchronously
-    Assert.Empty(parseResult.Diagnostics)
+    TestApp.Assert_CanParse rewrittenSource file
 
 let ``26. equality candidates guard whole comparisons and preserve original behavior for other selectors`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
@@ -567,9 +509,7 @@ let ``27. overlapping equality mutation-site ranges fail clearly`` () =
                 Candidates = [ equalityCandidate; conflictingCandidate ] } ]
         |> List.head
 
-    let error = Assert.Throws<ArgumentException>(fun () -> applyBuiltInMutations batchFile |> ignore)
-
-    Assert.Contains("overlap", error.Message)
+    TestApp.Assert_ThrowErrors (fun () -> applyBuiltInMutations batchFile) [ "overlap" ]
 
 let ``28. nested Conditional selectors change only their selected operator and preserve short-circuiting`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
@@ -725,27 +665,14 @@ let ``32. custom rewrite locations map generated selector ranges to unique runti
     let rewrittenFile = applyCustomMutations batchFile
     let sourceMap = { File = file; RewrittenSource = rewrittenFile }
 
-    Assert.Equal<int list>([ 1; 2 ], rewrittenFile.CandidateLocations |> List.map _.ActivationId)
+    TestApp.Assert_ActivationIds [ 1; 2 ] rewrittenFile
 
     for location in rewrittenFile.CandidateLocations do
-        let generatedExpression = rewrittenFile.Source.Substring(location.StartOffset, location.EndOffset - location.StartOffset)
-        Assert.Contains($"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{location.ActivationId}\"", generatedExpression)
-
-        let prefix = rewrittenFile.Source.Substring(0, location.StartOffset)
-        let line = prefix |> Seq.filter ((=) '\n') |> Seq.length |> (+) 1
-        let column = location.StartOffset - prefix.LastIndexOf('\n')
-        let diagnostic: CompilerDiagnostic =
-            { FilePath = file
-              StartLine = line
-              StartColumn = column
-              EndLine = None
-              EndColumn = None
-              Severity = "error"
-              Code = "FS0001"
-              Message = "Candidate branch has an incompatible type."
-              RawText = "custom-source-map.fs(1,1): error FS0001: Candidate branch has an incompatible type." }
-
-        Assert.Equal(AttributedToCandidate location.ActivationId, attributeCompilerDiagnostic Environment.CurrentDirectory [ sourceMap ] diagnostic)
+        TestApp.Assert_locationExpression
+            location
+            $"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{location.ActivationId}\""
+            rewrittenFile
+        TestApp.Assert_Diagnostic sourceMap location
 
     let firstLocation = rewrittenFile.CandidateLocations.Head
     let ambiguousSourceMap =
@@ -783,27 +710,12 @@ let ``33. custom candidates sharing a source range keep separate selector and di
 
     Assert.Contains("GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"1\" then (beta)", rewrittenFile.Source)
     Assert.Contains("GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"2\" then (gamma)", rewrittenFile.Source)
-    Assert.Equal<int list>([ 1; 2 ], rewrittenFile.CandidateLocations |> List.map _.ActivationId)
+    TestApp.Assert_ActivationIds [ 1; 2 ] rewrittenFile
 
     for location in rewrittenFile.CandidateLocations do
-        let generatedExpression = rewrittenFile.Source.Substring(location.StartOffset, location.EndOffset - location.StartOffset)
-        let prefix = rewrittenFile.Source.Substring(0, location.StartOffset)
-        let line = prefix |> Seq.filter ((=) '\n') |> Seq.length |> (+) 1
-        let column = location.StartOffset - prefix.LastIndexOf('\n')
-        let diagnostic: CompilerDiagnostic =
-            { FilePath = file
-              StartLine = line
-              StartColumn = column
-              EndLine = None
-              EndColumn = None
-              Severity = "error"
-              Code = "FS0001"
-              Message = "Candidate branch has an incompatible type."
-              RawText = $"custom-same-range.fs({line},{column}): error FS0001: Candidate branch has an incompatible type." }
-
         let expectedReplacement = if location.ActivationId = 1 then "beta" else "gamma"
-        Assert.Contains($"then ({expectedReplacement}", generatedExpression)
-        Assert.Equal(AttributedToCandidate location.ActivationId, attributeCompilerDiagnostic Environment.CurrentDirectory [ sourceMap ] diagnostic)
+        TestApp.Assert_locationExpression location $"then ({expectedReplacement}" rewrittenFile
+        TestApp.Assert_Diagnostic sourceMap location
 
     let firstGuardOffset = rewrittenFile.Source.IndexOf("if System.Environment.GetEnvironmentVariable", StringComparison.Ordinal)
     let guardPrefix = rewrittenFile.Source.Substring(0, firstGuardOffset)
@@ -2449,18 +2361,16 @@ let ``54. crossing Arithmetic mutation-site ranges fail clearly`` () =
                   withMutationSiteRange timesCandidate 27 31 ] } ]
     let batchFile = assignActivationIds discoveries |> List.head
 
-    let error = Assert.Throws<ArgumentException>(fun () -> applyBuiltInMutations batchFile |> ignore)
-
-    Assert.Contains("overlap", error.Message)
+    TestApp.Assert_ThrowErrors (fun () -> applyBuiltInMutations batchFile) [ "overlap" ]
 
 [<Fact>]
 let ``55. crossing Conditional mutation-site ranges fail clearly`` () =
     let file = "crossing-conditional.fs"
     let source = "let combine left middle right = left && middle || right"
     let candidates =
-        TestApp.parseSource source
-        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories file
-        |> List.map (enrich Map.empty)
+        TestApp.GenerateMutations source file
+            [ BuiltIn BuiltInMutation.AndToOr
+              BuiltIn BuiltInMutation.OrToAnd ]
 
     let andCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.AndToOr)
     let orCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.OrToAnd)
@@ -2478,10 +2388,7 @@ let ``55. crossing Conditional mutation-site ranges fail clearly`` () =
                   withMutationSiteRange orCandidate (andStart + 1) source.Length ] } ]
     let batchFile = assignActivationIds discoveries |> List.head
 
-    let error = Assert.Throws<ArgumentException>(fun () -> applyBuiltInMutations batchFile |> ignore)
-
-    Assert.Contains("Conditional", error.Message)
-    Assert.Contains("overlap", error.Message)
+    TestApp.Assert_ThrowErrors (fun () -> applyBuiltInMutations batchFile) [ "Conditional"; "overlap" ]
 
 let ``56. nested Option selectors change only their selected Some construction`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()

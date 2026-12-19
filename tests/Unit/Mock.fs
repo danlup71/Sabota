@@ -10,6 +10,8 @@ open Sabota.MutationTypes
 open Sabota.WorkspaceTypes
 open Sabota.Discovery
 open Sabota.MutatorTypes
+open Sabota.DiagnosticTypes
+open Sabota.CompilerDiagnosticsTypes
 open Sabota.Files
 open Sabota.FilesTypes
 open Sabota.Performance
@@ -57,6 +59,38 @@ let createCustomCandidate (file: string) (source: string) (id: int) (name: strin
       MutationSiteRange = None
       CustomMatchClauseContext = None
       CustomUnionTypeName = Some "Product.Choice"
+      Original = original
+      Replacement = replacement
+      SurvivorInterpretation = "The tests did not detect the custom mutation." }
+
+let fakeCandidate (file: string) (id: int) (range: range) (original: string) (replacement: string) : Mutation =
+    { Id = id
+      Kind = BuiltIn BuiltInMutation.ReturnListValueToEmpty
+      File = file
+      Range = range
+      MutationSiteRange = Some range
+      CustomMatchClauseContext = None
+      CustomUnionTypeName = None
+      Original = original
+      Replacement = replacement
+      SurvivorInterpretation = "The tests did not detect the ReturnListValue mutation." }
+
+let fakeCustomCandidate
+    (file: string)
+    (id: int)
+    (range: range)
+    (name: string)
+    (customUnionTypeName: string)
+    (original: string)
+    (replacement: string)
+    : Mutation =
+    { Id = id
+      Kind = MutationKind.Custom name
+      File = file
+      Range = range
+      MutationSiteRange = Some range
+      CustomMatchClauseContext = None
+      CustomUnionTypeName = Some customUnionTypeName
       Original = original
       Replacement = replacement
       SurvivorInterpretation = "The tests did not detect the custom mutation." }
