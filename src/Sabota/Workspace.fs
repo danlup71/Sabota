@@ -184,7 +184,10 @@ let private createCustomMutationBuildFailureResult (context: CustomMutationBuild
             else
                 None))
 
-let private triageCustomMutationBuildFailure (context: CustomMutationBuildContext) (activeRuntimeIndexes: ActivationId list) attributions : Result<CustomFailureTriage, string> =
+let private resolveCustomMutationBuildFailures
+    (context: CustomMutationBuildContext)
+    (activeRuntimeIndexes: ActivationId list)
+    attributions : Result<ResolvedCustomMutationBuildFailures, string> =
     let mappedRuntimeIndexes =
         attributions
         |> List.choose (fun (_, attribution) ->
@@ -225,16 +228,19 @@ let private triageCustomMutationBuildFailure (context: CustomMutationBuildContex
             { ExcludedRuntimeIndexes = mappedRuntimeIndexes
               Failures = failures }
 
-let private addCustomMutationFailureTriage (context: CustomMutationBuildContext) (progress: CustomRecoveryProgress) (triage: CustomFailureTriage) =
+let private applyCustomMutationBuildFailuresToRecovery
+    (context: CustomMutationBuildContext)
+    (progress: CustomRecoveryProgress)
+    (resolvedFailures: ResolvedCustomMutationBuildFailures) =
     let failures =
-        triage.Failures
+        resolvedFailures.Failures
         |> List.filter (fun failure -> not (List.contains failure.RuntimeIndex progress.FailedRuntimeIndexes))
     let newFailedResults = failures |> List.choose (createCustomMutationBuildFailureResult context)
 
     { progress with
         ActiveRuntimeIndexes =
             progress.ActiveRuntimeIndexes
-            |> List.filter (fun index -> not (List.contains index triage.ExcludedRuntimeIndexes))
+            |> List.filter (fun index -> not (List.contains index resolvedFailures.ExcludedRuntimeIndexes))
         FailedRuntimeIndexes = progress.FailedRuntimeIndexes @ (failures |> List.map _.RuntimeIndex)
         FailedResults = progress.FailedResults @ newFailedResults }
 
@@ -257,14 +263,14 @@ and private handleCustomMutationBuildFailure (io: IO) (context: CustomMutationBu
     match validateCustomCompilerFailure io context.WorkFolder progress.ActiveRuntimeIndexes sourceMaps buildResult with
     | Result.Error error -> Result.Error error
     | Result.Ok attributions ->
-        match triageCustomMutationBuildFailure context progress.ActiveRuntimeIndexes attributions with
+        match resolveCustomMutationBuildFailures context progress.ActiveRuntimeIndexes attributions with
         | Result.Error reason ->
             let output = capturedBuildOutput buildResult
-            Result.Error $"Custom mutation build failures could not be safely triaged: {reason}{Environment.NewLine}{output}"
-        | Result.Ok triage ->
-            let nextProgress = addCustomMutationFailureTriage context progress triage
+            Result.Error $"Custom mutation build failures could not be safely associated with candidates: {reason}{Environment.NewLine}{output}"
+        | Result.Ok resolvedFailures ->
+            let nextProgress = applyCustomMutationBuildFailuresToRecovery context progress resolvedFailures
             if nextProgress.ActiveRuntimeIndexes = progress.ActiveRuntimeIndexes then
-                Result.Error "Custom mutation diagnostic triage did not exclude any active candidate; stopping to avoid a repeated build."
+                Result.Error "Custom mutation diagnostics did not exclude any active candidate; stopping to avoid a repeated build."
             else
                 rebuildCustomMutationBatchAndContinueRecovery io context nextProgress
 

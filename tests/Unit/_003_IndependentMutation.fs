@@ -574,486 +574,317 @@ let ``31. custom candidates sharing a source range keep separate selector and di
     TestApp.Assert_Diagnostic_At_Offset (AttributedToCandidate 1) sourceMap unmatchedParenthesisOffset
 
 [<Fact>]
-let ``32. custom batch returns a clear error for unsupported partial range overlaps`` () =
+let ``32. custom batch rejects nested candidate ranges before building`` () =
     // Arrange
-    let workspace = createInMemoryCustomRecoveryTestWorkspace ()
+    let ioMock = IoMock.Create()
     let source = "module Use\n\nlet value = alpha beta"
-    let candidates =
-        [ createCustomCandidate workspace.SourceFile source 1 "AlphaBetaToGamma" "alpha beta" "gamma"
-          createCustomCandidate workspace.SourceFile source 2 "AlphaToDelta" "alpha" "delta" ]
-    let batchFiles =
-        assignActivationIds [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
+    let candidates =  [ createCustomCandidate Stub.CustomMutationBatchSourceFile source 1 "AlphaBetaToGamma" "alpha beta" "gamma"
+                        createCustomCandidate Stub.CustomMutationBatchSourceFile source 2 "AlphaToDelta" "alpha" "delta" ]
+    let batchFiles = assignActivationIds
+                        [ { File = Stub.CustomMutationBatchSourceFile; Source = source; Candidates = candidates } ]
 
-    try
-        // Act
-        let result =
-            buildCustomMutationBatchUntilCompilesWithIO
-                workspace.IO
-                (fun _ _ _ _ -> failwith "The compiler must not run when mutation-site ranges overlap.")
-                workspace.SolutionRoot
-                workspace.WorkFolder
-                workspace.WorkSolutionDir
-                workspace.TestProject
-                60
-                batchFiles
-                (instrumentCreateTimeCollector ())
+    // Act
+    let result =
+        buildCustomMutationBatchUntilCompilesWithIO
+            ioMock.InMemoryFileSystem.IO
+            (fun _ _ _ _ -> failwith "The compiler must not run when mutation-site ranges overlap.")
+            Stub.TestSourceDirectory
+            Stub.TestWorkFolder
+            Stub.TestWorkFolder
+            Stub.TestProjectName
+            Stub.DefaultTestTimeoutSeconds
+            batchFiles
+            (instrumentCreateTimeCollector ())
 
-        // Assert
-        match result with
-        | Result.Ok _ -> Assert.Fail("Expected a partial overlap error before building the custom batch.")
-        | Result.Error error ->
-            Assert.Contains("could not be applied safely", error)
-            Assert.Contains("overlap", error)
-    finally
-        cleanCustomRecoveryTestWorkspace workspace
+    // Assert
+    match result with
+    | Result.Ok _ -> Assert.Fail("Expected a nested range error before building the custom batch.")
+    | Result.Error error ->
+        Assert.Contains("could not be applied safely", error)
+        Assert.Contains("overlap", error)
 
 [<Fact>]
 let ``33. custom recovery removes only implicated candidates as later diagnostics surface`` () =
     // Arrange
     let workspace = createInMemoryCustomRecoveryTestWorkspace ()
-    let source =
-        String.concat Environment.NewLine
-            ([ "module Use"; ""; "open Product"; ""; "let first = Alpha"; "let second = Beta" ]
-             @ List.replicate 40 ""
-             @ [ "let third = Gamma" ])
     let candidates =
-        [ createCustomCandidate workspace.SourceFile source 1 "AlphaToMissing" "Alpha" "MissingAlpha"
-          createCustomCandidate workspace.SourceFile source 2 "BetaToMissing" "Beta" "MissingBeta"
-          createCustomCandidate workspace.SourceFile source 3 "GammaToMissing" "Gamma" "MissingGamma" ]
-        |> List.map (fun candidate ->
-            let unionTypeName = if candidate.Id = 3 then "Product.SecondChoice" else "Product.Choice"
-            { candidate with CustomUnionTypeName = Some unionTypeName })
-    let batchFiles = assignActivationIds [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
+        [ createCustomCandidate workspace.SourceFile Stub.CustomRecoveryThreeMutationSitesSource 1 "AlphaToMissing" "Alpha" "MissingAlpha"
+          createCustomCandidate workspace.SourceFile Stub.CustomRecoveryThreeMutationSitesSource 2 "BetaToMissing" "Beta" "MissingBeta"
+          createCustomCandidate workspace.SourceFile Stub.CustomRecoveryThreeMutationSitesSource 3 "GammaToMissing" "Gamma" "MissingGamma" ]
+        |> List.map setCustomUnionTypeNameForCandidate
+    let batchFiles = assignActivationIds
+                        [ { File = workspace.SourceFile;Source = Stub.CustomRecoveryThreeMutationSitesSource; Candidates = candidates } ]
     let attempts = ResizeArray<int list>()
     let workFile = workspace.IO.Path.Combine workspace.WorkSolutionDir "Use.fs"
-
-    let buildBatch _testProject _workingDirectory _timeoutSeconds _collector =
-        let generatedSource = workspace.IO.File.ReadAllText workFile
-        let activeRuntimeIndexes =
+    let buildBatch =
+        createCustomRecoveryBuildBatch
+            workspace
+            workFile
+            attempts
             [ 1; 2; 3 ]
-            |> List.filter (fun runtimeIndex ->
-                generatedSource.Contains($"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\"", StringComparison.Ordinal))
-        attempts.Add activeRuntimeIndexes
+            [ { ActiveRuntimeIndexes = [ 1; 2; 3 ]; Outcome = CustomRecoveryBuildFailsAt [ 1 ] }
+              { ActiveRuntimeIndexes = [ 2; 3 ]; Outcome = CustomRecoveryBuildFailsAt [ 2 ] }
+              { ActiveRuntimeIndexes = [ 3 ]; Outcome = CustomRecoveryBuildSucceeds } ]
 
-        let success: RunnerBatchResult =
-            { Failure = None
-              StandardOutput = ""
-              StandardError = ""
-              Diagnostics = [] }
+    // Act
+    let result =
+        buildCustomMutationBatchUntilCompilesWithIO
+            workspace.IO
+            buildBatch
+            workspace.SolutionRoot
+            workspace.WorkFolder
+            workspace.WorkSolutionDir
+            workspace.TestProject
+            60
+            batchFiles
+            (instrumentCreateTimeCollector ())
 
-        let failAt runtimeIndexes =
-            let diagnostics = runtimeIndexes |> List.map (customDiagnosticForRuntimeIndex workspace)
-            { Failure = Some RunnerOutcome.OutcomeBuildFailed
-              StandardOutput = diagnostics |> List.map _.RawText |> String.concat Environment.NewLine
-              StandardError = ""
-              Diagnostics = diagnostics }
+    // Assert
+    match result with
+    | Result.Error error -> Assert.Fail($"Expected recovery to remove only mapped candidates: {error}")
+    | Result.Ok recoveryState ->
+        Assert.Equal<int list>([ 1; 2 ], recoveryState.FailedRuntimeIndexes)
+        Assert.Equal<int list>([ 3 ], recoveryState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.ActivationId)
+        Assert.Equal<int list>([ 1; 2 ], recoveryState.FailedResults |> List.map _.MutationId)
+        Assert.Contains("let first = Alpha", recoveryState.FailedResults.Head.PreviewOriginal)
+        Assert.Contains("let second = Beta", recoveryState.FailedResults[1].PreviewOriginal)
 
-        match activeRuntimeIndexes with
-        | [ 1; 2; 3 ] -> failAt [ 1 ]
-        | [ 2; 3 ] -> failAt [ 2 ]
-        | [ 3 ] -> success
-        | indexes -> failwithf "Unexpected custom recovery build with active runtime indexes %A." indexes
-
-    try
-        // Act
-        let result =
-            buildCustomMutationBatchUntilCompilesWithIO
-                workspace.IO
-                buildBatch
-                workspace.SolutionRoot
-                workspace.WorkFolder
-                workspace.WorkSolutionDir
-                workspace.TestProject
-                60
-                batchFiles
-                (instrumentCreateTimeCollector ())
-
-        // Assert
-        match result with
-        | Result.Error error -> Assert.Fail($"Expected recovery to remove only mapped candidates: {error}")
-        | Result.Ok recoveryState ->
-            Assert.Equal<int list>([ 1; 2 ], recoveryState.FailedRuntimeIndexes)
-            Assert.Equal<int list>([ 3 ], recoveryState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.
-                                                                                                             ActivationId
-                )
-            Assert.Equal<int list>([ 1; 2 ], recoveryState.FailedResults |> List.map _.MutationId)
-            Assert.Contains("let first = Alpha", recoveryState.FailedResults.Head.PreviewOriginal)
-            Assert.Contains("let second = Beta", recoveryState.FailedResults[1].PreviewOriginal)
-
-            Assert.Equal<int list list>([ [ 1; 2; 3 ]; [ 2; 3 ]; [ 3 ] ], List.ofSeq attempts)
-    finally
-        cleanCustomRecoveryTestWorkspace workspace
+        Assert.Equal<int list list>([ [ 1; 2; 3 ]; [ 2; 3 ]; [ 3 ] ], List.ofSeq attempts)
 
 [<Fact>]
 let ``34. custom recovery keeps unrelated candidates with unresolved DU identity active`` () =
     // Arrange
     let workspace = createInMemoryCustomRecoveryTestWorkspace ()
-    let batchFiles =
-        workspace.BatchFiles
-        |> List.map (fun batchFile ->
-            { batchFile with
-                Candidates =
-                    batchFile.Candidates
-                    |> List.map (fun indexed ->
-                        if indexed.ActivationId = 3 then
-                            { indexed with
-                                Candidate = { indexed.Candidate with CustomUnionTypeName = None } }
-                        else
-                            indexed) })
+    let batchFiles = workspace.BatchFiles |> List.map (clearCustomUnionTypeNameForActivationId 3)
     let attempts = ResizeArray<int list>()
     let workFile = workspace.IO.Path.Combine workspace.WorkSolutionDir "Use.fs"
-
-    let buildBatch _testProject _workingDirectory _timeoutSeconds _collector =
-        let generatedSource = workspace.IO.File.ReadAllText workFile
-        let activeRuntimeIndexes =
+    let buildBatch =
+        createCustomRecoveryBuildBatch
+            workspace
+            workFile
+            attempts
             [ 1; 2; 3 ]
-            |> List.filter (fun runtimeIndex ->
-                generatedSource.Contains($"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\"", StringComparison.Ordinal))
-        attempts.Add activeRuntimeIndexes
+            [ { ActiveRuntimeIndexes = [ 1; 2; 3 ]; Outcome = CustomRecoveryBuildFailsAt [ 1 ] }
+              { ActiveRuntimeIndexes = [ 1; 2 ]; Outcome = CustomRecoveryBuildFailsAt [ 1 ] }
+              { ActiveRuntimeIndexes = [ 2 ]; Outcome = CustomRecoveryBuildSucceeds }
+              { ActiveRuntimeIndexes = [ 2; 3 ]; Outcome = CustomRecoveryBuildSucceeds } ]
 
-        let success: RunnerBatchResult =
-            { Failure = None
-              StandardOutput = ""
-              StandardError = ""
-              Diagnostics = [] }
+    // Act
+    let result =
+        buildCustomMutationBatchUntilCompilesWithIO
+            workspace.IO
+            buildBatch
+            workspace.SolutionRoot
+            workspace.WorkFolder
+            workspace.WorkSolutionDir
+            workspace.TestProject
+            60
+            batchFiles
+            (instrumentCreateTimeCollector ())
 
-        match activeRuntimeIndexes with
-        | [ 1; 2; 3 ]
-        | [ 1; 2 ] ->
-            let diagnostic = customDiagnosticForRuntimeIndex workspace 1
-            { Failure = Some RunnerOutcome.OutcomeBuildFailed
-              StandardOutput = diagnostic.RawText
-              StandardError = ""
-              Diagnostics = [ diagnostic ] }
-        | [ 2 ]
-        | [ 2; 3 ] -> success
-        | indexes -> failwithf "Unexpected custom recovery build with active runtime indexes %A." indexes
-
-    try
-        // Act
-        let result =
-            buildCustomMutationBatchUntilCompilesWithIO
-                workspace.IO
-                buildBatch
-                workspace.SolutionRoot
-                workspace.WorkFolder
-                workspace.WorkSolutionDir
-                workspace.TestProject
-                60
-                batchFiles
-                (instrumentCreateTimeCollector ())
-
-        // Assert
-        match result with
-        | Result.Error error -> Assert.Fail($"Expected recovery to ignore the unrelated unresolved DU identity: {error}")
-        | Result.Ok recoveryState ->
-            Assert.Equal<int list>([ 1 ], recoveryState.FailedRuntimeIndexes)
-            Assert.Equal<int list>([ 2; 3 ], recoveryState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.
-                                                                                                                ActivationId
-                )
-            Assert.Equal<int list list>([ [ 1; 2; 3 ]; [ 2; 3 ] ], List.ofSeq attempts)
-    finally
-        cleanCustomRecoveryTestWorkspace workspace
+    // Assert
+    match result with
+    | Result.Error error -> Assert.Fail($"Expected recovery to ignore the unrelated unresolved DU identity: {error}")
+    | Result.Ok recoveryState ->
+        Assert.Equal<int list>([ 1 ], recoveryState.FailedRuntimeIndexes)
+        Assert.Equal<int list>([ 2; 3 ], recoveryState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.ActivationId)
+        Assert.Equal<int list list>([ [ 1; 2; 3 ]; [ 2; 3 ] ], List.ofSeq attempts)
 
 [<Fact>]
 let ``35. custom recovery reports failures from separate sites on the same DU`` () =
     // Arrange
     let workspace = createInMemoryCustomRecoveryTestWorkspace ()
-    let source =
-        String.concat Environment.NewLine
-            [ "module Use"
-              ""
-              "open Product"
-              ""
-              "let first = Alpha"
-              "let second = Beta"
-              "let third = Gamma"
-              "let fourth = Delta"
-              "let fifth = Epsilon" ]
     let candidates =
-        [ "AlphaToMissing", "Alpha", "MissingAlpha"
-          "BetaToMissing", "Beta", "MissingBeta"
-          "GammaToMissing", "Gamma", "MissingGamma"
-          "DeltaToMissing", "Delta", "MissingDelta"
-          "EpsilonToMissing", "Epsilon", "MissingEpsilon" ]
-        |> List.mapi (fun index (name, original, replacement) ->
-            createCustomCandidate workspace.SourceFile source (index + 1) name original replacement)
+        [ createCustomCandidate workspace.SourceFile Stub.CustomRecoverySeparateSitesSameDUSource 1 "AlphaToMissing" "Alpha" "MissingAlpha"
+          createCustomCandidate workspace.SourceFile Stub.CustomRecoverySeparateSitesSameDUSource 2 "BetaToMissing" "Beta" "MissingBeta"
+          createCustomCandidate workspace.SourceFile Stub.CustomRecoverySeparateSitesSameDUSource 3 "GammaToMissing" "Gamma" "MissingGamma"
+          createCustomCandidate workspace.SourceFile Stub.CustomRecoverySeparateSitesSameDUSource 4 "DeltaToMissing" "Delta" "MissingDelta"
+          createCustomCandidate workspace.SourceFile Stub.CustomRecoverySeparateSitesSameDUSource 5 "EpsilonToMissing" "Epsilon" "MissingEpsilon" ]
     let batchFiles =
         candidates
-        |> List.map (fun candidate ->
-            let unionTypeName =
-                match candidate.Id with
-                | 1
-                | 2
-                | 3 -> "Product.FailingChoice"
-                | 4 -> "Product.UnrelatedChoice"
-                | _ -> "Product.AnotherUnrelatedChoice"
-            { candidate with CustomUnionTypeName = Some unionTypeName })
-        |> fun candidates -> assignActivationIds [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
+        |> List.map setCustomRecoverySeparateSitesSameDUUnionTypeNameForCandidate
+        |> fun candidates ->
+            assignActivationIds
+                [ { File = workspace.SourceFile; Source = Stub.CustomRecoverySeparateSitesSameDUSource; Candidates = candidates } ]
     let attempts = ResizeArray<int list>()
     let workFile = workspace.IO.Path.Combine workspace.WorkSolutionDir "Use.fs"
-
-    let buildBatch _testProject _workingDirectory _timeoutSeconds _collector =
-        let generatedSource = workspace.IO.File.ReadAllText workFile
-        let activeRuntimeIndexes =
+    let buildBatch =
+        createCustomRecoveryBuildBatch
+            workspace
+            workFile
+            attempts
             [ 1; 2; 3; 4; 5 ]
-            |> List.filter (fun runtimeIndex ->
-                generatedSource.Contains($"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\"", StringComparison.Ordinal))
-        attempts.Add activeRuntimeIndexes
+            [ { ActiveRuntimeIndexes = [ 1; 2; 3; 4; 5 ]; Outcome = CustomRecoveryBuildFailsAt [ 1; 2; 3 ] }
+              { ActiveRuntimeIndexes = [ 1; 2; 3 ]; Outcome = CustomRecoveryBuildFailsAt [ 1; 2; 3 ] }
+              { ActiveRuntimeIndexes = [ 2; 3 ]; Outcome = CustomRecoveryBuildFailsAt [ 2; 3 ] }
+              { ActiveRuntimeIndexes = [ 3 ]; Outcome = CustomRecoveryBuildFailsAt [ 3 ] }
+              { ActiveRuntimeIndexes = [ 2 ]; Outcome = CustomRecoveryBuildFailsAt [ 2 ] }
+              { ActiveRuntimeIndexes = [ 1 ]; Outcome = CustomRecoveryBuildFailsAt [ 1 ] }
+              { ActiveRuntimeIndexes = []; Outcome = CustomRecoveryBuildSucceeds }
+              { ActiveRuntimeIndexes = [ 4; 5 ]; Outcome = CustomRecoveryBuildSucceeds } ]
 
-        let success: RunnerBatchResult =
-            { Failure = None
-              StandardOutput = ""
-              StandardError = ""
-              Diagnostics = [] }
+    // Act
+    let result =
+        buildCustomMutationBatchUntilCompilesWithIO
+            workspace.IO
+            buildBatch
+            workspace.SolutionRoot
+            workspace.WorkFolder
+            workspace.WorkSolutionDir
+            workspace.TestProject
+            60
+            batchFiles
+            (instrumentCreateTimeCollector ())
 
-        let failAt runtimeIndexes =
-            let diagnostics = runtimeIndexes |> List.map (customDiagnosticForRuntimeIndex workspace)
-            { Failure = Some RunnerOutcome.OutcomeBuildFailed
-              StandardOutput = diagnostics |> List.map _.RawText |> String.concat Environment.NewLine
-              StandardError = ""
-              Diagnostics = diagnostics }
-
-        match activeRuntimeIndexes with
-        | [ 1; 2; 3; 4; 5 ]
-        | [ 1; 2; 3 ] -> failAt [ 1; 2; 3 ]
-        | [ 2; 3 ] -> failAt [ 2; 3 ]
-        | [ 3 ] -> failAt [ 3 ]
-        | [ 2 ] -> failAt [ 2 ]
-        | [ 1 ] -> failAt [ 1 ]
-        | []
-        | [ 4; 5 ] -> success
-        | indexes -> failwithf "Unexpected custom recovery build with active runtime indexes %A." indexes
-
-    try
-        // Act
-        let result =
-            buildCustomMutationBatchUntilCompilesWithIO
-                workspace.IO
-                buildBatch
-                workspace.SolutionRoot
-                workspace.WorkFolder
-                workspace.WorkSolutionDir
-                workspace.TestProject
-                60
-                batchFiles
-                (instrumentCreateTimeCollector ())
-
-        // Assert
-        match result with
-        | Result.Error error -> Assert.Fail($"Expected recovery to isolate the three implicated candidates: {error}")
-        | Result.Ok recoveryState ->
-            Assert.Equal<int list>([ 1; 2; 3 ], recoveryState.FailedRuntimeIndexes)
-            Assert.Equal<int list>([ 4; 5 ], recoveryState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.
-                                                                                                                ActivationId
-                )
-            Assert.Equal<int list>([ 1; 2; 3 ], recoveryState.FailedResults |> List.map _.MutationId)
-            Assert.All(recoveryState.FailedResults, fun result -> Assert.Equal(MutationStatus.BuildFailed, result.Outcome.Status))
-            Assert.Equal<int list list>([ [ 1; 2; 3; 4; 5 ]; [ 4; 5 ] ], List.ofSeq attempts)
-    finally
-        cleanCustomRecoveryTestWorkspace workspace
+    // Assert
+    match result with
+    | Result.Error error -> Assert.Fail($"Expected recovery to isolate the three implicated candidates: {error}")
+    | Result.Ok recoveryState ->
+        Assert.Equal<int list>([ 1; 2; 3 ], recoveryState.FailedRuntimeIndexes)
+        Assert.Equal<int list>([ 4; 5 ], recoveryState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.ActivationId)
+        Assert.Equal<int list>([ 1; 2; 3 ], recoveryState.FailedResults |> List.map _.MutationId)
+        Assert.All(recoveryState.FailedResults, fun result -> Assert.Equal(MutationStatus.BuildFailed, result.Outcome.Status))
+        Assert.Equal<int list list>([ [ 1; 2; 3; 4; 5 ]; [ 4; 5 ] ], List.ofSeq attempts)
 
 [<Fact>]
 let ``36. custom recovery triages failures at separate sites even when they share a DU`` () =
     // Arrange
     let workspace = createInMemoryCustomRecoveryTestWorkspace ()
-    let source =
-        String.concat Environment.NewLine
-            [ "module Use"
-              ""
-              "open Product"
-              ""
-              "let first = Alpha"
-              "let second = Beta"
-              "let third = Gamma"
-              "let fourth = Delta" ]
     let candidates =
-        [ createCustomCandidate workspace.SourceFile source 1 "AlphaToMissing" "Alpha" "MissingAlpha"
-          createCustomCandidate workspace.SourceFile source 2 "BetaToMissing" "Beta" "MissingBeta"
-          createCustomCandidate workspace.SourceFile source 3 "GammaToDelta" "Gamma" "Delta"
-          createCustomCandidate workspace.SourceFile source 4 "DeltaToMissing" "Delta" "MissingDelta" ]
-        |> List.map (fun candidate ->
-            let unionTypeName =
-                match candidate.Id with
-                | 1 -> "Product.SingleAlpha"
-                | 2
-                | 3 -> "Product.MultiChoice"
-                | _ -> "Product.SingleDelta"
-            { candidate with CustomUnionTypeName = Some unionTypeName })
-    let batchFiles = assignActivationIds [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
+        Stub.CustomRecoverySeparateSitesSharedDUCandidateDefinitions
+        |> List.mapi (fun index candidate ->
+            createCustomCandidate
+                workspace.SourceFile
+                Stub.CustomRecoverySeparateSitesSharedDUSource
+                (index + 1)
+                candidate.Name
+                candidate.Original
+                candidate.Replacement)
+        |> List.map setSharedDURecoveryUnionTypeForCandidate
+    let batchFiles =
+        assignActivationIds
+            [ { File = workspace.SourceFile
+                Source = Stub.CustomRecoverySeparateSitesSharedDUSource
+                Candidates = candidates } ]
     let attempts = ResizeArray<int list>()
     let workFile = workspace.IO.Path.Combine workspace.WorkSolutionDir "Use.fs"
-
-    let buildBatch _testProject _workingDirectory _timeoutSeconds _collector =
-        let generatedSource = workspace.IO.File.ReadAllText workFile
-        let activeRuntimeIndexes =
+    let buildBatch =
+        createCustomRecoveryBuildBatch
+            workspace
+            workFile
+            attempts
             [ 1; 2; 3; 4 ]
-            |> List.filter (fun runtimeIndex ->
-                generatedSource.Contains($"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\"", StringComparison.Ordinal))
-        attempts.Add activeRuntimeIndexes
+            [ { ActiveRuntimeIndexes = [ 1; 2; 3; 4 ]; Outcome = CustomRecoveryBuildFailsAt [ 1; 2; 4 ] }
+              { ActiveRuntimeIndexes = [ 2; 3 ]; Outcome = CustomRecoveryBuildFailsAt [ 2 ] }
+              { ActiveRuntimeIndexes = [ 3 ]; Outcome = CustomRecoveryBuildSucceeds } ]
 
-        let success: RunnerBatchResult =
-            { Failure = None
-              StandardOutput = ""
-              StandardError = ""
-              Diagnostics = [] }
+    // Act
+    let result =
+        buildCustomMutationBatchUntilCompilesWithIO
+            workspace.IO
+            buildBatch
+            workspace.SolutionRoot
+            workspace.WorkFolder
+            workspace.WorkSolutionDir
+            workspace.TestProject
+            60
+            batchFiles
+            (instrumentCreateTimeCollector ())
 
-        let failAt runtimeIndexes =
-            let diagnostics = runtimeIndexes |> List.map (customDiagnosticForRuntimeIndex workspace)
-            { Failure = Some RunnerOutcome.OutcomeBuildFailed
-              StandardOutput = diagnostics |> List.map _.RawText |> String.concat Environment.NewLine
-              StandardError = ""
-              Diagnostics = diagnostics }
-
-        match activeRuntimeIndexes with
-        | [ 1; 2; 3; 4 ] -> failAt [ 1; 2; 4 ]
-        | [ 2; 3 ] -> failAt [ 2 ]
-        | [ 3 ] -> success
-        | indexes -> failwithf "Unexpected custom recovery build with active runtime indexes %A." indexes
-
-    try
-        // Act
-        let result =
-            buildCustomMutationBatchUntilCompilesWithIO
-                workspace.IO
-                buildBatch
-                workspace.SolutionRoot
-                workspace.WorkFolder
-                workspace.WorkSolutionDir
-                workspace.TestProject
-                60
-                batchFiles
-                (instrumentCreateTimeCollector ())
-
-        // Assert
-        match result with
-        | Result.Error error -> Assert.Fail($"Expected all diagnostic-mapped candidates to be excluded before the combined retry: {error}")
-        | Result.Ok recoveryState ->
-            Assert.Equal<int list>([ 1; 2; 4 ], recoveryState.FailedRuntimeIndexes)
-            Assert.Equal<int list>([ 3 ], recoveryState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.
-                                                                                                             ActivationId
-                )
-            Assert.Equal<int list>([ 1; 2; 4 ], recoveryState.FailedResults |> List.map _.MutationId)
-            Assert.Equal<int list list>([ [ 1; 2; 3; 4 ]; [ 3 ] ], List.ofSeq attempts)
-    finally
-        cleanCustomRecoveryTestWorkspace workspace
+    // Assert
+    match result with
+    | Result.Error error -> Assert.Fail($"Expected all diagnostic-mapped candidates to be excluded before the combined retry: {error}")
+    | Result.Ok recoveryState ->
+        Assert.Equal<int list>([ 1; 2; 4 ], recoveryState.FailedRuntimeIndexes)
+        Assert.Equal<int list>([ 3 ], recoveryState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.ActivationId)
+        Assert.Equal<int list>([ 1; 2; 4 ], recoveryState.FailedResults |> List.map _.MutationId)
+        Assert.Equal<int list list>([ [ 1; 2; 3; 4 ]; [ 3 ] ], List.ofSeq attempts)
 
 [<Fact>]
 let ``37. custom recovery removes every diagnostic-mapped candidate across match sites`` () =
     // Arrange
     let workspace = createInMemoryCustomRecoveryTestWorkspace ()
-    let source =
-        String.concat Environment.NewLine
-            [ "module Use"
-              ""
-              "let first value = match value with | Alpha -> 1"
-              "let second value = match value with | Beta -> 2"
-              "let third value = match value with | Gamma -> 3"
-              "let unrelated value = Delta" ]
     let candidates =
-        [ createCustomMatchSiteCandidate workspace.SourceFile source 1 "AlphaToFirst" "Alpha" "AlphaFirst"
-          createCustomMatchSiteCandidate workspace.SourceFile source 2 "AlphaToSecond" "Alpha" "AlphaSecond"
-          createCustomMatchSiteCandidate workspace.SourceFile source 3 "BetaToFirst" "Beta" "BetaFirst"
-          createCustomMatchSiteCandidate workspace.SourceFile source 4 "BetaToSecond" "Beta" "BetaSecond"
-          createCustomMatchSiteCandidate workspace.SourceFile source 5 "GammaToFirst" "Gamma" "GammaFirst"
-          createCustomMatchSiteCandidate workspace.SourceFile source 6 "GammaToSecond" "Gamma" "GammaSecond"
-          createCustomCandidate workspace.SourceFile source 7 "DeltaToOther" "Delta" "Other" ]
+        [ createCustomMatchSiteCandidate workspace.SourceFile Stub.CustomRecoveryMatchSitesAndStandaloneValueSource 1 "AlphaToFirst" "Alpha" "AlphaFirst"
+          createCustomMatchSiteCandidate workspace.SourceFile Stub.CustomRecoveryMatchSitesAndStandaloneValueSource 2 "AlphaToSecond" "Alpha" "AlphaSecond"
+          createCustomMatchSiteCandidate workspace.SourceFile Stub.CustomRecoveryMatchSitesAndStandaloneValueSource 3 "BetaToFirst" "Beta" "BetaFirst"
+          createCustomMatchSiteCandidate workspace.SourceFile Stub.CustomRecoveryMatchSitesAndStandaloneValueSource 4 "BetaToSecond" "Beta" "BetaSecond"
+          createCustomMatchSiteCandidate workspace.SourceFile Stub.CustomRecoveryMatchSitesAndStandaloneValueSource 5 "GammaToFirst" "Gamma" "GammaFirst"
+          createCustomMatchSiteCandidate workspace.SourceFile Stub.CustomRecoveryMatchSitesAndStandaloneValueSource 6 "GammaToSecond" "Gamma" "GammaSecond"
+          createCustomCandidate workspace.SourceFile Stub.CustomRecoveryMatchSitesAndStandaloneValueSource 7 "DeltaToOther" "Delta" "Other" ]
         |> List.map (fun candidate ->
             let unionTypeName = if candidate.Id = 7 then "Product.OtherChoice" else "Product.Choice"
             { candidate with CustomUnionTypeName = Some unionTypeName })
-    let batchFiles = assignActivationIds [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
+    let batchFiles =
+        assignActivationIds
+            [ { File = workspace.SourceFile
+                Source = Stub.CustomRecoveryMatchSitesAndStandaloneValueSource
+                Candidates = candidates } ]
     let attempts = ResizeArray<int list>()
     let workFile = workspace.IO.Path.Combine workspace.WorkSolutionDir "Use.fs"
-
-    let buildBatch _testProject _workingDirectory _timeoutSeconds _collector =
-        let generatedSource = workspace.IO.File.ReadAllText workFile
-        let activeRuntimeIndexes =
+    let buildBatch =
+        createCustomRecoveryBuildBatch
+            workspace
+            workFile
+            attempts
             [ 1..7 ]
-            |> List.filter (fun runtimeIndex ->
-                generatedSource.Contains($"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\"", StringComparison.Ordinal))
-        attempts.Add activeRuntimeIndexes
+            [ { ActiveRuntimeIndexes = [ 1; 2; 3; 4; 5; 6; 7 ]; Outcome = CustomRecoveryBuildFailsAt [ 1; 3; 5 ] }
+              { ActiveRuntimeIndexes = [ 2; 4; 6; 7 ]; Outcome = CustomRecoveryBuildSucceeds } ]
 
-        let success: RunnerBatchResult =
-            { Failure = None
-              StandardOutput = ""
-              StandardError = ""
-              Diagnostics = [] }
+    // Act
+    let result =
+        buildCustomMutationBatchUntilCompilesWithIO
+            workspace.IO
+            buildBatch
+            workspace.SolutionRoot
+            workspace.WorkFolder
+            workspace.WorkSolutionDir
+            workspace.TestProject
+            60
+            batchFiles
+            (instrumentCreateTimeCollector ())
 
-        let failAt runtimeIndexes =
-            let diagnostics = runtimeIndexes |> List.map (customDiagnosticForRuntimeIndex workspace)
-            { Failure = Some RunnerOutcome.OutcomeBuildFailed
-              StandardOutput = diagnostics |> List.map _.RawText |> String.concat Environment.NewLine
-              StandardError = ""
-              Diagnostics = diagnostics }
-
-        match activeRuntimeIndexes with
-        | [ 1; 2; 3; 4; 5; 6; 7 ] -> failAt [ 1; 3; 5 ]
-        | [ 2; 4; 6; 7 ] -> success
-        | indexes -> failwithf "Expected one combined retry after the initial diagnostics; got active runtime indexes %A." indexes
-
-    try
-        // Act
-        let result =
-            buildCustomMutationBatchUntilCompilesWithIO
-                workspace.IO
-                buildBatch
-                workspace.SolutionRoot
-                workspace.WorkFolder
-                workspace.WorkSolutionDir
-                workspace.TestProject
-                60
-                batchFiles
-                (instrumentCreateTimeCollector ())
-
-        // Assert
-        match result with
-        | Result.Error error -> Assert.Fail($"Expected the combined survivor batch to compile: {error}")
-        | Result.Ok recoveryState ->
-            Assert.Equal<int list>([ 1; 3; 5 ], recoveryState.FailedRuntimeIndexes)
-            Assert.Equal<int list>([ 2; 4; 6; 7 ], recoveryState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.
-                                                                                                                      ActivationId
-                )
-            Assert.Equal<int list>([ 1; 3; 5 ], recoveryState.FailedResults |> List.map _.MutationId)
-            Assert.All(recoveryState.FailedResults, fun result -> Assert.Equal(MutationStatus.BuildFailed, result.Outcome.Status))
-            let expectedAttempts =
-                [ [ 1; 2; 3; 4; 5; 6; 7 ]
-                  [ 2; 4; 6; 7 ] ]
-            let formatAttempts (attemptGroups: int list list) =
-                attemptGroups |> List.map (fun indexes -> String.Join(",", indexes)) |> String.concat ";"
-            Assert.Equal(formatAttempts expectedAttempts, formatAttempts (List.ofSeq attempts))
-    finally
-        cleanCustomRecoveryTestWorkspace workspace
+    // Assert
+    match result with
+    | Result.Error error -> Assert.Fail($"Expected the combined survivor batch to compile: {error}")
+    | Result.Ok recoveryState ->
+        Assert.Equal<int list>([ 1; 3; 5 ], recoveryState.FailedRuntimeIndexes)
+        Assert.Equal<int list>([ 2; 4; 6; 7 ], recoveryState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.ActivationId)
+        Assert.Equal<int list>([ 1; 3; 5 ], recoveryState.FailedResults |> List.map _.MutationId)
+        Assert.All(recoveryState.FailedResults, fun result -> Assert.Equal(MutationStatus.BuildFailed, result.Outcome.Status))
+        let expectedAttempts =
+            [ [ 1; 2; 3; 4; 5; 6; 7 ]
+              [ 2; 4; 6; 7 ] ]
+        let formatAttempts (attemptGroups: int list list) =
+            attemptGroups |> List.map (fun indexes -> String.Join(",", indexes)) |> String.concat ";"
+        Assert.Equal(formatAttempts expectedAttempts, formatAttempts (List.ofSeq attempts))
 
 [<Fact>]
 let ``38. custom recovery does not reintroduce failed alternatives from the same site`` () =
     // Arrange
     let workspace = createInMemoryCustomRecoveryTestWorkspace ()
-    try
-        // Act
-        let result, attempts, workFile, _, _ = runScriptedSameSiteCustomRecovery workspace
+    // Act
+    let result, attempts, workFile, _, _ = runScriptedSameSiteCustomRecovery workspace
 
-        // Assert
-        match result with
-        | Result.Error error -> Assert.Fail($"Expected the combined remaining alternatives to compile: {error}")
-        | Result.Ok buildState ->
-            Assert.Equal<int list>([ 1; 2 ], buildState.FailedRuntimeIndexes)
-            Assert.Equal<int list>([ 3 ], buildState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.
-                                                                                                          ActivationId)
-            Assert.Equal<int list>([ 1; 2 ], buildState.FailedResults |> List.map _.MutationId)
-            Assert.All(buildState.FailedResults, fun failure ->
-                Assert.Equal(MutationStatus.BuildFailed, failure.Outcome.Status)
-                Assert.Contains("FS0039", failure.Outcome.Interpretation))
-            Assert.Equal("Alpha", buildState.FailedResults.Head.Original)
-            Assert.Equal("MissingAlpha", buildState.FailedResults.Head.Mutated)
-            Assert.Contains("let choose value", buildState.FailedResults.Head.PreviewOriginal)
-            Assert.Equal<int list list>([ [ 1; 2; 3 ]; [ 2; 3 ]; [ 3 ] ], List.ofSeq attempts)
+    // Assert
+    match result with
+    | Result.Error error -> Assert.Fail($"Expected the combined remaining alternatives to compile: {error}")
+    | Result.Ok buildState ->
+        Assert.Equal<int list>([ 1; 2 ], buildState.FailedRuntimeIndexes)
+        Assert.Equal<int list>([ 3 ], buildState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.ActivationId)
+        Assert.Equal<int list>([ 1; 2 ], buildState.FailedResults |> List.map _.MutationId)
+        Assert.All(buildState.FailedResults, fun failure ->
+            Assert.Equal(MutationStatus.BuildFailed, failure.Outcome.Status)
+            Assert.Contains("FS0039", failure.Outcome.Interpretation))
+        Assert.Equal("Alpha", buildState.FailedResults.Head.Original)
+        Assert.Equal("MissingAlpha", buildState.FailedResults.Head.Mutated)
+        Assert.Contains("let choose value", buildState.FailedResults.Head.PreviewOriginal)
+        Assert.Equal<int list list>([ [ 1; 2; 3 ]; [ 2; 3 ]; [ 3 ] ], List.ofSeq attempts)
 
-            let generatedSource = workspace.IO.File.ReadAllText workFile
-            Assert.DoesNotContain("= \"1\"", generatedSource)
-            Assert.DoesNotContain("= \"2\"", generatedSource)
-            Assert.Contains("= \"3\"", generatedSource)
-    finally
-        cleanCustomRecoveryTestWorkspace workspace
+        let generatedSource = workspace.IO.File.ReadAllText workFile
+        Assert.DoesNotContain("= \"1\"", generatedSource)
+        Assert.DoesNotContain("= \"2\"", generatedSource)
+        Assert.Contains("= \"3\"", generatedSource)
 
 [<Fact>]
 let ``39. custom recovery stops when a compiler diagnostic cannot be mapped`` () =

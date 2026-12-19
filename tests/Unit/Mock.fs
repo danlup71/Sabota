@@ -103,6 +103,36 @@ let fakeCustomCandidate
       Replacement = replacement
       SurvivorInterpretation = "The tests did not detect the custom mutation." }
 
+let setCustomUnionTypeNameForCandidate (candidate: Mutation) =
+    let unionTypeName = if candidate.Id = 3 then "Product.SecondChoice" else "Product.Choice"
+    { candidate with CustomUnionTypeName = Some unionTypeName }
+
+let setSharedDURecoveryUnionTypeForCandidate (candidate: Mutation) =
+    let unionTypeName =
+        match candidate.Id with
+        | 1 -> "Product.SingleAlpha"
+        | 2
+        | 3 -> "Product.MultiChoice"
+        | _ -> "Product.SingleDelta"
+    { candidate with CustomUnionTypeName = Some unionTypeName }
+
+let setCustomRecoverySeparateSitesSameDUUnionTypeNameForCandidate (candidate: Mutation) =
+    { candidate with
+        CustomUnionTypeName = Some (Stub.CustomRecoverySeparateSitesSameDUUnionTypeName candidate.Id) }
+
+let clearCustomUnionTypeNameForActivationId
+    (activationId: int)
+    (batchFile: SourceFileWithMutationCandidates)
+    =
+    { batchFile with
+        Candidates =
+            batchFile.Candidates
+            |> List.map (fun (indexed: MutationWithActivationId) ->
+                if indexed.ActivationId = activationId then
+                    { indexed with Candidate = { indexed.Candidate with CustomUnionTypeName = None } }
+                else
+                    indexed) }
+
 let createCustomMatchSiteCandidate (file: string) (source: string) (id: int) (name: string) (original: string) (replacement: string) :
     Mutation =
     let candidate = createCustomCandidate file source id name original replacement
@@ -190,6 +220,14 @@ type CustomRecoveryTestWorkspace =
       SourceFile: string
       BatchFiles: SourceFileWithMutationCandidates list }
 
+type CustomRecoveryBuildOutcome =
+    | CustomRecoveryBuildSucceeds
+    | CustomRecoveryBuildFailsAt of int list
+
+type CustomRecoveryBuildCase =
+    { ActiveRuntimeIndexes: int list
+      Outcome: CustomRecoveryBuildOutcome }
+
 let private createCustomRecoveryTestWorkspaceWithIO
     (io: Sabota.Types.IO.IO)
     (baseDir: string)
@@ -243,8 +281,11 @@ let createInMemoryCustomRecoveryTestWorkspace () =
 let cleanCustomRecoveryTestWorkspace workspace =
     workspace.BaseDirectory |> Option.iter TestApp.CleanSimulatedEnvironment
 
-let customDiagnosticForRuntimeIndex (workspace: CustomRecoveryTestWorkspace) runtimeIndex =
-    let workFile = workspace.IO.Path.Combine workspace.WorkSolutionDir "Use.fs"
+let private customDiagnosticForRuntimeIndexAtFile
+    (workspace: CustomRecoveryTestWorkspace)
+    (workFile: string)
+    runtimeIndex
+    =
     let generatedSource = workspace.IO.File.ReadAllText workFile
     let marker = $"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\""
     let offset = generatedSource.IndexOf(marker, StringComparison.Ordinal)
@@ -256,6 +297,43 @@ let customDiagnosticForRuntimeIndex (workspace: CustomRecoveryTestWorkspace) run
     let column = offset - prefix.LastIndexOf('\n')
     let rawText = $"{workFile}({line},{column}): error FS0039: Missing replacement for runtime index {runtimeIndex}."
     parseCompilerDiagnostics rawText |> List.exactlyOne
+
+let customDiagnosticForRuntimeIndex (workspace: CustomRecoveryTestWorkspace) runtimeIndex =
+    let workFile = workspace.IO.Path.Combine workspace.WorkSolutionDir "Use.fs"
+    customDiagnosticForRuntimeIndexAtFile workspace workFile runtimeIndex
+
+let createCustomRecoveryBuildBatch
+    (workspace: CustomRecoveryTestWorkspace)
+    (workFile: string)
+    (attempts: ResizeArray<int list>)
+    (runtimeIndexes: int list)
+    (buildCases: CustomRecoveryBuildCase list)
+    =
+    let success: RunnerBatchResult =
+        { Failure = None
+          StandardOutput = ""
+          StandardError = ""
+          Diagnostics = [] }
+
+    let failAt failedRuntimeIndexes =
+        let diagnostics = failedRuntimeIndexes |> List.map (customDiagnosticForRuntimeIndexAtFile workspace workFile)
+        { Failure = Some RunnerOutcome.OutcomeBuildFailed
+          StandardOutput = diagnostics |> List.map _.RawText |> String.concat Environment.NewLine
+          StandardError = ""
+          Diagnostics = diagnostics }
+
+    fun _testProject _workingDirectory _timeoutSeconds _collector ->
+        let generatedSource = workspace.IO.File.ReadAllText workFile
+        let activeRuntimeIndexes =
+            runtimeIndexes
+            |> List.filter (fun runtimeIndex ->
+                generatedSource.Contains($"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\"", StringComparison.Ordinal))
+        attempts.Add activeRuntimeIndexes
+
+        match buildCases |> List.tryFind (fun buildCase -> buildCase.ActiveRuntimeIndexes = activeRuntimeIndexes) with
+        | Some { Outcome = CustomRecoveryBuildSucceeds } -> success
+        | Some { Outcome = CustomRecoveryBuildFailsAt failedRuntimeIndexes } -> failAt failedRuntimeIndexes
+        | None -> failwithf "Unexpected custom recovery build with active runtime indexes %A." activeRuntimeIndexes
 
 let runScriptedSameSiteCustomRecovery (workspace: CustomRecoveryTestWorkspace) =
     let source =
@@ -270,33 +348,15 @@ let runScriptedSameSiteCustomRecovery (workspace: CustomRecoveryTestWorkspace) =
     let batchFiles = assignActivationIds [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
     let attempts = ResizeArray<int list>()
     let workFile = workspace.IO.Path.Combine workspace.WorkSolutionDir "Use.fs"
-
-    let buildBatch _testProject _workingDirectory _timeoutSeconds _collector =
-        let generatedSource = workspace.IO.File.ReadAllText workFile
-        let activeRuntimeIndexes =
+    let buildBatch =
+        createCustomRecoveryBuildBatch
+            workspace
+            workFile
+            attempts
             [ 1; 2; 3 ]
-            |> List.filter (fun runtimeIndex ->
-                generatedSource.Contains($"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{runtimeIndex}\"", StringComparison.Ordinal))
-        attempts.Add activeRuntimeIndexes
-
-        let success: RunnerBatchResult =
-            { Failure = None
-              StandardOutput = ""
-              StandardError = ""
-              Diagnostics = [] }
-
-        let failAt runtimeIndex =
-            let diagnostic = customDiagnosticForRuntimeIndex workspace runtimeIndex
-            { Failure = Some RunnerOutcome.OutcomeBuildFailed
-              StandardOutput = diagnostic.RawText
-              StandardError = ""
-              Diagnostics = [ diagnostic ] }
-
-        match activeRuntimeIndexes with
-        | [ 1; 2; 3 ] -> failAt 1
-        | [ 2; 3 ] -> failAt 2
-        | [ 3 ] -> success
-        | indexes -> failwithf "Unexpected custom recovery build with active runtime indexes %A." indexes
+            [ { ActiveRuntimeIndexes = [ 1; 2; 3 ]; Outcome = CustomRecoveryBuildFailsAt [ 1 ] }
+              { ActiveRuntimeIndexes = [ 2; 3 ]; Outcome = CustomRecoveryBuildFailsAt [ 2 ] }
+              { ActiveRuntimeIndexes = [ 3 ]; Outcome = CustomRecoveryBuildSucceeds } ]
 
     let result =
         buildCustomMutationBatchUntilCompilesWithIO

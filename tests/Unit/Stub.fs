@@ -730,6 +730,73 @@ let SourceFile2Name = "file2.fs"
 /// Custom file name used in enrich metadata tests.
 let CustomFsName = "custom.fs"
 
+/// Source file path used in custom mutation batch tests.
+let CustomMutationBatchSourceFile = @"C:\Projects\Sample1\custom.fs"
+
+/// Source containing three custom mutation sites, with the third site separated from the first two.
+let CustomRecoveryThreeMutationSitesSource =
+    String.concat System.Environment.NewLine
+        ([ "module Use"; ""; "open Product"; ""; "let first = Alpha"; "let second = Beta" ]
+         @ List.replicate 40 ""
+         @ [ "let third = Gamma" ])
+
+/// Source containing five custom mutation sites on the same DU.
+let CustomRecoverySeparateSitesSameDUSource =
+    String.concat System.Environment.NewLine
+        [ "module Use"
+          ""
+          "open Product"
+          ""
+          "let first = Alpha"
+          "let second = Beta"
+          "let third = Gamma"
+          "let fourth = Delta"
+          "let fifth = Epsilon" ]
+
+/// Union type name assigned to each candidate in the separate-sites recovery test.
+let CustomRecoverySeparateSitesSameDUUnionTypeName (candidateId: int) =
+    match candidateId with
+    | 1
+    | 2
+    | 3 -> "Product.FailingChoice"
+    | 4 -> "Product.UnrelatedChoice"
+    | _ -> "Product.AnotherUnrelatedChoice"
+
+/// Shape of a custom mutation definition used to build recovery test candidates.
+type CustomMutationCandidateStub =
+    { Name: string
+      Original: string
+      Replacement: string }
+
+/// Source containing four custom mutation sites, with two candidates sharing a DU.
+let CustomRecoverySeparateSitesSharedDUSource =
+    String.concat System.Environment.NewLine
+        [ "module Use"
+          ""
+          "open Product"
+          ""
+          "let first = Alpha"
+          "let second = Beta"
+          "let third = Gamma"
+          "let fourth = Delta" ]
+
+/// Custom mutation definitions for the separate sites in the shared-DU recovery test.
+let CustomRecoverySeparateSitesSharedDUCandidateDefinitions : CustomMutationCandidateStub list =
+    [ { Name = "AlphaToMissing"; Original = "Alpha"; Replacement = "MissingAlpha" }
+      { Name = "BetaToMissing"; Original = "Beta"; Replacement = "MissingBeta" }
+      { Name = "GammaToDelta"; Original = "Gamma"; Replacement = "Delta" }
+      { Name = "DeltaToMissing"; Original = "Delta"; Replacement = "MissingDelta" } ]
+
+/// Source containing three match sites and one standalone value.
+let CustomRecoveryMatchSitesAndStandaloneValueSource =
+    String.concat System.Environment.NewLine
+        [ "module Use"
+          ""
+          "let first value = match value with | Alpha -> 1"
+          "let second value = match value with | Beta -> 2"
+          "let third value = match value with | Gamma -> 3"
+          "let unrelated value = Delta" ]
+
 /// Set of excluded build directory names used in excluded directory tests.
 let ExcludedBuildDirs = Set.ofList ["debug"; "release"; "bin"; "obj"]
 

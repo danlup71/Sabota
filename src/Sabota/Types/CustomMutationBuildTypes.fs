@@ -20,7 +20,7 @@ type CustomMutationBuildFailure =
     { RuntimeIndex: ActivationId
       DiagnosticText: string }
 
-type CustomFailureTriage =
+type ResolvedCustomMutationBuildFailures =
     { ExcludedRuntimeIndexes: ActivationId list
       Failures: CustomMutationBuildFailure list }
 
