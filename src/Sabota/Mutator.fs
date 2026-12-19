@@ -26,7 +26,7 @@ let private sourceOffset (source: SourceCode) (line: int) (column: int) : int =
     precedingLineLength + column
 
 // Arithmetic, Conditional, Option, ReturnListValue, and ControlFlow mutations use this path.
-// Their sites can be nested, but overlapping ranges must be nested or are rejected.
+// Their sites can be nested, but duplicate ranges and partial overlaps are rejected.
 let private locateNestedSiteMutationsForRewrite
     (category: CategoryName)
     (batchFile: SourceFileWithMutationCandidates)
@@ -76,7 +76,7 @@ let private strictlyContainsNestedSiteGroup
     && contained.EndOffset <= container.EndOffset
     && (container.StartOffset < contained.StartOffset || contained.EndOffset < container.EndOffset)
 
-let rec private tryFindFirstUnsupportedNestedSiteOverlap
+let rec private tryFindFirstUnsupportedNestedSiteConflict
     (remainingGroups: MutationWithRewriteRangeGroup list)
     : (MutationWithRewriteRangeGroup * MutationWithRewriteRangeGroup) option =
     match remainingGroups with
@@ -89,7 +89,7 @@ let rec private tryFindFirstUnsupportedNestedSiteOverlap
 
         match conflictingGroup with
         | Some second -> Some (first, second)
-        | None -> tryFindFirstUnsupportedNestedSiteOverlap laterGroups
+        | None -> tryFindFirstUnsupportedNestedSiteConflict laterGroups
     | [] -> None
 
 let private validateNestedSiteGroups
@@ -97,12 +97,17 @@ let private validateNestedSiteGroups
     (batchFile: SourceFileWithMutationCandidates)
     (groups: MutationWithRewriteRangeGroup list)
     : unit =
-    let unsupportedOverlap = tryFindFirstUnsupportedNestedSiteOverlap groups
+    let unsupportedConflict = tryFindFirstUnsupportedNestedSiteConflict groups
 
-    match unsupportedOverlap with
+    match unsupportedConflict with
     | Some (first, second) ->
         let candidateId (group: MutationWithRewriteRangeGroup) = group.Candidates.Head.CandidateWithActivationId.Candidate.Id
-        invalidArg (nameof batchFile) $"{category} mutation ranges {candidateId first} and {candidateId second} overlap without nesting in '{batchFile.File}'."
+        let message =
+            if first.StartOffset = second.StartOffset && first.EndOffset = second.EndOffset then
+                $"{category} mutation candidates {candidateId first} and {candidateId second} have identical mutation-site ranges in '{batchFile.File}'; duplicate ranges are not supported."
+            else
+                $"{category} mutation ranges {candidateId first} and {candidateId second} overlap without nesting in '{batchFile.File}'."
+        invalidArg (nameof batchFile) message
     | None -> ()
 
 let private findImmediateNestedSiteGroups
@@ -608,22 +613,27 @@ let private locateCandidatesInRewrittenSource (mutationSelector: ActivationVaria
     List.rev candidateLocations
 
 /// Wrap every candidate expression in a runtime selector and retain generated locations for attribution.
-let private applyMutationsWithNonOverlappingRewritesAndLocations (mutationSelector: ActivationVariable) (batchFile:
+let private applyMutationsWithNonConflictingRewritesAndLocations (mutationSelector: ActivationVariable) (batchFile:
         SourceFileWithMutationCandidates) :
     RewrittenSourceWithLocations =
     let locatedCandidates = locateMutationsForRewrite batchFile
 
     let edits = createMutationRewrites locatedCandidates batchFile mutationSelector
 
-    let overlappingEdits =
+    let conflictingEdits =
         edits
         |> List.pairwise
         |> List.tryFind (fun (first, second) -> first.EndOffset > second.StartOffset)
 
-    match overlappingEdits with
+    match conflictingEdits with
     | Some (first, second) ->
         let candidateIds edit = edit.CandidateIds |> List.map string |> String.concat ", "
-        invalidArg (nameof batchFile) $"Mutation ranges {candidateIds first} and {candidateIds second} overlap in '{batchFile.File}'; these rewrites cannot be combined."
+        let message =
+            if first.StartOffset = second.StartOffset && first.EndOffset = second.EndOffset then
+                $"Mutation edits {candidateIds first} and {candidateIds second} target the same range in '{batchFile.File}'; duplicate rewrites cannot be combined."
+            else
+                $"Mutation ranges {candidateIds first} and {candidateIds second} overlap in '{batchFile.File}'; these rewrites cannot be combined."
+        invalidArg (nameof batchFile) message
     | None ->
         let rewrittenSource = applyMutationRewrites batchFile.Source edits
 
@@ -632,9 +642,9 @@ let private applyMutationsWithNonOverlappingRewritesAndLocations (mutationSelect
         { Source = rewrittenSource
           CandidateLocations = candidateLocations }
 
-let private applyMutationsWithNonOverlappingRewrites (mutationSelector: ActivationVariable) (batchFile:
+let private applyMutationsWithNonConflictingRewrites (mutationSelector: ActivationVariable) (batchFile:
         SourceFileWithMutationCandidates) : SourceCode =
-    (applyMutationsWithNonOverlappingRewritesAndLocations mutationSelector batchFile).Source
+    (applyMutationsWithNonConflictingRewritesAndLocations mutationSelector batchFile).Source
 
 let applyBuiltInMutations (batchFile: SourceFileWithMutationCandidates) : SourceCode =
     match batchFile.Candidates with
@@ -659,7 +669,7 @@ let applyBuiltInMutations (batchFile: SourceFileWithMutationCandidates) : Source
         | Equality
         | RelationalBoundary
         | RelationalReversal
-        | Boolean -> applyMutationsWithNonOverlappingRewrites mutationSelector batchFile
+        | Boolean -> applyMutationsWithNonConflictingRewrites mutationSelector batchFile
         | MutationCategory.Custom ->
             invalidArg (nameof batchFile) "applyBuiltInMutations handles built-in mutation categories only; use applyCustomMutations for custom candidates."
 
@@ -676,7 +686,7 @@ let applyCustomMutations (batchFile: SourceFileWithMutationCandidates) : Rewritt
         match category with
         | MutationCategory.Custom ->
             let mutationSelector = getMutationSelectorEnvironmentVariableName category
-            applyMutationsWithNonOverlappingRewritesAndLocations mutationSelector batchFile
+            applyMutationsWithNonConflictingRewritesAndLocations mutationSelector batchFile
         | _ -> invalidArg (nameof batchFile) "A custom runtime mutation batch must contain only custom candidates."
 
   
