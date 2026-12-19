@@ -684,8 +684,9 @@ type TestApp =
     static member Assert_ActivationIds (expected : int list) (rewrittenFile : Sabota.DiagnosticTypes.RewrittenSourceWithLocations) : unit =
         Assert.Equal<int list>(expected, rewrittenFile.CandidateLocations |> List.map _.ActivationId)
 
-    /// Assert that a diagnostic at a rewritten candidate location is attributed to that candidate.
-    static member Assert_Diagnostic
+    /// Assert the attribution of a diagnostic at a rewritten candidate location.
+    static member Assert_Diagnostic_Attribution
+        (expectedAttribution : Sabota.CompilerDiagnosticsTypes.CompilerDiagnosticAttribution)
         (sourceMap : Sabota.DiagnosticTypes.RewrittenMutationSourceMap)
         (location : Sabota.DiagnosticTypes.RewrittenCandidateLocation)
         : unit =
@@ -706,7 +707,37 @@ type TestApp =
         let attribution =
             Sabota.Diagnostic.attributeCompilerDiagnostic Environment.CurrentDirectory [ sourceMap ] diagnostic
 
-        Assert.Equal(Sabota.CompilerDiagnosticsTypes.AttributedToCandidate location.ActivationId, attribution)
+        Assert.Equal(expectedAttribution, attribution)
+
+    /// Assert that a diagnostic at a candidate location is ambiguous with an additional runtime index.
+    static member Assert_Ambiguous_Diagnostic_Attribution
+        (sourceMap : Sabota.DiagnosticTypes.RewrittenMutationSourceMap)
+        (location : Sabota.DiagnosticTypes.RewrittenCandidateLocation)
+        (additionalActivationId : int)
+        : unit =
+        let ambiguousSourceMap =
+            { sourceMap with
+                RewrittenSource =
+                    { sourceMap.RewrittenSource with
+                        CandidateLocations =
+                            location
+                            :: [ { location with ActivationId = additionalActivationId } ] } }
+
+        TestApp.Assert_Diagnostic_Attribution
+            (Sabota.CompilerDiagnosticsTypes.AmbiguousDiagnostic
+                $"Diagnostic location overlaps runtime indexes {location.ActivationId}, {additionalActivationId}.")
+            ambiguousSourceMap
+            location
+
+    /// Assert that a diagnostic at a rewritten candidate location is attributed to that candidate.
+    static member Assert_Diagnostic
+        (sourceMap : Sabota.DiagnosticTypes.RewrittenMutationSourceMap)
+        (location : Sabota.DiagnosticTypes.RewrittenCandidateLocation)
+        : unit =
+        TestApp.Assert_Diagnostic_Attribution
+            (Sabota.CompilerDiagnosticsTypes.AttributedToCandidate location.ActivationId)
+            sourceMap
+            location
 
     /// Assert that a rewritten candidate location's generated expression contains the expected text.
     static member Assert_locationExpression
@@ -801,6 +832,43 @@ type TestApp =
             candidates
             |> List.filter (fun candidate -> getCategory candidate.Kind = category)
         TestApp.Assert_OriginalCandidates file source categoryDiscovery categoryCandidates
+
+    /// Assert that a category discovery uses the expected selector and contains the expected mutation kinds.
+    static member Assert_Category_SelectorAndMutationKinds
+        (expectedSelector : string)
+        (expectedKinds : MutationKind list)
+        (categoryDiscoveries : MutationCategoryDiscovery list)
+        (category : MutationCategory)
+        : unit =
+        let categoryDiscovery =
+            categoryDiscoveries
+            |> List.find (fun item -> item.Category = category)
+
+        let actualKinds =
+            categoryDiscovery.Files
+            |> List.collect _.Candidates
+            |> List.map _.Kind
+
+        Assert.Equal(expectedSelector, getMutationSelectorEnvironmentVariableName categoryDiscovery.Category)
+        Assert.Equal<MutationKind list>(expectedKinds, actualKinds)
+
+    /// Assert activation IDs assigned to the candidates in a category discovery.
+    static member Assert_ActivationIds_From_DiscoveryList
+        (expectedActivationIds : int list)
+        (categoryDiscoveries : MutationCategoryDiscovery list)
+        (category : MutationCategory)
+        : unit =
+        let categoryDiscovery =
+            categoryDiscoveries
+            |> List.find (fun discovery -> discovery.Category = category)
+
+        let actualActivationIds =
+            categoryDiscovery.Files
+            |> Sabota.Workspace.assignActivationIds
+            |> List.collect _.Candidates
+            |> List.map _.ActivationId
+
+        Assert.Equal<int list>(expectedActivationIds, actualActivationIds)
 
     /// Parse F# source code into a ParsedInput (parse tree) using the F# compiler service.
     /// Example:

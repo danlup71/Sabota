@@ -504,95 +504,49 @@ let ``28. discovered candidates are partitioned by category without changing the
     TestApp.Assert_PartitionedCategory_Candidates file source candidates categoryDiscoveries MutationCategory.Equality
 
 [<Fact>]
-let ``31. custom definitions share one category batch and runtime index space`` () =
+let ``29. custom definitions share one category batch and runtime index space`` () =
     // Arrange
     let file = "custom-category-batch.fs"
     let source = "let first = alpha\nlet second = beta\nlet enabled = true"
     let candidates = [ createCustomCandidate file source 1 "AlphaToBeta" "alpha" "beta"
                        createCustomCandidate file source 2 "BetaToGamma" "beta" "gamma"
                        createBooleanCandidate file source 1 TrueToFalse "true" "false" ]
-    let discoveries: SourceFileWithDiscoveredCandidates list =
-        [ { File = file; Source = source; Candidates = candidates } ]
+    let discoveries: SourceFileWithDiscoveredCandidates list = [ { File = file; Source = source; Candidates = candidates } ]
 
     // Act
     let categoryDiscoveries = partitionMutationFilesByCategory discoveries
 
     // Assert
     Assert.Equal(2, categoryDiscoveries.Length)
-    
-    let customDiscovery = categoryDiscoveries |> List.find (fun item -> item.Category = MutationCategory.Custom)
-    let customKinds =
-        customDiscovery.Files
-        |> List.collect _.Candidates
-        |> List.map (fun candidate ->
-            match candidate.Kind with
-            | MutationKind.Custom name -> name
-            | kind -> failwithf "Unexpected custom kind %A" kind)
-    Assert.Equal("SABOTA_CUSTOM", getMutationSelectorEnvironmentVariableName customDiscovery.Category)
-    Assert.Equal<string list>([ "AlphaToBeta"; "BetaToGamma" ], customKinds)
-    
-    let indexedCustomCandidates = assignActivationIds customDiscovery.Files |> List.collect _.Candidates
-    Assert.Equal<int list>([ 1; 2 ], indexedCustomCandidates |> List.map _.ActivationId)
-
-        
-    let booleanDiscovery = categoryDiscoveries |> List.find (fun item -> item.Category = MutationCategory.Boolean)
-    let builtInKinds =
-        booleanDiscovery.Files
-        |> List.collect _.Candidates
-        |> List.map (fun candidate ->
-            match candidate.Kind with
-            | BuiltIn kind -> kind
-            | kind -> failwithf "Unexpected built-in kind %A" kind)
-    Assert.Equal<BuiltInMutation list>([ TrueToFalse ], builtInKinds)
-
+    TestApp.Assert_Category_SelectorAndMutationKinds
+        "SABOTA_CUSTOM" [ MutationKind.Custom "AlphaToBeta"; MutationKind.Custom "BetaToGamma" ] categoryDiscoveries MutationCategory.Custom
+    TestApp.Assert_ActivationIds_From_DiscoveryList [ 1; 2 ] categoryDiscoveries MutationCategory.Custom
+    TestApp.Assert_Category_SelectorAndMutationKinds
+        "SABOTA_BOOLEAN" [ BuiltIn TrueToFalse ] categoryDiscoveries MutationCategory.Boolean
 
 [<Fact>]
-let ``32. custom rewrite locations map generated selector ranges to unique runtime indexes`` () =
+let ``30. custom rewrite locations map generated selector ranges to unique runtime indexes`` () =
     // Arrange
     let file = "custom-source-map.fs"
     let source = "let first = alpha\nlet second = beta"
-    let candidates =
-        [ createCustomCandidate file source 1 "AlphaToBeta" "alpha" "beta"
-          createCustomCandidate file source 2 "BetaToGamma" "beta" "gamma" ]
-    let batchFile =
-        assignActivationIds [ { File = file; Source = source; Candidates = candidates } ]
-        |> List.head
+    let candidates = [ createCustomCandidate file source 1 "AlphaToBeta" "alpha" "beta"
+                       createCustomCandidate file source 2 "BetaToGamma" "beta" "gamma" ]
+    let batchFile = assignActivationIds [ { File = file; Source = source; Candidates = candidates } ] |> List.head
+                    
     // Act
     let rewrittenFile = applyCustomMutations batchFile
-    let sourceMap = { File = file; RewrittenSource = rewrittenFile }
 
     // Assert
     TestApp.Assert_ActivationIds [ 1; 2 ] rewrittenFile
-
+    let sourceMap = { File = file; RewrittenSource = rewrittenFile }
     for location in rewrittenFile.CandidateLocations do
         TestApp.Assert_locationExpression
-            location
-            $"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{location.ActivationId}\""
-            rewrittenFile
+            location $"GetEnvironmentVariable(\"SABOTA_CUSTOM\") = \"{location.ActivationId}\"" rewrittenFile
         TestApp.Assert_Diagnostic sourceMap location
-
-    let firstLocation = rewrittenFile.CandidateLocations.Head
-    let ambiguousSourceMap =
-        { sourceMap with
-            RewrittenSource =
-                { rewrittenFile with
-                    CandidateLocations = firstLocation :: [ { firstLocation with ActivationId = 99 } ] } }
-    let prefix = rewrittenFile.Source.Substring(0, firstLocation.StartOffset)
-    let ambiguousDiagnostic: CompilerDiagnostic =
-        { FilePath = file
-          StartLine = prefix |> Seq.filter ((=) '\n') |> Seq.length |> (+) 1
-          StartColumn = firstLocation.StartOffset - prefix.LastIndexOf('\n')
-          EndLine = None
-          EndColumn = None
-          Severity = "error"
-          Code = "FS0001"
-          Message = "Ambiguous generated location."
-          RawText = "custom-source-map.fs(1,1): error FS0001: Ambiguous generated location." }
-
-    Assert.Equal(AmbiguousDiagnostic "Diagnostic location overlaps runtime indexes 1, 99.", attributeCompilerDiagnostic Environment.CurrentDirectory [ ambiguousSourceMap ] ambiguousDiagnostic)
+    TestApp.Assert_Ambiguous_Diagnostic_Attribution sourceMap rewrittenFile.CandidateLocations.Head 99
 
 [<Fact>]
-let ``33. custom candidates sharing a source range keep separate selector and diagnostic locations`` () =
+let ``31. custom candidates sharing a source range keep separate selector and diagnostic locations`` () =
     // Arrange
     let file = "custom-same-range.fs"
     let source = "let value = alpha"
