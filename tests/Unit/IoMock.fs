@@ -134,6 +134,13 @@ let AddDirectory directory (ioMock: IoMockObject) : IoMockObject =
     ioMock.InMemoryFileSystem.AddDirectory directory
     ioMock
 
+let AddDirectoriesUnder directory (relativeDirectories: string list) (ioMock: IoMockObject) : IoMockObject =
+    relativeDirectories
+    |> List.iter (fun relativeDirectory ->
+        ioMock.InMemoryFileSystem.IO.Path.Combine directory relativeDirectory
+        |> ioMock.InMemoryFileSystem.IO.Directory.Create)
+    ioMock
+
 let AddFileToPrj projectContent (fileContents: string array) (ioMock: IoMockObject) : IoMockObject =
     if ioMock.File.Length <> fileContents.Length then
         invalidArg (nameof fileContents) "Each initialized source file must have matching content."

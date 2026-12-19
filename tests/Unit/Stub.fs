@@ -733,6 +733,12 @@ let TestProjectContent = "<Project/>"
 /// Work folder used in copy tests.
 let TestWorkFolder = @"C:\Temp\run-123"
 
+/// Source directory name used in recursive-copy tests.
+let CopyTestSourceDirectoryName = "source"
+
+/// Target directory name used in recursive-copy tests.
+let CopyTestTargetDirectoryName = "target"
+
 /// First source file name used in multi-file mutation tests.
 let SourceFile1Name = "file1.fs"
 
@@ -808,9 +814,6 @@ let CustomRecoveryMatchSitesAndStandaloneValueSource =
           "let second value = match value with | Beta -> 2"
           "let third value = match value with | Gamma -> 3"
           "let unrelated value = Delta" ]
-
-/// Set of excluded build directory names used in excluded directory tests.
-let ExcludedBuildDirs = Set.ofList ["debug"; "release"; "bin"; "obj"]
 
 /// Config file name used in config loading tests.
 let ConfigFileName = "sabota.json"

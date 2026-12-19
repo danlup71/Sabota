@@ -31,6 +31,23 @@ type SimulatedEnvironment = {
     Directories : string list  // List of created directory paths
 }
 
+type CopyFileDefinition = {
+    RelativeDirectory : string
+    FileName : string
+    Content : string
+}
+
+type CopyDirectoryStructure = {
+    SourceDirectory : string
+    TargetDirectory : string
+}
+
+type CopyDirectoryExpectations = {
+    ExcludedDirectories : string list
+    IncludedDirectories : string list
+    IncludedFiles : string list
+}
+
 type TestApp =
     /// Parse a human-readable command-line string into a string array.
     /// Handles quoted arguments (double quotes) and unquoted tokens separated by whitespace.
@@ -1048,20 +1065,6 @@ type TestApp =
             Assert.Equal(expected, content)
             filePath
 
-    /// Assert that a directory exists.
-    /// Returns a function string -> string for pipeline chaining (string is the directory path).
-    static member Assert_Directory_Exists : string -> string =
-        fun dirPath ->
-            Assert.True(Directory.Exists(dirPath), $"Expected directory to exist: {dirPath}")
-            dirPath
-
-    /// Assert that a directory does not exist.
-    /// Returns a function string -> string for pipeline chaining (string is the directory path).
-    static member Assert_Directory_NotExists : string -> string =
-        fun dirPath ->
-            Assert.False(Directory.Exists(dirPath), $"Expected directory to not exist: {dirPath}")
-            dirPath
-
     /// Assert that a string contains the expected substring (general purpose).
     /// Returns a function string -> string for pipeline chaining.
     static member Assert_String_Contains (expected : string) : string -> string =
@@ -1069,12 +1072,6 @@ type TestApp =
             Assert.Contains(expected, value)
             value
 
-    /// Assert that a file exists.
-    /// Returns a function string -> string for pipeline chaining (string is the file path).
-    static member Assert_File_Exists : string -> string =
-        fun filePath ->
-            Assert.True(File.Exists(filePath), $"Expected file to exist: {filePath}")
-            filePath
 
     /// Assert that the enriched candidate's Original field matches the expected value.
     /// Returns a function Mutation -> Mutation for pipeline chaining.
@@ -1127,59 +1124,53 @@ type TestApp =
         let enriched = Sabota.MuationDefinitions.enrich Map.empty candidate
         (baseDir, filePath, enriched)
 
-    /// Create a source directory structure for copy directory recursive tests.
-    /// Accepts a list of (relativeSubDir, fileName, content) tuples for files and a list of directory names to create.
-    /// Returns a tuple of (srcDir, tgtDir) where tgtDir is the sibling target path.
-    /// Example:
-    ///   let srcDir, tgtDir = TestApp.CreateCopyDirectoryStructure(baseDir, "source", [(".git", "config", "git"); ("src", "Module.fs", "module")], [])
-    static member CreateCopyDirectoryStructure(baseDir : string, srcName : string, files : (string * string * string) list, directories : string list) : string * string =
-        let srcDir = Path.Combine(baseDir, srcName)
-        let tgtDir = Path.Combine(baseDir, "target")
-        // Create all directories first
-        directories
-        |> List.iter (fun dirName ->
-            let path = Path.Combine(srcDir, dirName)
-            Directory.CreateDirectory(path) |> ignore
-        )
-        // Create files with their subdirectories
+    /// Create an in-memory source directory structure for copy tests.
+    static member CreateCopyDirectoryStructure
+        (io : Sabota.Types.IO.IO,
+         baseDirectory : string,
+         sourceDirectoryName : string,
+         targetDirectoryName : string,
+         files : CopyFileDefinition list) : CopyDirectoryStructure =
+        let sourceDirectory = io.Path.Combine baseDirectory sourceDirectoryName
+        let targetDirectory = io.Path.Combine baseDirectory targetDirectoryName
+
+        io.Directory.Create sourceDirectory
+
         files
-        |> List.iter (fun (subDir, fileName, content) ->
-            let path = Path.Combine(srcDir, subDir, fileName)
-            let parent = defaultArg (Option.ofObj (Path.GetDirectoryName(path))) srcDir
-            Directory.CreateDirectory(parent) |> ignore
-            File.WriteAllText(path, content)
-        )
-        (srcDir, tgtDir)
+        |> List.iter (fun file ->
+            let fileDirectory =
+                if String.IsNullOrEmpty file.RelativeDirectory then
+                    sourceDirectory
+                else
+                    io.Path.Combine sourceDirectory file.RelativeDirectory
 
-    /// Check whether a file path passes through an excluded build directory.
-    /// Splits the path on '/' and '\' and checks if any component matches the excluded set (case-insensitive).
-    /// Returns true if the file is excluded, false otherwise.
-    static member isExcludedFile (file : string) : bool =
-        let parts = file.Split([|'\\'; '/'|], System.StringSplitOptions.RemoveEmptyEntries)
-        parts |> Array.exists (fun part -> Stub.ExcludedBuildDirs.Contains(part.ToLower()))
+            io.Directory.Create fileDirectory
 
-    /// Assert that a file path is excluded (passes through an excluded build directory).
-    /// Returns a function string -> string for pipeline chaining.
-    static member Assert_IsExcludedFile : string -> string =
-        fun file ->
-            Assert.True(TestApp.isExcludedFile(file), $"Expected '{file}' to be excluded")
-            file
+            let filePath = io.Path.Combine fileDirectory file.FileName
+            io.File.WriteAllText filePath file.Content)
 
-    /// Assert that a file path is included (does not pass through an excluded build directory).
-    /// Returns a function string -> string for pipeline chaining.
-    static member Assert_IsIncluded : string -> string =
-        fun file ->
-            Assert.False(TestApp.isExcludedFile(file), $"Expected '{file}' to be included")
-            file
+        { SourceDirectory = sourceDirectory
+          TargetDirectory = targetDirectory }
 
-    /// Assert that dot-prefixed directories were not copied to the target directory.
-    /// Returns a function string -> string for pipeline chaining (string is the target directory path).
-    static member Assert_Copy_SkipsDotPrefixed (dotDirs : string list) : string -> string =
-        fun tgtDir ->
-            for dir in dotDirs do
-                let path = Path.Combine(tgtDir, dir)
-                Assert.False(Directory.Exists(path), $"Expected '{dir}' to not be copied")
-            tgtDir
+    /// Assert the expected directories and files in a copied directory tree.
+    static member Assert_CopiedDirectoryStructure
+        (io : Sabota.Types.IO.IO)
+        (expected : CopyDirectoryExpectations) : string -> unit =
+        fun targetDirectory ->
+            expected.ExcludedDirectories
+            |> List.iter (fun relativeDirectory ->
+                let directory = io.Path.Combine targetDirectory relativeDirectory
+                Assert.False(io.Directory.Exists directory, $"Expected directory not to be copied: {directory}"))
+
+            expected.IncludedDirectories
+            |> List.iter (fun relativeDirectory ->
+                let directory = io.Path.Combine targetDirectory relativeDirectory
+                Assert.True(io.Directory.Exists directory, $"Expected directory to be copied: {directory}"))
+
+            expected.IncludedFiles
+            |> List.iter (fun relativeFile ->
+                let file = io.Path.Combine targetDirectory relativeFile
+                Assert.True(io.File.Exists file, $"Expected file to be copied: {file}"))
 
     /// Assert that a resolved path is absolute (normalized, no .. components).
     /// Returns a function string -> string for pipeline chaining.

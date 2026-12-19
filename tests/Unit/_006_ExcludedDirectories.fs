@@ -1,43 +1,54 @@
 module Tests._006_ExcludedDirectories
 
-open System.IO
 open Xunit
 open Sabota.Files
 open TestApp
 
-// --- Tests for isExcludedFile logic (mirrors Program.fs behavior) ---
+// --- Tests for production isExcludedFile logic ---
 
 [<Theory>]
 [<InlineData("src/debug/Module.fs")>]
 [<InlineData("src\\debug\\Module.fs")>]
 let ``01. when file is in debug directory, it is excluded`` (file : string) =
+    // Arrange
     file
-    |> TestApp.Assert_IsExcludedFile
-    |> ignore
+    // Act
+    |> isExcludedFile
+    // Assert
+    |> Assert.True
 
 [<Theory>]
 [<InlineData("src/release/Module.fs")>]
 [<InlineData("src\\release\\Module.fs")>]
 let ``02. when file is in release directory, it is excluded`` (file : string) =
+    // Arrange
     file
-    |> TestApp.Assert_IsExcludedFile
-    |> ignore
+    // Act
+    |> isExcludedFile
+    // Assert
+    |> Assert.True
 
 [<Theory>]
 [<InlineData("src/bin/Module.fs")>]
 [<InlineData("src\\bin\\Module.fs")>]
 let ``03. when file is in bin directory, it is excluded`` (file : string) =
+    // Arrange
     file
-    |> TestApp.Assert_IsExcludedFile
-    |> ignore
+    // Act
+    |> isExcludedFile
+    // Assert
+    |> Assert.True
 
 [<Theory>]
 [<InlineData("src/obj/Module.fs")>]
 [<InlineData("src\\obj\\Module.fs")>]
 let ``04. when file is in obj directory, it is excluded`` (file : string) =
+    // Arrange
     file
-    |> TestApp.Assert_IsExcludedFile
-    |> ignore
+    // Act
+    |> isExcludedFile
+    // Assert
+    |> Assert.True
 
 [<Theory>]
 [<InlineData("src/Debug/Module.fs")>]
@@ -47,27 +58,36 @@ let ``04. when file is in obj directory, it is excluded`` (file : string) =
 [<InlineData("src/Bin/Module.fs")>]
 [<InlineData("src/Obj/Module.fs")>]
 let ``05. when directory name has mixed case, it is still excluded`` (file : string) =
+    // Arrange
     file
-    |> TestApp.Assert_IsExcludedFile
-    |> ignore
+    // Act
+    |> isExcludedFile
+    // Assert
+    |> Assert.True
 
 [<Theory>]
 [<InlineData("src/project/debug/Module.fs")>]
 [<InlineData("src/project/release/sub/Module.fs")>]
 [<InlineData("a/b/c/d/bin/Module.fs")>]
 let ``06. when excluded directory is deeply nested, it is excluded`` (file : string) =
+    // Arrange
     file
-    |> TestApp.Assert_IsExcludedFile
-    |> ignore
+    // Act
+    |> isExcludedFile
+    // Assert
+    |> Assert.True
 
 [<Theory>]
 [<InlineData("src/Module.fs")>]
 [<InlineData("src/project/Module.fs")>]
 [<InlineData("src/project/sub/Module.fs")>]
 let ``07. when file is in a normal directory, it is not excluded`` (file : string) =
+    // Arrange
     file
-    |> TestApp.Assert_IsIncluded
-    |> ignore
+    // Act
+    |> isExcludedFile
+    // Assert
+    |> Assert.False
 
 [<Theory>]
 [<InlineData("src/debugger/Module.fs")>]
@@ -75,161 +95,178 @@ let ``07. when file is in a normal directory, it is not excluded`` (file : strin
 [<InlineData("src/binary/Module.fs")>]
 [<InlineData("src/object/Module.fs")>]
 let ``08. when directory name is similar to excluded, it is not excluded`` (file : string) =
+    // Arrange
     file
-    |> TestApp.Assert_IsIncluded
-    |> ignore
+    // Act
+    |> isExcludedFile
+    // Assert
+    |> Assert.False
 
 [<Theory>]
 [<InlineData("src/debug.fs")>]
 [<InlineData("src/module/debug.fs")>]
 let ``09. when file name matches excluded directory name, it is not excluded`` (file : string) =
+    // Arrange
     file
-    |> TestApp.Assert_IsIncluded
-    |> ignore
+    // Act
+    |> isExcludedFile
+    // Assert
+    |> Assert.False
 
 // --- Tests for copyDirectoryRecursive excluded directories ---
 
 [<Fact>]
 let ``10. when copying directory tree, bin and obj are skipped`` () =
-    let tempRoot = TestApp.CreateSimulatedBaseDir()
-    try
-        // Arrange
-        let srcDir, tgtDir = TestApp.CreateCopyDirectoryStructure(
-            tempRoot, "source",
-            [("bin", "file.dll", "dll"); ("obj", "file.o", "o"); ("src", "Module.fs", "module")],
-            []
-        )
+    // Arrange
+    let ioMock = IoMock.Create()
+    let directoryStructure =
+        TestApp.CreateCopyDirectoryStructure(
+            ioMock.InMemoryFileSystem.IO,
+            Stub.TestSourceDirectory,
+            Stub.CopyTestSourceDirectoryName,
+            Stub.CopyTestTargetDirectoryName,
+            [ { RelativeDirectory = "bin"; FileName = "file.dll"; Content = "dll" }
+              { RelativeDirectory = "obj"; FileName = "file.o"; Content = "o" }
+              { RelativeDirectory = "src"; FileName = "Module.fs"; Content = "module" } ])
 
-        // Act
-        copyDirectoryRecursive srcDir tgtDir
+    // Act
+    copyDirectoryRecursiveWithIO ioMock.InMemoryFileSystem.IO directoryStructure.SourceDirectory directoryStructure.TargetDirectory
 
-        // Assert
-        TestApp.Assert_Directory_NotExists(Path.Combine(tgtDir, "bin")) |> ignore
-        TestApp.Assert_Directory_NotExists(Path.Combine(tgtDir, "obj"))  |> ignore
-        TestApp.Assert_Directory_Exists(Path.Combine(tgtDir, "src")) |> ignore
-        TestApp.Assert_File_Exists(Path.Combine(tgtDir, "src", "Module.fs")) |> ignore
-    finally
-        TestApp.CleanSimulatedEnvironment tempRoot
+    // Assert
+    directoryStructure.TargetDirectory
+    |> TestApp.Assert_CopiedDirectoryStructure ioMock.InMemoryFileSystem.IO
+        { ExcludedDirectories = [ "bin"; "obj" ]
+          IncludedDirectories = [ "src" ]
+          IncludedFiles = [ @"src\Module.fs" ] }
 
 [<Fact>]
 let ``11. when copying directory tree, debug and release are skipped`` () =
-    let tempRoot = TestApp.CreateSimulatedBaseDir()
-    try
-        // Arrange
-        let srcDir, tgtDir = TestApp.CreateCopyDirectoryStructure(
-            tempRoot, "source",
-            [("debug", "Module.fs", "debug"); ("release", "Module.fs", "release"); ("src", "Module.fs", "module")],
-            []
-        )
+    // Arrange
+    let ioMock = IoMock.Create()
+    let directoryStructure =
+        TestApp.CreateCopyDirectoryStructure(
+            ioMock.InMemoryFileSystem.IO,
+            Stub.TestSourceDirectory,
+            Stub.CopyTestSourceDirectoryName,
+            Stub.CopyTestTargetDirectoryName,
+            [ { RelativeDirectory = "debug"; FileName = "Module.fs"; Content = "debug" }
+              { RelativeDirectory = "release"; FileName = "Module.fs"; Content = "release" }
+              { RelativeDirectory = "src"; FileName = "Module.fs"; Content = "module" } ])
 
-        // Act
-        copyDirectoryRecursive srcDir tgtDir
+    // Act
+    copyDirectoryRecursiveWithIO ioMock.InMemoryFileSystem.IO directoryStructure.SourceDirectory directoryStructure.TargetDirectory
 
-        // Assert
-        TestApp.Assert_Directory_NotExists(Path.Combine(tgtDir, "debug")) |> ignore
-        TestApp.Assert_Directory_NotExists(Path.Combine(tgtDir, "release")) |> ignore
-        TestApp.Assert_Directory_Exists(Path.Combine(tgtDir, "src")) |> ignore
-    finally
-        TestApp.CleanSimulatedEnvironment tempRoot
+    // Assert
+    directoryStructure.TargetDirectory
+    |> TestApp.Assert_CopiedDirectoryStructure ioMock.InMemoryFileSystem.IO
+        { ExcludedDirectories = [ "debug"; "release" ]
+          IncludedDirectories = [ "src" ]
+          IncludedFiles = [] }
 
 [<Fact>]
 let ``12. when copying directory tree, dot-prefixed directories are skipped`` () =
-    let tempRoot = TestApp.CreateSimulatedBaseDir()
-    try
-        // Arrange
-        let srcDir, tgtDir = TestApp.CreateCopyDirectoryStructure(
-            tempRoot, "source",
-            [(".git", "config", "git"); (".vs", "config", "vs"); ("src", "Module.fs", "module")],
-            []
-        )
+    // Arrange
+    let ioMock = IoMock.Create()
+    let directoryStructure =
+        TestApp.CreateCopyDirectoryStructure(
+            ioMock.InMemoryFileSystem.IO,
+            Stub.TestSourceDirectory,
+            Stub.CopyTestSourceDirectoryName,
+            Stub.CopyTestTargetDirectoryName,
+            [ { RelativeDirectory = ".git"; FileName = "config"; Content = "git" }
+              { RelativeDirectory = ".vs"; FileName = "config"; Content = "vs" }
+              { RelativeDirectory = "src"; FileName = "Module.fs"; Content = "module" } ])
 
-        // Act
-        copyDirectoryRecursive srcDir tgtDir
+    // Act
+    copyDirectoryRecursiveWithIO ioMock.InMemoryFileSystem.IO directoryStructure.SourceDirectory directoryStructure.TargetDirectory
 
-        // Assert
-        TestApp.Assert_Directory_NotExists(Path.Combine(tgtDir, ".git")) |> ignore
-        TestApp.Assert_Directory_NotExists(Path.Combine(tgtDir, ".vs")) |> ignore
-        TestApp.Assert_Directory_Exists(Path.Combine(tgtDir, "src")) |> ignore
-    finally
-        TestApp.CleanSimulatedEnvironment tempRoot
+    // Assert
+    directoryStructure.TargetDirectory
+    |> TestApp.Assert_CopiedDirectoryStructure ioMock.InMemoryFileSystem.IO
+        { ExcludedDirectories = [ ".git"; ".vs" ]
+          IncludedDirectories = [ "src" ]
+          IncludedFiles = [] }
 
 [<Fact>]
 let ``13. when copying directory tree, root files are included`` () =
-    let tempRoot = TestApp.CreateSimulatedBaseDir()
-    try
-        // Arrange
-        let srcDir, tgtDir = TestApp.CreateCopyDirectoryStructure(
-            tempRoot, "source",
-            [("", "Module.fs", "module"); ("", "Module2.fs", "module2")],
-            []
-        )
+    // Arrange
+    let ioMock = IoMock.Create()
+    let directoryStructure =
+        TestApp.CreateCopyDirectoryStructure(
+            ioMock.InMemoryFileSystem.IO,
+            Stub.TestSourceDirectory,
+            Stub.CopyTestSourceDirectoryName,
+            Stub.CopyTestTargetDirectoryName,
+            [ { RelativeDirectory = ""; FileName = "Module.fs"; Content = "module" }
+              { RelativeDirectory = ""; FileName = "Module2.fs"; Content = "module2" } ])
 
-        // Act
-        copyDirectoryRecursive srcDir tgtDir
+    // Act
+    copyDirectoryRecursiveWithIO ioMock.InMemoryFileSystem.IO directoryStructure.SourceDirectory directoryStructure.TargetDirectory
 
-        // Assert
-        TestApp.Assert_File_Exists(Path.Combine(tgtDir, "Module.fs")) |> ignore
-        TestApp.Assert_File_Exists(Path.Combine(tgtDir, "Module2.fs")) |> ignore
-    finally
-        TestApp.CleanSimulatedEnvironment tempRoot
+    // Assert
+    directoryStructure.TargetDirectory
+    |> TestApp.Assert_CopiedDirectoryStructure ioMock.InMemoryFileSystem.IO
+        { ExcludedDirectories = []
+          IncludedDirectories = []
+          IncludedFiles = [ "Module.fs"; "Module2.fs" ] }
 
 [<Fact>]
 let ``14. when copying directory tree, nested non-excluded directories are included`` () =
-    let tempRoot = TestApp.CreateSimulatedBaseDir()
-    try
-        // Arrange
-        let srcDir, tgtDir = TestApp.CreateCopyDirectoryStructure(
-            tempRoot, "source",
-            [("src/sub/deep", "Module.fs", "deep")],
-            []
-        )
+    // Arrange
+    let ioMock = IoMock.Create()
+    let directoryStructure =
+        TestApp.CreateCopyDirectoryStructure(
+            ioMock.InMemoryFileSystem.IO,
+            Stub.TestSourceDirectory,
+            Stub.CopyTestSourceDirectoryName,
+            Stub.CopyTestTargetDirectoryName,
+            [ { RelativeDirectory = @"src\sub\deep"; FileName = "Module.fs"; Content = "deep" } ])
 
-        // Act
-        copyDirectoryRecursive srcDir tgtDir
+    // Act
+    copyDirectoryRecursiveWithIO ioMock.InMemoryFileSystem.IO directoryStructure.SourceDirectory directoryStructure.TargetDirectory
 
-        // Assert
-        TestApp.Assert_File_Exists(Path.Combine(tgtDir, "src", "sub", "deep", "Module.fs")) |> ignore
-    finally
-        TestApp.CleanSimulatedEnvironment tempRoot
+    // Assert
+    directoryStructure.TargetDirectory
+    |> TestApp.Assert_CopiedDirectoryStructure ioMock.InMemoryFileSystem.IO
+        { ExcludedDirectories = []
+          IncludedDirectories = []
+          IncludedFiles = [ @"src\sub\deep\Module.fs" ] }
 
 [<Fact>]
 let ``15. when copying directory tree, sabota and CoverageResults are skipped`` () =
-    let tempRoot = TestApp.CreateSimulatedBaseDir()
-    try
-        // Arrange
-        let srcDir, tgtDir = TestApp.CreateCopyDirectoryStructure(
-            tempRoot, "source",
-            [("sabota", "result.json", "result"); ("CoverageResults", "coverage.xml", "coverage")],
-            []
-        )
+    // Arrange
+    let ioMock = IoMock.Create()
+    let directoryStructure =
+        TestApp.CreateCopyDirectoryStructure(
+            ioMock.InMemoryFileSystem.IO,
+            Stub.TestSourceDirectory,
+            Stub.CopyTestSourceDirectoryName,
+            Stub.CopyTestTargetDirectoryName,
+            [ { RelativeDirectory = "sabota"; FileName = "result.json"; Content = "result" }
+              { RelativeDirectory = "CoverageResults"; FileName = "coverage.xml"; Content = "coverage" } ])
 
-        // Act
-        copyDirectoryRecursive srcDir tgtDir
+    // Act
+    copyDirectoryRecursiveWithIO ioMock.InMemoryFileSystem.IO directoryStructure.SourceDirectory directoryStructure.TargetDirectory
 
-        // Assert
-        TestApp.Assert_Directory_NotExists(Path.Combine(tgtDir, "sabota")) |> ignore
-        TestApp.Assert_Directory_NotExists(Path.Combine(tgtDir, "CoverageResults")) |> ignore
-    finally
-        TestApp.CleanSimulatedEnvironment tempRoot
+    // Assert
+    directoryStructure.TargetDirectory
+    |> TestApp.Assert_CopiedDirectoryStructure ioMock.InMemoryFileSystem.IO
+        { ExcludedDirectories = [ "sabota"; "CoverageResults" ]
+          IncludedDirectories = []
+          IncludedFiles = [] }
 
 [<Fact>]
 let ``16. when copying a test project, nested subdirectories are included`` () =
-    let tempRoot = TestApp.CreateSimulatedBaseDir()
-    try
-        // Arrange
-        let sourceDir = Path.Combine(tempRoot, "test-project")
-        let nestedDir = Path.Combine(sourceDir, "src", "deep")
-        Directory.CreateDirectory(nestedDir) |> ignore
-        let sourceProject = Path.Combine(sourceDir, "Tests.fsproj")
-        File.WriteAllText(sourceProject, "<Project />")
-        File.WriteAllText(Path.Combine(nestedDir, "Module.fs"), "module Module")
-        let workFolder = Path.Combine(tempRoot, "work")
+    // Arrange
+    let ioMock =
+        IoMock.Create()
+        |> IoMock.InitializeSource Stub.TestProjectName [| @"src\deep\Module.fs" |]
+        |> IoMock.AddDirectory Stub.TestSourceDirectory
+        |> IoMock.AddDirectoriesUnder Stub.TestSourceDirectory [ @"src\deep" ]
+        |> IoMock.AddFileToPrj Stub.TestProjectContent [| "module Module" |]
 
-        // Act
-        let copiedProject = copyProjectToWorkFolder sourceProject workFolder
-        let copiedNestedFile = Path.Combine(Path.GetDirectoryName copiedProject, "src", "deep", "Module.fs")
+    // Act
+    let copiedProject = copyProjectToWorkFolderWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestWorkFolder
 
-        // Assert
-        TestApp.Assert_File_Exists(copiedNestedFile) |> ignore
-    finally
-        TestApp.CleanSimulatedEnvironment tempRoot
+    // Assert
+    IoMock.Assert_Exist_File copiedProject @"src\deep\Module.fs" ioMock
