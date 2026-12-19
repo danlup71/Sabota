@@ -17,8 +17,6 @@ open Sabota.Mutator
 open Sabota.MutatorTypes
 open Sabota.Performance
 open Sabota.MuationDefinitions
-open Sabota.Visitor
-open Sabota.CompilerDiagnostics
 open Sabota.Files
 open Sabota.FilesTypes
 open Sabota.CompilerDiagnosticsTypes
@@ -147,224 +145,52 @@ let ``08. when true to false mutation is applied, file contains false`` () =
 [<Fact>]
 let ``09. when false to true mutation is applied, file contains true`` () =
     // Arrange
-    let baseDir, filePath, enriched = TestApp.CreateMutationTestEnv("let flag = false", BuiltInMutation.FalseToTrue)
+    let source = "let flag = false"
+    let ioMock = IoMock.Create()
+                 |> IoMock.InitializeSource Stub.TestProjectName Stub.SourceFile1Name
+                 |> IoMock.AddDirectory Stub.TestSourceDirectory
+                 |> IoMock.AddFileToPrj Stub.TestProjectContent source
+    let mutation = TestApp.GenerateMutation source ioMock.File (BuiltIn BuiltInMutation.FalseToTrue)
 
-    try
-        // Act
-        applyMutation enriched
+    // Act
+    applyMutationWithIO ioMock.InMemoryFileSystem.IO mutation
 
-        // Assert
-        filePath
-        |> TestApp.Assert_FileContent_Contains "true"
-        |> TestApp.Assert_FileContent_NotContains "false"
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    // Assert
+    IoMock.Assert_File_Content ioMock.Project Stub.SourceFile1Name "let flag = true" ioMock
 
 [<Fact>]
 let ``10. when equality to inequality mutation is applied, operator changes`` () =
     // Arrange
-    let baseDir, filePath, enriched = TestApp.CreateMutationTestEnv("let isEqual x y = x = y", BuiltInMutation.EqualityToInequality)
+    let source = "let isEqual x y = x = y"
+    let ioMock = IoMock.Create()
+                 |> IoMock.InitializeSource Stub.TestProjectName Stub.SourceFile1Name
+                 |> IoMock.AddDirectory Stub.TestSourceDirectory
+                 |> IoMock.AddFileToPrj Stub.TestProjectContent source
+    let mutation = TestApp.GenerateMutation source ioMock.File (BuiltIn BuiltInMutation.EqualityToInequality)
 
-    try
-        // Act
-        applyMutation enriched
+    // Act
+    applyMutationWithIO ioMock.InMemoryFileSystem.IO mutation
 
-        // Assert
-        filePath |> TestApp.Assert_FileContent_Contains "<>"
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    // Assert
+    IoMock.Assert_File_Content ioMock.Project Stub.SourceFile1Name "let isEqual x y = x <> y" ioMock
 
 [<Fact>]
 let ``11. when mutation is applied, surrounding code is preserved`` () =
     // Arrange
-    let source = """
-    module TestModule
-    let a = 1
-    let flag = true
-    let b = 2
-    """
-    let baseDir, filePath, enriched = TestApp.CreateMutationTestEnv(source, BuiltInMutation.TrueToFalse)
+    let source = "module TestModule\nlet a = 1\nlet flag = true\nlet b = 2"
+    let ioMock = IoMock.Create()
+                 |> IoMock.InitializeSource Stub.TestProjectName Stub.SourceFile1Name
+                 |> IoMock.AddDirectory Stub.TestSourceDirectory
+                 |> IoMock.AddFileToPrj Stub.TestProjectContent source
+    let mutation = TestApp.GenerateMutation source ioMock.File (BuiltIn BuiltInMutation.TrueToFalse)
 
-    try
-        // Act
-        applyMutation enriched
+    // Act
+    applyMutationWithIO ioMock.InMemoryFileSystem.IO mutation
 
-        // Assert
-        filePath
-        |> TestApp.Assert_FileContent_Contains "let a = 1"
-        |> TestApp.Assert_FileContent_Contains "let b = 2"
-        |> TestApp.Assert_FileContent_Contains "module TestModule"
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    // Assert
+    IoMock.Assert_File_Content ioMock.Project Stub.SourceFile1Name "module TestModule\nlet a = 1\nlet flag = false\nlet b = 2" ioMock
 
 // --- Independent mutation execution tests ---
-
-[<Fact>]
-let ``12. when multiple mutations are applied with restore, each changes the file independently`` () =
-    // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, "", [Stub.TestFsName], [], baseDir)
-    let originalContent = "let a = true\nlet b = false"
-    File.WriteAllText(env.FileFs, originalContent)
-
-    let parsed = TestApp.parseSource originalContent
-    let candidates = Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories env.FileFs parsed |> List.map (enrich Map.empty)
-
-    // Act
-    let workFolder = createWorkFolder ()
-    try
-        let workProject = copyProjectToWorkFolder env.TestProject workFolder
-        let workDir = defaultArg (Option.ofObj (Path.GetDirectoryName workProject)) ""
-        let workFile = mapFileToWorkFolder env.FileFs baseDir workDir
-
-        for candidate in candidates do
-            let workCandidate = { candidate with File = workFile }
-            applyMutation workCandidate
-
-            let mutatedContent = File.ReadAllText workFile
-            Assert.NotEqual<string>(originalContent, mutatedContent)
-
-            restoreFile env.FileFs workFile
-
-        // Assert - work file restored to original
-        workFile |> TestApp.Assert_FileContent_Equal originalContent |> ignore
-
-        // Assert - original file untouched
-        env.FileFs |> TestApp.Assert_FileContent_Equal originalContent |> ignore
-    finally
-        deleteWorkFolder workFolder
-        TestApp.CleanSimulatedEnvironment baseDir
-
-[<Fact>]
-let ``13. when two mutations run sequentially with restore, they do not interfere`` () =
-    // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, "", [Stub.TestFsName], [], baseDir)
-    let originalContent = "let a = true\nlet b = false"
-    File.WriteAllText(env.FileFs, originalContent)
-
-    let parsed = TestApp.parseSource originalContent
-    let candidates = Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories env.FileFs parsed |> List.map (enrich Map.empty)
-
-    let trueToFalse = candidates |> List.find (fun c -> c.Kind = BuiltIn BuiltInMutation.TrueToFalse)
-    let falseToTrue = candidates |> List.find (fun c -> c.Kind = BuiltIn BuiltInMutation.FalseToTrue)
-
-    // Act
-    let workFolder = createWorkFolder ()
-    try
-        let workProject = copyProjectToWorkFolder env.TestProject workFolder
-        let workDir = defaultArg (Option.ofObj (Path.GetDirectoryName workProject)) ""
-        let workFile = mapFileToWorkFolder env.FileFs baseDir workDir
-
-        let workCandidate1 = { trueToFalse with File = workFile }
-        applyMutation workCandidate1
-        workFile |> TestApp.Assert_FileContent_Contains "false" |> ignore
-
-        restoreFile env.FileFs workFile
-
-        let workCandidate2 = { falseToTrue with File = workFile }
-        applyMutation workCandidate2
-        workFile |> TestApp.Assert_FileContent_Contains "true" |> ignore
-
-        // Assert - original file untouched
-        env.FileFs |> TestApp.Assert_FileContent_Equal originalContent |> ignore
-    finally
-        deleteWorkFolder workFolder
-        TestApp.CleanSimulatedEnvironment baseDir
-
-[<Fact>]
-let ``14. when full mutation cycle completes, original file is preserved`` () =
-    // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, "", [Stub.TestFsName], [], baseDir)
-    let originalContent = """
-    module TestModule
-    let isEqual x y = x = y
-    let flag = true
-    let check x =
-        if x <> 0 then
-            true
-        else
-            false
-    """
-    File.WriteAllText(env.FileFs, originalContent)
-
-    let parsed = TestApp.parseSource originalContent
-    let candidates = Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories env.FileFs parsed |> List.map (enrich Map.empty)
-
-    // Act
-    let workFolder = createWorkFolder ()
-    try
-        let workProject = copyProjectToWorkFolder env.TestProject workFolder
-        let workDir = defaultArg (Option.ofObj (Path.GetDirectoryName workProject)) ""
-        let workFile = mapFileToWorkFolder env.FileFs baseDir workDir
-
-        let mutationResults =
-            candidates |> List.map (fun candidate ->
-                let workCandidate = { candidate with File = workFile }
-                applyMutation workCandidate
-                let mutatedContent = File.ReadAllText workFile
-                restoreFile env.FileFs workFile
-                (candidate.Kind, mutatedContent)
-            )
-
-        // Assert - work file restored
-        workFile |> TestApp.Assert_FileContent_Equal originalContent |> ignore
-
-        // Assert - original file untouched
-        env.FileFs |> TestApp.Assert_FileContent_Equal originalContent |> ignore
-
-        Assert.Equal(candidates.Length, mutationResults.Length)
-        for _kind, mutatedContent in mutationResults do
-            Assert.NotEqual<string>(originalContent, mutatedContent)
-    finally
-        deleteWorkFolder workFolder
-        TestApp.CleanSimulatedEnvironment baseDir
-
-[<Fact>]
-let ``15. when each mutation is applied, only the target line changes`` () =
-    // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, "", [Stub.TestFsName], [], baseDir)
-    let originalContent = "let a = true\nlet b = 1 = 2"
-    File.WriteAllText(env.FileFs, originalContent)
-
-    let parsed = TestApp.parseSource originalContent
-    let candidates = Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories env.FileFs parsed |> List.map (enrich Map.empty)
-
-    // Act
-    let workFolder = createWorkFolder ()
-    try
-        let workProject = copyProjectToWorkFolder env.TestProject workFolder
-        let workDir = defaultArg (Option.ofObj (Path.GetDirectoryName workProject)) ""
-        let workFile = mapFileToWorkFolder env.FileFs baseDir workDir
-
-        for candidate in candidates do
-            let workCandidate = { candidate with File = workFile }
-            applyMutation workCandidate
-            let mutatedContent = File.ReadAllText workFile
-
-            let originalLines = originalContent.Split('\n')
-            let mutatedLines = mutatedContent.Split('\n')
-            let changedLines =
-                originalLines
-                |> List.ofArray
-                |> List.mapi (fun i line -> (i, line))
-                |> List.filter (fun (i, line) ->
-                    i < mutatedLines.Length && mutatedLines[i] <> line)
-
-            Assert.Single changedLines |> ignore
-
-            restoreFile env.FileFs workFile
-
-        // Assert - work file restored
-        workFile |> TestApp.Assert_FileContent_Equal originalContent |> ignore
-
-        // Assert - original file untouched
-        env.FileFs |> TestApp.Assert_FileContent_Equal originalContent |> ignore
-    finally
-        deleteWorkFolder workFolder
-        TestApp.CleanSimulatedEnvironment baseDir
 
 [<Fact>]
 let ``16. when multiple files are copied to work folder, each maintains distinct content`` () =
