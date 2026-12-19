@@ -325,32 +325,36 @@ let ``18. when custom candidate source ranges partially overlap, mutation rewrit
 
 [<Fact>]
 let ``19. nested-site mutation rejects crossing ranges separated by a nested range`` () =
-    let file = "crossing-nested-sites.fs"
-    let source = "abcdefghijklmnop"
-    let batchFile = createArithmeticBatchFile file source [ (1, 0, 10); (2, 2, 3); (3, 5, 12) ]
+    // Arrange
+    let batchFile =
+        createBatchFileWithFakeMutationRanges "crossing-nested-sites.fs" "abcdefghijklmnop"
+            [ (1, 0, 10); (2, 2, 3); (3, 5, 12) ]
 
+    // Act
     let error = Assert.Throws<ArgumentException>(fun () -> applyBuiltInMutations batchFile |> ignore)
 
+    // Assert
     Assert.Contains("1 and 3", error.Message)
-    Assert.Contains(file, error.Message)
+    Assert.Contains("crossing-nested-sites.fs", error.Message)
 
 [<Fact>]
 let ``20. nested-site mutation rejects identical ranges`` () =
-    let file = "identical-nested-sites.fs"
-    let source = "abcdefgh"
-    let batchFile = createArithmeticBatchFile file source [ (7, 1, 5); (9, 1, 5) ]
+    // Arrange
+    let batchFile =
+        createBatchFileWithFakeMutationRanges "identical-nested-sites.fs" "abcdefgh" [ (7, 1, 5); (9, 1, 5) ]
 
+    // Act
     let error = Assert.Throws<ArgumentException>(fun () -> applyBuiltInMutations batchFile |> ignore)
 
+    // Assert
     Assert.Contains("7 and 9", error.Message)
-    Assert.Contains(file, error.Message)
+    Assert.Contains("identical-nested-sites.fs", error.Message)
 
 [<Fact>]
 let ``21. nested-site mutation allows nested shared boundaries and disjoint ranges`` () =
-    let file = "valid-nested-sites.fs"
-    let source = "abcdefghijklmnopqrst"
+    // Arrange
     let batchFile =
-        createArithmeticBatchFile file source
+        createBatchFileWithFakeMutationRanges "valid-nested-sites.fs" "abcdefghijklmnopqrst"
             [ (1, 0, 12)
               (2, 0, 9)
               (3, 3, 9)
@@ -358,8 +362,10 @@ let ``21. nested-site mutation allows nested shared boundaries and disjoint rang
               (5, 12, 15)
               (6, 16, 19) ]
 
+    // Act
     let rewrittenSource = applyBuiltInMutations batchFile
 
+    // Assert
     for candidate in batchFile.Candidates do
         let expectedSelector =
             $"GetEnvironmentVariable(\"SABOTA_ARITHMETIC\") = \"{candidate.ActivationId}\""
@@ -367,16 +373,16 @@ let ``21. nested-site mutation allows nested shared boundaries and disjoint rang
 
 [<Fact>]
 let ``22. nested-site mutation preserves exact output for nested and disjoint sites`` () =
-    let file = "nested-disjoint-sites.fs"
-    let source = "  aa+bb+cc  dd+ee  "
-    let batchFile = createArithmeticBatchFile file source [ (1, 2, 10); (2, 5, 7); (3, 12, 17) ]
+    // Arrange
+    let batchFile =
+        createBatchFileWithFakeMutationRanges "nested-disjoint-sites.fs" Stub.NestedDisjointSitesSource
+            [ (1, 2, 10); (2, 5, 7); (3, 12, 17) ]
 
+    // Act
     let rewrittenSource = applyBuiltInMutations batchFile
 
-    let expectedSource =
-        "  (if System.Environment.GetEnvironmentVariable(\"SABOTA_ARITHMETIC\") = \"1\" then (mutated-1) else (aa+(if System.Environment.GetEnvironmentVariable(\"SABOTA_ARITHMETIC\") = \"2\" then (mutated-2) else (bb))+cc))  (if System.Environment.GetEnvironmentVariable(\"SABOTA_ARITHMETIC\") = \"3\" then (mutated-3) else (dd+ee))  "
-
-    Assert.Equal(expectedSource, rewrittenSource)
+    // Assert
+    Assert.Equal(Stub.NestedDisjointSitesRewrittenSource, rewrittenSource)
 
 [<Theory>]
 [<InlineData("\n")>]

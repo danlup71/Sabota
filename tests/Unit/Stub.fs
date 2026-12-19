@@ -681,6 +681,13 @@ let MultilineListWithIndexedAccessSource = """
     let part = Some returnCollection[0]
     """
 
+/// Source fixture containing nested and disjoint mutation sites.
+let NestedDisjointSitesSource = "  aa+bb+cc  dd+ee  "
+
+/// Expected source after rewriting the nested and disjoint mutation sites.
+let NestedDisjointSitesRewrittenSource =
+    "  (if System.Environment.GetEnvironmentVariable(\"SABOTA_ARITHMETIC\") = \"1\" then (mutated-1) else (aa+(if System.Environment.GetEnvironmentVariable(\"SABOTA_ARITHMETIC\") = \"2\" then (mutated-2) else (bb))+cc))  (if System.Environment.GetEnvironmentVariable(\"SABOTA_ARITHMETIC\") = \"3\" then (mutated-3) else (dd+ee))  "
+
 /// Source directory used in copy tests.
 let TestSourceDirectory = @"C:\Projects\Sample1"
 

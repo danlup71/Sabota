@@ -129,7 +129,7 @@ let private createArithmeticCandidateWithSiteRange (file: string) (source: strin
       Replacement = $"mutated-{id}"
       SurvivorInterpretation = "The tests did not detect the arithmetic mutation." }
 
-let createArithmeticBatchFile (file: string) (source: string) (ranges: (int * int * int) list) =
+let createBatchFileWithFakeMutationRanges (file: string) (source: string) (ranges: (int * int * int) list) =
     let candidates =
         ranges
         |> List.map (fun (id, startOffset, endOffset) ->
