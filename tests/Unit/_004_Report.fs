@@ -181,7 +181,7 @@ let ``11. MutationResult contains all required fields`` () =
     // Assert
     |> TestApp.Assert_MutationResult_MutationId_Equal 1
     |> TestApp.Assert_MutationResult_Type_Equal TrueToFalse
-    |> TestApp.Assert_MuttionResult_File_Equal "test.fs"
+    |> TestApp.Assert_MutationResult_File_Equal "test.fs"
     |> TestApp.Assert_MutationResult_OutcomeStatus_Equal Killed
     |> TestApp.Assert_MutationResult_PreviewOriginal_NonEmpty
     |> TestApp.Assert_MutationResult_PreviewMutated_NonEmpty
@@ -197,38 +197,32 @@ let ``12. full pipeline generates MutationResult with previews`` () =
     let flag = true
     let y = 2
     """
-    let tempDir = TestApp.CreateSimulatedBaseDir()
-    let fileFs = TestApp.CreateFileWithContent(tempDir, "test.fs", source)
+    // Act
+    let parsed = TestApp.parseSource source
+    let candidates = Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories Stub.TestFsName parsed |> List.map (enrich Map.empty)
+    let candidate = candidates |> List.find (fun c -> c.Kind = BuiltIn BuiltInMutation.TrueToFalse)
+    let outcome = { Status = Survived; Interpretation = "Tests did not detect the change." }
 
-    try
-        // Act
-        let parsed = TestApp.parseSource source
-        let candidates = Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories fileFs parsed |> List.map (enrich Map.empty)
-        let candidate = candidates |> List.find (fun c -> c.Kind = BuiltIn BuiltInMutation.TrueToFalse)
-        let outcome = { Status = Survived; Interpretation = "Tests did not detect the change." }
-        
-        {
-            MutationId = candidate.Id
-            MutationType = candidate.Kind
-            File = candidate.File
-            Range = candidate.Range
-            Original = candidate.Original
-            Mutated = candidate.Replacement
-            Outcome = outcome
-            PreviewOriginal = generatePreviewOriginal source candidate.Range
-            PreviewMutated = generatePreviewMutated source candidate.Range candidate.Original candidate.Replacement
-            Link = generateLink candidate.File candidate.Range
-        }
-        // Assert
-        |> TestApp.Assert_MutationResult_PreviewOriginal_NonEmpty
-        |> TestApp.Assert_MutationResult_PreviewMutated_NonEmpty
-        |> TestApp.Assert_MutationResult_Link_NonEmpty
-        |> TestApp.Assert_MutationResult_Link_Contains "file://"
-        |> TestApp.Assert_MutationResult_PreviewOriginal_Contains "true"
-        |> TestApp.Assert_MutationResult_PreviewMutated_Contains "<span class=\"mutation-highlight\">"
-        |> ignore
-    finally
-        TestApp.CleanSimulatedEnvironment tempDir
+    {
+        MutationId = candidate.Id
+        MutationType = candidate.Kind
+        File = candidate.File
+        Range = candidate.Range
+        Original = candidate.Original
+        Mutated = candidate.Replacement
+        Outcome = outcome
+        PreviewOriginal = generatePreviewOriginal source candidate.Range
+        PreviewMutated = generatePreviewMutated source candidate.Range candidate.Original candidate.Replacement
+        Link = generateLink candidate.File candidate.Range
+    }
+    // Assert
+    |> TestApp.Assert_MutationResult_PreviewOriginal_NonEmpty
+    |> TestApp.Assert_MutationResult_PreviewMutated_NonEmpty
+    |> TestApp.Assert_MutationResult_Link_NonEmpty
+    |> TestApp.Assert_MutationResult_Link_Contains "file://"
+    |> TestApp.Assert_MutationResult_PreviewOriginal_Contains "true"
+    |> TestApp.Assert_MutationResult_PreviewMutated_Contains "<span class=\"mutation-highlight\">"
+    |> ignore
 
 [<Fact>]
 let ``13. getLine returns empty string for out of bounds`` () =
@@ -357,8 +351,7 @@ let check x =
 [<Fact>]
 let ``19. when a mutation times out, the report shows its status and treats it like a survivor for scoring`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let reportDir = System.IO.Path.Combine(baseDir, Stub.ReportTestOutputDirectoryName)
+    let ioMock = IoMock.Create()
     let createResult mutationId status =
         let range = Range.mkRange Stub.TestFsName (Position.mkPos 1 1) (Position.mkPos 1 2)
         {
@@ -373,59 +366,59 @@ let ``19. when a mutation times out, the report shows its status and treats it l
             PreviewMutated = ""
             Link = ""
         }
+    let results = [ createResult 1 TimedOut; createResult 2 Killed ]
 
-    try
-        let results = [ createResult 1 TimedOut; createResult 2 Killed ]
+    // Act
+    let reportPath =
+        generateHtmlReportToDirectoryWithIO
+            ioMock.InMemoryFileSystem.IO
+            Stub.TestWorkFolder
+            results
+            TimeSpan.Zero
 
-        // Act
-        let reportPath = generateHtmlReportToDirectory reportDir results TimeSpan.Zero
-
-        // Assert
-        reportPath
-        |> System.IO.File.ReadAllText
-        |> TestApp.Assert_Contains "Timed Out"
-        |> TestApp.Assert_Contains "data-status=\"timed-out\""
-        |> TestApp.Assert_Contains "class=\"summary-card timed-out\""
-        |> TestApp.Assert_Contains "50.00"
-        |> ignore
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    // Assert
+    ioMock.InMemoryFileSystem.IO.File.ReadAllText reportPath
+    |> TestApp.Assert_Contains "Timed Out"
+    |> TestApp.Assert_Contains "data-status=\"timed-out\""
+    |> TestApp.Assert_Contains "class=\"summary-card timed-out\""
+    |> TestApp.Assert_Contains "50.00"
+    |> ignore
 
 [<Fact>]
 let ``20. when a union case mutation is previewed, surrounding parentheses and payload remain visible`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let filePath = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, Stub.CustomExternalPayloadUnionSource)
-    let declarationFilePath =
-        TestApp.CreateFileWithContent(
-            baseDir,
-            Stub.CustomExternalPayloadUnionDeclarationFileName,
-            Stub.CustomExternalPayloadUnionDeclarationSource)
-
-    try
-        let discoveredUnionCases =
-            [ filePath; declarationFilePath ]
-            |> Sabota.UnionDiscovery.discoverUnionCases
-        let candidate =
-            Sabota.Discovery.getUnionCasesCandidates
-                Stub.CustomExternalPayloadUnionMutationDefinitions
-                discoveredUnionCases
-                filePath
-                [ MutationCategory.Custom ]
-            |> TestApp.Assert_Candidates_Count 1
-            |> List.head
-
-        // Act
-        generatePreviewMutated
+    let ioMock =
+        IoMock.Create()
+        |> IoMock.InitializeSource Stub.TestProjectName
+            [| Stub.TestFsName; Stub.CustomExternalPayloadUnionDeclarationFileName |]
+    let sourceFile = ioMock.File[0]
+    let declarationFile = ioMock.File[1]
+    ioMock.InMemoryFileSystem.AddFile sourceFile Stub.CustomExternalPayloadUnionSource
+    ioMock.InMemoryFileSystem.AddFile declarationFile Stub.CustomExternalPayloadUnionDeclarationSource
+    let discoveredUnionCases =
+        [ sourceFile; declarationFile ]
+        |> Sabota.UnionDiscovery.discoverUnionCasesWithIO ioMock.InMemoryFileSystem.IO
+    let candidate =
+        Sabota.Visitor.findMutationCandidatesWithSource
+            discoveredUnionCases
+            Stub.CustomExternalPayloadUnionMutationDefinitions
+            [ MutationCategory.Custom ]
+            sourceFile
             Stub.CustomExternalPayloadUnionSource
-            candidate.Range
-            candidate.Original
-            candidate.Replacement
-        // Assert
-        |> TestApp.Assert_Contains "Ok (<span class=\"mutation-highlight\">RecoverPasswordVerificationResult</span> ev, session)"
-        |> ignore
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+            (TestApp.parseSource Stub.CustomExternalPayloadUnionSource)
+        |> List.map (enrich Stub.CustomExternalPayloadUnionMutationDefinitions)
+        |> TestApp.Assert_Candidates_Count 1
+        |> List.head
+
+    // Act
+    generatePreviewMutated
+        Stub.CustomExternalPayloadUnionSource
+        candidate.Range
+        candidate.Original
+        candidate.Replacement
+    // Assert
+    |> TestApp.Assert_Contains "Ok (<span class=\"mutation-highlight\">RecoverPasswordVerificationResult</span> ev, session)"
+    |> ignore
 
 [<Fact>]
 let ``21. equality mutation reports retain operator identity and operator-level previews`` () =
@@ -440,26 +433,25 @@ let ``21. equality mutation reports retain operator identity and operator-level 
           BuiltInMutation.InequalityToEquality, "<>", "=" ]
 
     for mutation, originalOperator, replacementOperator in expectedMutations do
-        let candidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn mutation)
-        let result =
-            createMutationResult candidate source
-                { Status = Survived
-                  Interpretation = candidate.SurvivorInterpretation }
-        let line = source.Split('\n')[candidate.Range.StartLine - 1]
-        let operatorText = line.Substring(candidate.Range.StartColumn, candidate.Range.EndColumn - candidate.Range.StartColumn)
+        let candidate =
+            candidates
+            |> List.find (fun candidate -> candidate.Kind = BuiltIn mutation)
+            |> TestApp.Assert_MutationCandidate_Expression_Equal source originalOperator
         let highlightStart = "<span class=\"mutation-highlight\">"
         let highlightEnd = "</span>"
 
-        Assert.Equal(originalOperator, operatorText)
-        Assert.Equal(candidate.Id, result.MutationId)
-        Assert.Equal(candidate.Kind, result.MutationType)
-        Assert.Equal(candidate.Range, result.Range)
-        Assert.Equal(originalOperator, result.Original)
-        Assert.Equal(replacementOperator, result.Mutated)
-        Assert.Contains($"x {originalOperator} y", result.PreviewOriginal)
-        Assert.Contains($"{highlightStart}{replacementOperator}{highlightEnd}", result.PreviewMutated)
-        Assert.DoesNotContain("SABOTA_", result.PreviewOriginal)
-        Assert.DoesNotContain("SABOTA_", result.PreviewMutated)
+        createMutationResult candidate source
+            { Status = Survived
+              Interpretation = candidate.SurvivorInterpretation }
+        // Assert
+        |> TestApp.Assert_MutationResult_MutationId_Equal candidate.Id
+        |> TestApp.Assert_MutationResult_Type_Equal mutation
+        |> TestApp.Assert_MutationResult_Range_Equal candidate.Range
+        |> TestApp.Assert_MutationResult_OriginalAndMutated_Equal originalOperator replacementOperator
+        |> TestApp.Assert_MutationResult_PreviewOriginal_Contains $"x {originalOperator} y"
+        |> TestApp.Assert_MutationResult_PreviewMutated_Contains $"{highlightStart}{replacementOperator}{highlightEnd}"
+        |> TestApp.Assert_MutationResult_Previews_NotContain "SABOTA_"
+        |> ignore
 
 [<Fact>]
 let ``22. Option mutation reports retain candidate identity and whole expression previews`` () =
@@ -467,47 +459,37 @@ let ``22. Option mutation reports retain candidate identity and whole expression
     let candidate =
         TestApp.GenerateMutations source "test.fs" [ BuiltIn BuiltInMutation.SomeToNone ]
         |> List.maxBy (fun candidate -> candidate.Range.EndColumn - candidate.Range.StartColumn)
-    let result =
-        createMutationResult candidate source
-            { Status = Survived
-              Interpretation = candidate.SurvivorInterpretation }
-    let candidateLine = source.Split('\n')[candidate.Range.StartLine - 1]
-    let originalExpression =
-        candidateLine.Substring(candidate.Range.StartColumn, candidate.Range.EndColumn - candidate.Range.StartColumn)
-
-    Assert.Equal("Some (Some value)", originalExpression)
-    Assert.Equal(candidate.Id, result.MutationId)
-    Assert.Equal(candidate.Range, result.Range)
-    Assert.Equal("Some", result.Original)
-    Assert.Equal("None", result.Mutated)
-    Assert.Contains("let nested value = Some (Some value)", result.PreviewOriginal)
-    Assert.Contains("<span class=\"mutation-highlight\">None</span>", result.PreviewMutated)
-    Assert.DoesNotContain("Some (Some value)", result.PreviewMutated)
-    Assert.DoesNotContain("SABOTA_", result.PreviewOriginal)
-    Assert.DoesNotContain("SABOTA_", result.PreviewMutated)
+        |> TestApp.Assert_MutationCandidate_Expression_Equal source "Some (Some value)"
+    createMutationResult candidate source
+        { Status = Survived
+          Interpretation = candidate.SurvivorInterpretation }
+    // Assert
+    |> TestApp.Assert_MutationResult_MutationId_Equal candidate.Id
+    |> TestApp.Assert_MutationResult_Range_Equal candidate.Range
+    |> TestApp.Assert_MutationResult_OriginalAndMutated_Equal "Some" "None"
+    |> TestApp.Assert_MutationResult_PreviewOriginal_Contains "let nested value = Some (Some value)"
+    |> TestApp.Assert_MutationResult_PreviewMutated_Contains "<span class=\"mutation-highlight\">None</span>"
+    |> TestApp.Assert_MutationResult_PreviewMutated_NotContain "Some (Some value)"
+    |> TestApp.Assert_MutationResult_Previews_NotContain "SABOTA_"
+    |> ignore
 
 [<Fact>]
 let ``23. ReturnListValue reports retain candidate identity and original list previews`` () =
     let source = "let returnValues value = [value]"
     let candidate =
         TestApp.GenerateMutation source "test.fs" (BuiltIn BuiltInMutation.ReturnListValueToEmpty)
-    let result =
-        createMutationResult candidate source
-            { Status = Survived
-              Interpretation = candidate.SurvivorInterpretation }
-    let candidateLine = source.Split('\n')[candidate.Range.StartLine - 1]
-    let candidateExpression =
-        candidateLine.Substring(candidate.Range.StartColumn, candidate.Range.EndColumn - candidate.Range.StartColumn)
-
-    Assert.Equal("[value]", candidateExpression)
-    Assert.Equal(candidate.Id, result.MutationId)
-    Assert.Equal(candidate.Range, result.Range)
-    Assert.Equal("[...]", result.Original)
-    Assert.Equal("[]", result.Mutated)
-    Assert.Contains("let returnValues value = [value]", result.PreviewOriginal)
-    Assert.Contains("<span class=\"mutation-highlight\">[]</span>", result.PreviewMutated)
-    Assert.DoesNotContain("SABOTA_", result.PreviewOriginal)
-    Assert.DoesNotContain("SABOTA_", result.PreviewMutated)
+        |> TestApp.Assert_MutationCandidate_Expression_Equal source "[value]"
+    createMutationResult candidate source
+        { Status = Survived
+          Interpretation = candidate.SurvivorInterpretation }
+    // Assert
+    |> TestApp.Assert_MutationResult_MutationId_Equal candidate.Id
+    |> TestApp.Assert_MutationResult_Range_Equal candidate.Range
+    |> TestApp.Assert_MutationResult_OriginalAndMutated_Equal "[...]" "[]"
+    |> TestApp.Assert_MutationResult_PreviewOriginal_Contains "let returnValues value = [value]"
+    |> TestApp.Assert_MutationResult_PreviewMutated_Contains "<span class=\"mutation-highlight\">[]</span>"
+    |> TestApp.Assert_MutationResult_Previews_NotContain "SABOTA_"
+    |> ignore
 
 [<Fact>]
 let ``24. ControlFlow reports retain candidate identity and condition previews`` () =
@@ -521,20 +503,18 @@ let ``24. ControlFlow reports retain candidate identity and condition previews``
 
     let assertReport mutationKind original replacement sourceLine mutationPreview =
         let candidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn mutationKind)
-        let result =
-            createMutationResult candidate source
-                { Status = Survived
-                  Interpretation = candidate.SurvivorInterpretation }
-
-        Assert.Equal(candidate.Id, result.MutationId)
-        Assert.Equal(candidate.Kind, result.MutationType)
-        Assert.Equal(candidate.Range, result.Range)
-        Assert.Equal(original, result.Original)
-        Assert.Equal(replacement, result.Mutated)
-        Assert.Contains(sourceLine, result.PreviewOriginal)
-        Assert.Contains(mutationPreview, result.PreviewMutated)
-        Assert.DoesNotContain("SABOTA_", result.PreviewOriginal)
-        Assert.DoesNotContain("SABOTA_", result.PreviewMutated)
+        createMutationResult candidate source
+            { Status = Survived
+              Interpretation = candidate.SurvivorInterpretation }
+        // Assert
+        |> TestApp.Assert_MutationResult_MutationId_Equal candidate.Id
+        |> TestApp.Assert_MutationResult_Type_Equal mutationKind
+        |> TestApp.Assert_MutationResult_Range_Equal candidate.Range
+        |> TestApp.Assert_MutationResult_OriginalAndMutated_Equal original replacement
+        |> TestApp.Assert_MutationResult_PreviewOriginal_Contains sourceLine
+        |> TestApp.Assert_MutationResult_PreviewMutated_Contains mutationPreview
+        |> TestApp.Assert_MutationResult_Previews_NotContain "SABOTA_"
+        |> ignore
 
     assertReport
         BuiltInMutation.ConditionToNotCondition
@@ -552,8 +532,8 @@ let ``24. ControlFlow reports retain candidate identity and condition previews``
 
 [<Fact>]
 let ``25. html report groups results by original file and source location`` () =
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let reportDir = System.IO.Path.Combine(baseDir, Stub.ReportTestOutputDirectoryName)
+    // Arrange
+    let ioMock = IoMock.Create()
 
     let createResult mutationId file line =
         { MutationId = mutationId
@@ -567,39 +547,30 @@ let ``25. html report groups results by original file and source location`` () =
           PreviewMutated = $"mutated-preview-{mutationId}"
           Link = "" }
 
-    try
-        let results =
-            [ createResult 1 "z.fs" 8
-              createResult 2 "a.fs" 10
-              createResult 3 "a.fs" 2
-              createResult 4 "z.fs" 1 ]
+    let results =
+        [ createResult 1 "z.fs" 8
+          createResult 2 "a.fs" 10
+          createResult 3 "a.fs" 2
+          createResult 4 "z.fs" 1 ]
+    let orderedRows = [ "a.fs", 2; "a.fs", 10; "z.fs", 1; "z.fs", 8 ]
 
-        let reportPath = generateHtmlReportToDirectory reportDir results TimeSpan.Zero
-        let report = System.IO.File.ReadAllText reportPath
-
-        let orderedRows = [ "a.fs", 2; "a.fs", 10; "z.fs", 1; "z.fs", 8 ]
-        let rowPositions =
-            orderedRows
-            |> List.scan (fun searchFrom (file, line) ->
-                let filePosition = report.IndexOf($"<td class=\"file-cell\">{file}</td>", searchFrom, StringComparison.Ordinal)
-                Assert.True(filePosition >= 0, $"Expected a report row for {file} at line {line}.")
-                let linePosition = report.IndexOf($"<td class=\"line-cell\">{line}</td>", filePosition, StringComparison.Ordinal)
-                Assert.True(linePosition >= filePosition, $"Expected source line {line} after file {file}.")
-                linePosition + 1
-            ) 0
-            |> List.tail
-
-        if rowPositions <> List.sort rowPositions then
-            Assert.Fail("Report rows should be grouped by file and source location.")
-        Assert.Contains("original-preview-3", report)
-        Assert.Contains("mutated-preview-3", report)
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    // Act
+    generateHtmlReportToDirectoryWithIO
+        ioMock.InMemoryFileSystem.IO
+        Stub.TestWorkFolder
+        results
+        TimeSpan.Zero
+    |> ioMock.InMemoryFileSystem.IO.File.ReadAllText
+    // Assert
+    |> TestApp.Assert_ReportRows_Ordered orderedRows
+    |> TestApp.Assert_Contains "original-preview-3"
+    |> TestApp.Assert_Contains "mutated-preview-3"
+    |> ignore
 
 [<Fact>]
 let ``26. custom build failures render original previews and compiler diagnostics`` () =
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let reportDir = System.IO.Path.Combine(baseDir, "CustomReport")
+    // Arrange
+    let ioMock = IoMock.Create()
     let file = "Use.fs"
     let source = "let selected = Alpha"
     let startColumn = source.IndexOf("Alpha", StringComparison.Ordinal)
@@ -614,23 +585,27 @@ let ``26. custom build failures render original previews and compiler diagnostic
           Original = "Alpha"
           Replacement = "Missing"
           SurvivorInterpretation = "The tests did not detect the custom mutation." }
+    let result =
+        createMutationResult candidate source
+            { Status = MutationStatus.BuildFailed
+              Interpretation = "Custom mutation failed to compile: Use.fs(1,20): error FS0039: Missing is not defined." }
 
-    try
-        let result =
-            createMutationResult candidate source
-                { Status = MutationStatus.BuildFailed
-                  Interpretation = "Custom mutation failed to compile: Use.fs(1,20): error FS0039: Missing is not defined." }
-        let reportPath = generateHtmlReportToDirectory reportDir [ result ] TimeSpan.Zero
-        let report = System.IO.File.ReadAllText reportPath
-
-        Assert.Contains("build-failed", report)
-        Assert.Contains("Custom: AlphaToMissing", report)
-        Assert.Contains("FS0039", report)
-        Assert.Contains("let selected = Alpha", report)
-        Assert.Contains("<span class=\"mutation-highlight\">Missing</span>", report)
-        Assert.Equal(7, result.MutationId)
-        Assert.Equal(file, result.File)
-        Assert.Equal("Alpha", result.Original)
-        Assert.Equal("Missing", result.Mutated)
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    // Act
+    generateHtmlReportToDirectoryWithIO
+        ioMock.InMemoryFileSystem.IO
+        Stub.TestWorkFolder
+        [ result ]
+        TimeSpan.Zero
+    |> ioMock.InMemoryFileSystem.IO.File.ReadAllText
+    // Assert
+    |> TestApp.Assert_Contains "build-failed"
+    |> TestApp.Assert_Contains "Custom: AlphaToMissing"
+    |> TestApp.Assert_Contains "FS0039"
+    |> TestApp.Assert_Contains "let selected = Alpha"
+    |> TestApp.Assert_Contains "<span class=\"mutation-highlight\">Missing</span>"
+    |> ignore
+    result
+    |> TestApp.Assert_MutationResult_MutationId_Equal 7
+    |> TestApp.Assert_MutationResult_File_Equal file
+    |> TestApp.Assert_MutationResult_OriginalAndMutated_Equal "Alpha" "Missing"
+    |> ignore

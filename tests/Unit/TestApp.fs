@@ -597,6 +597,24 @@ type TestApp =
             Assert.DoesNotContain(excluded, actual)
             actual
 
+    /// Assert that report rows appear in the expected file and source-line order.
+    /// Returns the report for pipeline chaining.
+    static member Assert_ReportRows_Ordered (expectedRows : (string * int) list) : string -> string =
+        fun report ->
+            let rowPositions =
+                expectedRows
+                |> List.scan (fun searchFrom (file, line) ->
+                    let filePosition = report.IndexOf($"<td class=\"file-cell\">{file}</td>", searchFrom, StringComparison.Ordinal)
+                    Assert.True(filePosition >= 0, $"Expected a report row for {file} at line {line}.")
+                    let linePosition = report.IndexOf($"<td class=\"line-cell\">{line}</td>", filePosition, StringComparison.Ordinal)
+                    Assert.True(linePosition >= filePosition, $"Expected source line {line} after file {file}.")
+                    linePosition + 1
+                ) 0
+                |> List.tail
+
+            Assert.Equal<int list>(rowPositions |> List.sort, rowPositions)
+            report
+
     /// Assert that an operation throws an ArgumentException containing each expected message fragment.
     static member Assert_ThrowErrors (operation : unit -> 'T) (expectedMessages : string list) : unit =
         let error = Assert.Throws<ArgumentException>(fun () -> operation() |> ignore)
@@ -618,9 +636,33 @@ type TestApp =
 
     /// Assert that a MutationResult has the expected File path.
     /// Returns a function MutationResult -> MutationResult for pipeline chaining.
-    static member Assert_MuttionResult_File_Equal (expected : string) : MutationResult -> MutationResult =
+    static member Assert_MutationResult_File_Equal (expected : string) : MutationResult -> MutationResult =
         fun result ->
             Assert.Equal(expected, result.File)
+            result
+
+    /// Assert that a mutation candidate covers the expected source expression.
+    /// Returns the candidate for pipeline chaining.
+    static member Assert_MutationCandidate_Expression_Equal (source : string) (expected : string) : Mutation -> Mutation =
+        fun candidate ->
+            let sourceLine = source.Split('\n')[candidate.Range.StartLine - 1]
+            let expression = sourceLine.Substring(candidate.Range.StartColumn, candidate.Range.EndColumn - candidate.Range.StartColumn)
+            Assert.Equal(expected, expression)
+            candidate
+
+    /// Assert that a MutationResult has the expected source range.
+    /// Returns a function MutationResult -> MutationResult for pipeline chaining.
+    static member Assert_MutationResult_Range_Equal expected : MutationResult -> MutationResult =
+        fun result ->
+            Assert.Equal(expected, result.Range)
+            result
+
+    /// Assert that a MutationResult has the expected original and mutated text.
+    /// Returns a function MutationResult -> MutationResult for pipeline chaining.
+    static member Assert_MutationResult_OriginalAndMutated_Equal (original : string) (mutated : string) : MutationResult -> MutationResult =
+        fun result ->
+            Assert.Equal(original, result.Original)
+            Assert.Equal(mutated, result.Mutated)
             result
 
     /// Assert that a MutationResult Outcome has the expected Status.
@@ -670,6 +712,21 @@ type TestApp =
     static member Assert_MutationResult_PreviewMutated_Contains (expected : string) : MutationResult -> MutationResult =
         fun result ->
             Assert.Contains(expected, result.PreviewMutated)
+            result
+
+    /// Assert that the mutated preview does not contain the excluded text.
+    /// Returns a function MutationResult -> MutationResult for pipeline chaining.
+    static member Assert_MutationResult_PreviewMutated_NotContain (excluded : string) : MutationResult -> MutationResult =
+        fun result ->
+            Assert.DoesNotContain(excluded, result.PreviewMutated)
+            result
+
+    /// Assert that neither MutationResult preview contains the excluded text.
+    /// Returns a function MutationResult -> MutationResult for pipeline chaining.
+    static member Assert_MutationResult_Previews_NotContain (excluded : string) : MutationResult -> MutationResult =
+        fun result ->
+            Assert.DoesNotContain(excluded, result.PreviewOriginal)
+            Assert.DoesNotContain(excluded, result.PreviewMutated)
             result
 
     /// Assert that a MutationResult preserves the original mutation values and includes the expected preview.
