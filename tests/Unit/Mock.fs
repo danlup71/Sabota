@@ -7,6 +7,7 @@ open FSharp.Compiler.Text
 open Sabota.MuationDefinitions
 open Sabota.MutationCandidates
 open Sabota.MutationTypes
+open Sabota.WorkspaceTypes
 open Sabota.Discovery
 open Sabota.MutatorTypes
 open Sabota.Files
@@ -102,6 +103,11 @@ let createMutationBatchFile (file: string) (source: string) (allowedBuiltInCateg
 
     assignActivationIds [ { File = file; Source = source; Candidates = candidates } ]
     |> List.head
+
+let mockMutationResult (original: Mutation) (source: string) (status: MutationStatus) =
+    Sabota.Report.createMutationResult original source
+        { Status = status
+          Interpretation = original.SurvivorInterpretation }
 
 let private createArithmeticCandidateWithSiteRange (file: string) (source: string) (id: int) (startOffset: int) (endOffset: int) :
     Mutation =

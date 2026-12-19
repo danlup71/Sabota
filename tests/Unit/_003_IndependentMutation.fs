@@ -261,49 +261,32 @@ let ``16. when ReturnListValueToEmpty mutation is applied on multiline source, l
     // multiple lines, the mutation should still preserve the leading identifier
     // before the '[' bracket.
     // Arrange
-    let source = """
-    module TestModule
-    let returnCollection = [
-        "item1"
-        "item2"
-    ]
-    let part = Some returnCollection[0]
-    """
     let ioMock =
         IoMock.Create()
         |> IoMock.InitializeSource Stub.TestProjectName [| Stub.TestFsName |]
         |> IoMock.AddDirectory Stub.TestSourceDirectory
-        |> IoMock.AddFileToPrj Stub.TestProjectContent [| source |]
-    let listToEmpty =
-        source
-        |> TestApp.parseSource
-        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories ioMock.File[0]
-        |> List.filter (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.ReturnListValueToEmpty)
+        |> IoMock.AddFileToPrj Stub.TestProjectContent [| Stub.MultilineListWithIndexedAccessSource |]
+        |> IoMock.GenerateMutationList Stub.MultilineListWithIndexedAccessSource (BuiltIn BuiltInMutation.ReturnListValueToEmpty)
 
-    // Assert - at least one candidate exists
-    Assert.True(listToEmpty.Length >= 1, "Expected at least one ReturnListValueToEmpty candidate")
+    // Act
+    ioMock.Mutations
+    |> List.head
+    |> applyMutationWithIO ioMock.InMemoryFileSystem.IO
 
-    // Act & Assert - apply each and verify identifier is preserved
-    for candidate in listToEmpty do
-        let mutation = enrich Map.empty candidate
-        applyMutationWithIO ioMock.InMemoryFileSystem.IO mutation
-        IoMock.Assert_File_Content_Not_Contains ioMock.Project Stub.TestFsName "returnCollectio[]" ioMock
-        ioMock.InMemoryFileSystem.AddFile ioMock.File[0] source
+    // Assert
+    IoMock.Assert_File_Content_Contains ioMock.Project Stub.TestFsName "returnCollection = []" ioMock
 
 [<Fact>]
 let ``17. when candidates span files, runtime selectors are unique and reports keep original metadata`` () =
     // Arrange
-    let firstFile = "first.fs"
-    let firstSource = "let first = true\nlet second = false"
     let firstCandidates =
-        [ createBooleanCandidate firstFile firstSource 1 BuiltInMutation.TrueToFalse "true" "false"
-          createBooleanCandidate firstFile firstSource 2 BuiltInMutation.FalseToTrue "false" "true" ]
-    let secondFile = "second.fs"
-    let secondSource = "let third = true"
-    let secondCandidate = createBooleanCandidate secondFile secondSource 1 BuiltInMutation.TrueToFalse "true" "false"
+        [ createBooleanCandidate Stub.RuntimeSelectorFirstFileName Stub.RuntimeSelectorFirstSource 1 BuiltInMutation.TrueToFalse "true" "false"
+          createBooleanCandidate Stub.RuntimeSelectorFirstFileName Stub.RuntimeSelectorFirstSource 2 BuiltInMutation.FalseToTrue "false" "true" ]
+    let secondCandidate =
+        createBooleanCandidate Stub.RuntimeSelectorSecondFileName Stub.RuntimeSelectorSecondSource 1 BuiltInMutation.TrueToFalse "true" "false"
     let discoveries: SourceFileWithDiscoveredCandidates list =
-        [ { File = firstFile; Source = firstSource; Candidates = firstCandidates }
-          { File = secondFile; Source = secondSource; Candidates = [ secondCandidate ] } ]
+        [ { File = Stub.RuntimeSelectorFirstFileName; Source = Stub.RuntimeSelectorFirstSource; Candidates = firstCandidates }
+          { File = Stub.RuntimeSelectorSecondFileName; Source = Stub.RuntimeSelectorSecondSource; Candidates = [ secondCandidate ] } ]
 
     // Act
     let batchFiles = assignActivationIds discoveries
@@ -313,38 +296,32 @@ let ``17. when candidates span files, runtime selectors are unique and reports k
     // Assert
     let runtimeIndices = batchFiles |> List.collect _.Candidates |> List.map _.ActivationId
     Assert.Equal<int list>([ 1; 2; 3 ], runtimeIndices)
-    Assert.Contains("GetEnvironmentVariable(\"SABOTA_BOOLEAN\") = \"1\" then (false) else (true)", rewrittenFirst)
-    Assert.Contains("GetEnvironmentVariable(\"SABOTA_BOOLEAN\") = \"2\" then (true) else (false)", rewrittenFirst)
-    Assert.Contains("GetEnvironmentVariable(\"SABOTA_BOOLEAN\") = \"3\" then (false) else (true)", rewrittenSecond)
+    Assert.Contains(Stub.RuntimeSelectorFirstOutput, rewrittenFirst)
+    Assert.Contains(Stub.RuntimeSelectorSecondOutput, rewrittenFirst)
+    Assert.Contains(Stub.RuntimeSelectorThirdOutput, rewrittenSecond)
 
     let originalCandidate = batchFiles[0].Candidates[0].Candidate
-    let result =
-        Sabota.Report.createMutationResult originalCandidate firstSource
-            { Status = MutationStatus.Survived
-              Interpretation = originalCandidate.SurvivorInterpretation }
-    Assert.Equal(originalCandidate.Id, result.MutationId)
-    Assert.Equal(originalCandidate.Original, result.Original)
-    Assert.Equal(originalCandidate.Replacement, result.Mutated)
-    Assert.Contains("let first = true", result.PreviewOriginal)
+    let result = mockMutationResult originalCandidate Stub.RuntimeSelectorFirstSource MutationStatus.Survived
+    TestApp.Assert_Mutation_Result originalCandidate result Stub.RuntimeSelectorFirstPreview
 
 [<Fact>]
-let ``18. when candidate source ranges overlap, mutation rewrites fail clearly`` () =
+let ``18. when custom candidate source ranges partially overlap, mutation rewrites fail clearly`` () =
     // Arrange
-    let file = "overlap.fs"
-    let source = "let flag = true"
-    let first = createBooleanCandidate file source 1 BuiltInMutation.TrueToFalse "true" "false"
-    let second = createBooleanCandidate file source 2 BuiltInMutation.FalseToTrue "true" "false"
-    let discoveries: SourceFileWithDiscoveredCandidates list =
-        [ { File = file; Source = source; Candidates = [ first; second ] } ]
     let batchFile =
-        assignActivationIds discoveries
+        assignActivationIds
+            [ { File = "overlap.fs"
+                Source = "alpha-beta"
+                Candidates =
+                    [ createCustomCandidate "overlap.fs" "alpha-beta" 1 "AlphaToFirst" "alpha-" "first"
+                      createCustomCandidate "overlap.fs" "alpha-beta" 2 "BetaToSecond" "-beta" "second" ] } ]
         |> List.head
 
     // Act
-    let error = Assert.Throws<ArgumentException>(fun () -> applyBuiltInMutations batchFile |> ignore)
+    let error = Assert.Throws<ArgumentException>(fun () -> applyCustomMutations batchFile |> ignore)
 
     // Assert
     Assert.Contains("overlap", error.Message)
+    Assert.Contains("cannot be combined", error.Message)
 
 [<Fact>]
 let ``19. nested-site mutation rejects crossing ranges separated by a nested range`` () =

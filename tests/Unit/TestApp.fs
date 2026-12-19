@@ -667,6 +667,14 @@ type TestApp =
             Assert.Contains(expected, result.PreviewMutated)
             result
 
+    /// Assert that a MutationResult preserves the original mutation values and includes the expected preview.
+    static member Assert_Mutation_Result (original : Mutation) (result : MutationResult) (preview : string) : MutationResult =
+        Assert.Equal(original.Id, result.MutationId)
+        Assert.Equal(original.Original, result.Original)
+        Assert.Equal(original.Replacement, result.Mutated)
+        Assert.Contains(preview, result.PreviewOriginal)
+        result
+
 
     /// Assert that the candidates list contains exactly one mutation of the given Kind.
     /// Returns a function Mutation list -> Mutation list for pipeline chaining.

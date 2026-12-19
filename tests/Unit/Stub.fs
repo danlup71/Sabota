@@ -641,10 +641,44 @@ let NonExistentDirName = "no_dir"
 /// Test file name used in independent mutation tests.
 let TestFsName = "test.fs"
 
+/// First source file name used to verify runtime selector assignment across files.
+let RuntimeSelectorFirstFileName = "first.fs"
+
+/// First source file used to verify runtime selector assignment across files.
+let RuntimeSelectorFirstSource = "let first = true\nlet second = false"
+
+/// Second source file name used to verify runtime selector assignment across files.
+let RuntimeSelectorSecondFileName = "second.fs"
+
+/// Second source file used to verify runtime selector assignment across files.
+let RuntimeSelectorSecondSource = "let third = true"
+
+/// Expected first runtime selector output in the runtime selector test.
+let RuntimeSelectorFirstOutput = "GetEnvironmentVariable(\"SABOTA_BOOLEAN\") = \"1\" then (false) else (true)"
+
+/// Expected second runtime selector output in the runtime selector test.
+let RuntimeSelectorSecondOutput = "GetEnvironmentVariable(\"SABOTA_BOOLEAN\") = \"2\" then (true) else (false)"
+
+/// Expected third runtime selector output in the runtime selector test.
+let RuntimeSelectorThirdOutput = "GetEnvironmentVariable(\"SABOTA_BOOLEAN\") = \"3\" then (false) else (true)"
+
+/// Expected preview text for the first source in the runtime selector test.
+let RuntimeSelectorFirstPreview = "let first = true"
+
 /// Source fixture containing a function application with a list argument.
 let ListArgumentSource = """
     module TestModule
     let part = returnCollection [0]
+    """
+
+/// Source fixture containing a multiline list and an indexed access.
+let MultilineListWithIndexedAccessSource = """
+    module TestModule
+    let returnCollection = [
+        "item1"
+        "item2"
+    ]
+    let part = Some returnCollection[0]
     """
 
 /// Source directory used in copy tests.
