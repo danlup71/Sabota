@@ -181,31 +181,51 @@ let mockMutationResult (original: Mutation) (source: string) (status: MutationSt
         { Status = status
           Interpretation = original.SurvivorInterpretation }
 
-let private createArithmeticCandidateWithSiteRange (file: string) (source: string) (id: int) (startOffset: int) (endOffset: int) :
-    Mutation =
+type FakeMutationSiteRange =
+    { Id: int
+      Kind: MutationKind
+      StartOffset: int
+      EndOffset: int }
+
+let private createCandidateWithSiteRange
+    (file: string)
+    (source: string)
+    (site: FakeMutationSiteRange)
+    (survivorInterpretation: string)
+    : Mutation =
     let range =
         Range.mkRange
             file
-            (Position.mkPos 1 startOffset)
-            (Position.mkPos 1 endOffset)
-    let original = source.Substring(startOffset, endOffset - startOffset)
+            (Position.mkPos 1 site.StartOffset)
+            (Position.mkPos 1 site.EndOffset)
+    let original = source.Substring(site.StartOffset, site.EndOffset - site.StartOffset)
 
-    { Id = id
-      Kind = BuiltIn BuiltInMutation.PlusToMinus
+    { Id = site.Id
+      Kind = site.Kind
       File = file
       Range = range
       MutationSiteRange = Some range
       CustomMatchClauseContext = None
       CustomUnionTypeName = None
       Original = original
-      Replacement = $"mutated-{id}"
-      SurvivorInterpretation = "The tests did not detect the arithmetic mutation." }
+      Replacement = $"mutated-{site.Id}"
+      SurvivorInterpretation = survivorInterpretation }
+
+let fakeCandidateWithSiteRange (file: string) (source: string) (site: FakeMutationSiteRange) : Mutation =
+    createCandidateWithSiteRange file source site "The tests did not detect the mutation."
 
 let createBatchFileWithFakeMutationRanges (file: string) (source: string) (ranges: (int * int * int) list) =
     let candidates =
         ranges
         |> List.map (fun (id, startOffset, endOffset) ->
-            createArithmeticCandidateWithSiteRange file source id startOffset endOffset)
+            createCandidateWithSiteRange
+                file
+                source
+                { Id = id
+                  Kind = BuiltIn BuiltInMutation.PlusToMinus
+                  StartOffset = startOffset
+                  EndOffset = endOffset }
+                "The tests did not detect the arithmetic mutation.")
 
     assignActivationIds [ { File = file; Source = source; Candidates = candidates } ]
     |> List.head

@@ -928,102 +928,74 @@ let ``39. custom recovery stops when a compiler diagnostic cannot be mapped`` ()
 let ``40. successful initial custom build returns active candidates after one build`` () =
     // Arrange
     let workspace = createInMemoryCustomRecoveryTestWorkspace ()
-    let mutable buildCount = 0
-    let buildBatch _testProject _workingDirectory _timeoutSeconds _collector =
-        buildCount <- buildCount + 1
-        { Failure = None
-          StandardOutput = ""
-          StandardError = ""
-          Diagnostics = [] }
+    let attempts = ResizeArray<int list>()
+    let workFile = workspace.IO.Path.Combine workspace.WorkSolutionDir "Use.fs"
+    let buildBatch =
+        createCustomRecoveryBuildBatch
+            workspace
+            workFile
+            attempts
+            [ 1; 2; 3 ]
+            [ { ActiveRuntimeIndexes = [ 1; 2; 3 ]; Outcome = CustomRecoveryBuildSucceeds } ]
 
-    try
-        // Act
-        let result =
-            buildCustomMutationBatchUntilCompilesWithIO
-                workspace.IO
-                buildBatch
-                workspace.SolutionRoot
-                workspace.WorkFolder
-                workspace.WorkSolutionDir
-                workspace.TestProject
-                60
-                workspace.BatchFiles
-                (instrumentCreateTimeCollector ())
+    // Act
+    let result =
+        buildCustomMutationBatchUntilCompilesWithIO
+            workspace.IO
+            buildBatch
+            workspace.SolutionRoot
+            workspace.WorkFolder
+            workspace.WorkSolutionDir
+            workspace.TestProject
+            60
+            workspace.BatchFiles
+            (instrumentCreateTimeCollector ())
 
-        // Assert
-        match result with
-        | Result.Error error -> Assert.Fail($"Expected the initial custom batch to compile: {error}")
-        | Result.Ok buildState ->
-            Assert.Empty(buildState.FailedRuntimeIndexes)
-            Assert.Equal<int list>([ 1; 2; 3 ], buildState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.ActivationId)
-            Assert.Equal(1, buildCount)
-            let rewrittenSource = workspace.IO.File.ReadAllText(workspace.IO.Path.Combine workspace.WorkSolutionDir "Use.fs")
-            Assert.Contains("SABOTA_CUSTOM", rewrittenSource)
-    finally
-        cleanCustomRecoveryTestWorkspace workspace
+    // Assert
+    match result with
+    | Result.Error error -> Assert.Fail($"Expected the initial custom batch to compile: {error}")
+    | Result.Ok buildState ->
+        Assert.Empty(buildState.FailedRuntimeIndexes)
+        Assert.Equal<int list>([ 1; 2; 3 ], buildState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.ActivationId)
+        Assert.Equal<int list list>([ [ 1; 2; 3 ] ], List.ofSeq attempts)
+        let rewrittenSource = workspace.IO.File.ReadAllText(workspace.IO.Path.Combine workspace.WorkSolutionDir "Use.fs")
+        Assert.Contains("SABOTA_CUSTOM", rewrittenSource)
 
 [<Fact>]
 let ``41. custom batch with no candidates skips build and leaves work source unchanged`` () =
     // Arrange
     let workspace = createInMemoryCustomRecoveryTestWorkspace ()
-    let mutable buildCount = 0
     let buildBatch _testProject _workingDirectory _timeoutSeconds _collector =
-        buildCount <- buildCount + 1
         failwith "The compiler must not run when there are no custom mutation candidates."
 
-    try
-        // Act
-        let result =
-            buildCustomMutationBatchUntilCompilesWithIO
-                workspace.IO
-                buildBatch
-                workspace.SolutionRoot
-                workspace.WorkFolder
-                workspace.WorkSolutionDir
-                workspace.TestProject
-                60
-                []
-                (instrumentCreateTimeCollector ())
+    // Act
+    let result =
+        buildCustomMutationBatchUntilCompilesWithIO
+            workspace.IO
+            buildBatch
+            workspace.SolutionRoot
+            workspace.WorkFolder
+            workspace.WorkSolutionDir
+            workspace.TestProject
+            60
+            []
+            (instrumentCreateTimeCollector ())
 
-        // Assert
-        match result with
-        | Result.Error error -> Assert.Fail($"Expected an empty custom batch to complete without building: {error}")
-        | Result.Ok buildState ->
-            Assert.Empty(buildState.ActiveBatchFiles)
-            Assert.Empty(buildState.FailedRuntimeIndexes)
-            Assert.Empty(buildState.FailedResults)
-            Assert.Equal(0, buildCount)
-            Assert.Equal(workspace.BatchFiles.Head.Source, workspace.IO.File.ReadAllText(workspace.IO.Path.Combine workspace.WorkSolutionDir "Use.fs"))
-    finally
-        cleanCustomRecoveryTestWorkspace workspace
+    // Assert
+    match result with
+    | Result.Error error -> Assert.Fail($"Expected an empty custom batch to complete without building: {error}")
+    | Result.Ok buildState ->
+        Assert.Empty(buildState.ActiveBatchFiles)
+        Assert.Empty(buildState.FailedRuntimeIndexes)
+        Assert.Empty(buildState.FailedResults)
+        Assert.Equal(workspace.BatchFiles.Head.Source, workspace.IO.File.ReadAllText(workspace.IO.Path.Combine workspace.WorkSolutionDir "Use.fs"))
 
-[<Fact(Skip="TODO too slow")>]
+[<Fact>]
 let ``42. crossing Arithmetic mutation-site ranges fail clearly`` () =
     // Arrange
-    let file = "crossing-arithmetic.fs"
-    let source = "let calculate x y z = x + y * z"
-    let ioMock = IoMock.Create()
-    ioMock.InMemoryFileSystem.AddFile file source
-    let candidates =
-        discoverMutationsForFileWithIO
-            ioMock.InMemoryFileSystem.IO
-            Map.empty
-            file
-            [ MutationCategory.Arithmetic ]
-
-    let withMutationSiteRange (candidate: Mutation) startColumn endColumn : Mutation =
-        { candidate with
-            MutationSiteRange = Some(Range.mkRange file (Position.mkPos 1 startColumn) (Position.mkPos 1 endColumn)) }
-
-    let plusCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.PlusToMinus)
-    let timesCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.TimesToDivide)
-    let discoveries: SourceFileWithDiscoveredCandidates list =
-        [ { File = file
-            Source = source
-            Candidates =
-                [ withMutationSiteRange plusCandidate 23 29
-                  withMutationSiteRange timesCandidate 27 31 ] } ]
-    let batchFile = assignActivationIds discoveries |> List.head
+    let batchFile =
+        createBatchFileWithFakeMutationRanges "crossing-arithmetic.fs" "let calculate x y z = x + y * z"
+            [ (1, 23, 29); (2, 27, 31) ]
 
     // Act
     let applyMutationBatch () = applyBuiltInMutations batchFile
@@ -1036,26 +1008,22 @@ let ``43. crossing Conditional mutation-site ranges fail clearly`` () =
     // Arrange
     let file = "crossing-conditional.fs"
     let source = "let combine left middle right = left && middle || right"
-    let candidates =
-        TestApp.GenerateMutations source file
-            [ BuiltIn BuiltInMutation.AndToOr
-              BuiltIn BuiltInMutation.OrToAnd ]
-
-    let andCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.AndToOr)
-    let orCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.OrToAnd)
     let andStart = source.IndexOf("&&", StringComparison.Ordinal)
     let orStart = source.IndexOf("||", StringComparison.Ordinal)
-    let withMutationSiteRange (candidate: Mutation) startOffset endOffset : Mutation =
-        { candidate with
-            MutationSiteRange = Some(Range.mkRange file (Position.mkPos 1 startOffset) (Position.mkPos 1 endOffset)) }
-
-    let discoveries: SourceFileWithDiscoveredCandidates list =
-        [ { File = file
-            Source = source
-            Candidates =
-                [ withMutationSiteRange andCandidate andStart (orStart + 1)
-                  withMutationSiteRange orCandidate (andStart + 1) source.Length ] } ]
-    let batchFile = assignActivationIds discoveries |> List.head
+    let candidates =
+        [ fakeCandidateWithSiteRange file source
+              { Id = 1
+                Kind = BuiltIn BuiltInMutation.AndToOr
+                StartOffset = andStart
+                EndOffset = orStart + 1 }
+          fakeCandidateWithSiteRange file source
+              { Id = 2
+                Kind = BuiltIn BuiltInMutation.OrToAnd
+                StartOffset = andStart + 1
+                EndOffset = source.Length } ]
+    let batchFile =
+        assignActivationIds [ { File = file; Source = source; Candidates = candidates } ]
+        |> List.head
 
     // Act
     let applyMutationBatch () = applyBuiltInMutations batchFile
