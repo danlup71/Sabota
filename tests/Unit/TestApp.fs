@@ -918,6 +918,33 @@ type TestApp =
         |> List.filter (fun candidate -> List.contains candidate.Kind mutationKinds)
         |> List.map (Sabota.MuationDefinitions.enrich Map.empty)
 
+    /// Assert that an equality candidate reports only its operator while retaining its full comparison mutation-site span.
+    static member Assert_EqualitySpans
+        (sourceSlice : string -> range -> string)
+        (source : string)
+        (kind : BuiltInMutation)
+        (operatorText : string)
+        : string =
+        let candidate =
+            source
+            |> TestApp.parseSource
+            |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
+            |> List.find (fun candidate -> candidate.Kind = BuiltIn kind)
+
+        Assert.Equal(operatorText, sourceSlice source candidate.Range)
+
+        match candidate.MutationSiteRange with
+        | Some comparisonRange ->
+            let comparisonSource = sourceSlice source comparisonRange
+            Assert.True(comparisonSource.Length > operatorText.Length)
+            Assert.Contains(operatorText, comparisonSource)
+            Assert.Contains("x", comparisonSource)
+            Assert.Contains("y", comparisonSource)
+            comparisonSource
+        | None ->
+            Assert.Fail("Expected the equality candidate to retain its full comparison range.")
+            ""
+
     /// Generate custom mutations from definitions and union-case source files.
     static member GenerateCustomMutations
         (definitions : Map<string, MutationDefinition>)
@@ -1314,6 +1341,111 @@ type TestApp =
     static member Assert_Candidates_Count (expected : int) : Mutation list -> Mutation list =
         fun candidates ->
             Assert.Equal(expected, List.length candidates)
+            candidates
+
+    /// Assert that candidate IDs are unique and sequential, starting at 1.
+    /// Returns the candidates for pipeline chaining.
+    static member Assert_CandidateIds_AreUniqueAndSequential : Mutation list -> Mutation list =
+        fun candidates ->
+            let ids = candidates |> List.map _.Id
+            Assert.Equal<int list>([ 1 .. List.length candidates ], ids)
+            candidates
+
+    /// Assert that candidates cover the expected source expressions.
+    /// Returns the candidates for pipeline chaining.
+    static member Assert_CandidateExpressions
+        (sourceSlice : string -> range -> string)
+        (source : string)
+        (expectedExpressions : string list)
+        : Mutation list -> Mutation list =
+        fun candidates ->
+            let expressions = candidates |> List.map (fun candidate -> sourceSlice source candidate.Range)
+            Assert.Equal<string list>(expectedExpressions, expressions)
+            candidates
+
+    /// Assert that one candidate expression is nested inside another candidate's source span.
+    /// Returns the candidates for pipeline chaining.
+    static member Assert_NestedCandidateExpressions
+        (sourceSlice : string -> range -> string)
+        (source : string)
+        (expectedOuterExpression : string)
+        (expectedInnerExpression : string)
+        : Mutation list -> Mutation list =
+        fun candidates ->
+            let outerCandidate = candidates |> List.maxBy (fun candidate -> candidate.Range.EndColumn - candidate.Range.StartColumn)
+            let innerCandidate = candidates |> List.minBy (fun candidate -> candidate.Range.EndColumn - candidate.Range.StartColumn)
+            let outerExpression = sourceSlice source outerCandidate.Range
+            let innerExpression = sourceSlice source innerCandidate.Range
+
+            Assert.Contains(expectedOuterExpression, outerExpression)
+            Assert.Contains(innerExpression, outerExpression)
+            Assert.Equal(expectedInnerExpression, innerExpression.Trim())
+            Assert.True(outerCandidate.Range.StartColumn <= innerCandidate.Range.StartColumn)
+            Assert.True(outerCandidate.Range.EndColumn >= innerCandidate.Range.EndColumn)
+            candidates
+
+    /// Assert that relational candidates report their operators and retain full comparison mutation-site spans.
+    /// Returns the candidates for pipeline chaining.
+    static member Assert_RelationalCandidateSpans
+        (sourceSlice : string -> range -> string)
+        (source : string)
+        (expectedOperators : (BuiltInMutation * string) list)
+        : Mutation list -> Mutation list =
+        fun candidates ->
+            for kind, operatorText in expectedOperators do
+                let candidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn kind)
+                Assert.Equal(operatorText, sourceSlice source candidate.Range)
+
+                match candidate.MutationSiteRange with
+                | Some comparisonRange ->
+                    let comparisonSource = sourceSlice source comparisonRange
+                    Assert.True(comparisonSource.Length > operatorText.Length)
+                    Assert.Contains(operatorText, comparisonSource)
+                    Assert.Contains("left", comparisonSource)
+                    Assert.Contains("right", comparisonSource)
+                | None -> Assert.Fail($"Expected {kind} to retain its full comparison mutation-site span.")
+
+            candidates
+
+    /// Assert that arithmetic candidates report their operators and retain their full expression mutation-site spans.
+    /// Returns the candidates for pipeline chaining.
+    static member Assert_ArithmeticCandidateSpans
+        (sourceSlice : string -> range -> string)
+        (source : string)
+        (expectedExpressions : (BuiltInMutation * string * string) list)
+        : Mutation list -> Mutation list =
+        fun candidates ->
+            for kind, operatorText, expectedExpression in expectedExpressions do
+                let candidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn kind)
+                Assert.Equal(operatorText, sourceSlice source candidate.Range)
+
+                match candidate.MutationSiteRange with
+                | Some expressionRange ->
+                    Assert.Contains(expectedExpression, sourceSlice source expressionRange)
+                | None -> Assert.Fail($"Expected {kind} to retain its full expression mutation-site span.")
+
+            candidates
+
+    /// Assert that conditional candidates report their operators and retain their full expression mutation-site spans.
+    /// Returns the candidates for pipeline chaining.
+    static member Assert_ConditionalCandidateSpans
+        (sourceSlice : string -> range -> string)
+        (source : string)
+        (expectedExpressions : (BuiltInMutation * string * string) list)
+        : Mutation list -> Mutation list =
+        fun candidates ->
+            for kind, operatorText, expectedExpression in expectedExpressions do
+                let candidate =
+                    candidates
+                    |> List.find (fun candidate ->
+                        candidate.Kind = BuiltIn kind
+                        && sourceSlice source candidate.Range = operatorText)
+
+                match candidate.MutationSiteRange with
+                | Some expressionRange ->
+                    Assert.Contains(expectedExpression, sourceSlice source expressionRange)
+                | None -> Assert.Fail($"Expected {kind} to retain its full expression mutation-site span.")
+
             candidates
 
     /// Escape a string for use in a JSON string value (handles backslashes and quotes).

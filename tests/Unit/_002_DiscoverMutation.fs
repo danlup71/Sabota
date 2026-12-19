@@ -4,51 +4,6 @@ open Sabota.MutationTypes
 open Xunit
 open Sabota.MutationCandidates
 open TestApp
-open FSharp.Compiler.Text
-
-let private findArithmeticMutationCandidates (source: string) =
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let file = TestApp.CreateFileWithContent(baseDir, Stub.TestFsName, source)
-
-    try
-        Sabota.Discovery.discoverMutationsForFile Map.empty file [ MutationCategory.Arithmetic ]
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
-
-let private sourceSlice (source: string) (sourceRange: range) =
-    let lines = source.Split('\n')
-    let offset line column =
-        let precedingLinesLength =
-            lines
-            |> Array.take (line - 1)
-            |> Array.sumBy (fun text -> text.Length + 1)
-        precedingLinesLength + column
-
-    let startOffset = offset sourceRange.StartLine sourceRange.StartColumn
-    let endOffset = offset sourceRange.EndLine sourceRange.EndColumn
-    source.Substring(startOffset, endOffset - startOffset)
-
-let private assertEqualitySpans (source: string) (kind: BuiltInMutation) (operatorText: string) =
-    let candidate =
-        source
-        |> TestApp.parseSource
-        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
-        |> List.find (fun candidate -> candidate.Kind = BuiltIn kind)
-
-    Assert.Equal(operatorText, sourceSlice source candidate.Range)
-
-    match candidate.MutationSiteRange with
-    | Some comparisonRange ->
-        let comparisonSource = sourceSlice source comparisonRange
-        Assert.True(comparisonSource.Length > operatorText.Length)
-        Assert.Contains(operatorText, comparisonSource)
-        Assert.Contains("x", comparisonSource)
-        Assert.Contains("y", comparisonSource)
-        comparisonSource
-    | None ->
-        Assert.Fail("Expected the equality candidate to retain its full comparison range.")
-        ""
-
 
 // --- SynExpr tests: boolean constants ---
 
@@ -387,7 +342,7 @@ let ``23. discover PlusToMinus mutation for + operator`` () =
     let add x y = x + y
     """
     // Act
-    |> findArithmeticMutationCandidates
+    |> Mock.findArithmeticMutationCandidates
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.PlusToMinus
 
@@ -399,58 +354,46 @@ let ``24. discover MinusToPlus mutation for - operator`` () =
     let subtract x y = x - y
     """
     // Act
-    |> findArithmeticMutationCandidates
+    |> Mock.findArithmeticMutationCandidates
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.MinusToPlus
 
 [<Fact>]
-let ``25. discover TimesToDivide mutation for * operator`` () =
-    // Arrange
-    """
-    module TestModule
-    let multiply x y = x * y
-    """
-    // Act
-    |> findArithmeticMutationCandidates
-    // Assert
-    |> TestApp.Assert_MutationKind_Has BuiltInMutation.TimesToDivide
-
-[<Fact>]
-let ``26. discover DivideToTimes mutation for / operator`` () =
+let ``25. discover DivideToTimes mutation for / operator`` () =
     // Arrange
     """
     module TestModule
     let divide x y = x / y
     """
     // Act
-    |> findArithmeticMutationCandidates
+    |> Mock.findArithmeticMutationCandidates
     // Assert
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.DivideToTimes
 
 [<Fact>]
-let ``27. discover all 4 arithmetic mutation candidates in one function`` () =
+let ``26. discover all 4 arithmetic mutation candidates and retain nested expression spans`` () =
     // Arrange
-    """
+    let source = """
     module TestModule
-    let calc x y =
-        let a = x + y
-        let b = x - y
-        let c = x * y
-        let d = x / y
-        a + b + c + d
+    let calc a b c d e = a + b * c - d / e
     """
     // Act
-    |> findArithmeticMutationCandidates
+    source
+    |> Mock.findArithmeticMutationCandidates
     // Assert
-    |> TestApp.Assert_MutationKind_Contains BuiltInMutation.PlusToMinus
+    |> TestApp.Assert_Candidates_Count 4
+    |> TestApp.Assert_MutationKind_Has BuiltInMutation.PlusToMinus
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.MinusToPlus
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.TimesToDivide
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.DivideToTimes
+    |> TestApp.Assert_ArithmeticCandidateSpans Mock.SourceSlice source
+        [ BuiltInMutation.PlusToMinus, "+", "a + b * c"
+          BuiltInMutation.TimesToDivide, "*", "b * c" ]
 
 // --- Conditional mutation tests ---
 
 [<Fact>]
-let ``28. discover AndToOr mutation for && operator`` () =
+let ``27. discover AndToOr mutation for && operator`` () =
     // Arrange
     """
     module TestModule
@@ -463,7 +406,7 @@ let ``28. discover AndToOr mutation for && operator`` () =
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.AndToOr
 
 [<Fact>]
-let ``29. discover OrToAnd mutation for || operator`` () =
+let ``28. discover OrToAnd mutation for || operator`` () =
     // Arrange
     """
     module TestModule
@@ -476,7 +419,7 @@ let ``29. discover OrToAnd mutation for || operator`` () =
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.OrToAnd
 
 [<Fact>]
-let ``30. discover both AndToOr and OrToAnd in one function`` () =
+let ``29. discover both AndToOr and OrToAnd in one function`` () =
     // Arrange
     """
     module TestModule
@@ -492,7 +435,7 @@ let ``30. discover both AndToOr and OrToAnd in one function`` () =
 // --- Option mutation tests ---
 
 [<Fact>]
-let ``31. discover SomeToNone mutation for Some constructor`` () =
+let ``30. discover SomeToNone mutation for Some constructor`` () =
     // Arrange
     """
     module TestModule
@@ -505,7 +448,7 @@ let ``31. discover SomeToNone mutation for Some constructor`` () =
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.SomeToNone
 
 [<Fact>]
-let ``32. discover SomeToNone mutation in Option return`` () =
+let ``31. discover SomeToNone mutation in Option return`` () =
     // Arrange
     """
     module TestModule
@@ -519,7 +462,7 @@ let ``32. discover SomeToNone mutation in Option return`` () =
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.SomeToNone
 
 [<Fact>]
-let ``33. discover SomeToNone in nested Option expression`` () =
+let ``32. discover SomeToNone in nested Option expression`` () =
     // Arrange
     """
     module TestModule
@@ -535,22 +478,35 @@ let ``33. discover SomeToNone in nested Option expression`` () =
     |> TestApp.Assert_MutationKind_Contains BuiltInMutation.SomeToNone
 
 [<Fact>]
-let ``34. Option candidates retain complete simple qualified and nested Some applications`` () =
+let ``33. discover all Option mutation candidates in simple qualified and nested Some applications`` () =
+    // Arrange
+    """
+    let simple value = Some value
+    let nested value = Some (Some value)
+    let qualified value = Option.Some value
+    """
+    |> TestApp.parseSource
+    // Act
+    |> Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.Option ] "test.fs"
+    // Assert
+    |> TestApp.Assert_Candidates_Count 4
+
+[<Fact>]
+let ``34. SomeToNone candidates retain complete simple qualified and nested Some applications`` () =
+    // Arrange
     let source =
         "let simple value = Some value\n"
         + "let nested value = Some (Some value)\n"
         + "let qualified value = Option.Some value"
-    let candidates =
+    // Act
+    let someExpressions =
         source
         |> TestApp.parseSource
         |> Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.Option ] "test.fs"
-    Assert.Equal(4, candidates.Length)
-
-    let someExpressions =
-        candidates
         |> List.filter (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.SomeToNone)
-        |> List.map (fun candidate -> sourceSlice source candidate.Range)
+        |> List.map (fun candidate -> Mock.SourceSlice source candidate.Range)
 
+    // Assert
     Assert.Equal<string list>([ "Some value"; "Some (Some value)"; "Some value"; "Option.Some value" ], someExpressions)
 
 [<Fact>]
@@ -603,8 +559,10 @@ let ``37. discover SomeToNone with qualified Option.Some`` () =
 
 [<Fact>]
 let ``38. exclude qualified LanguagePrimitives.op_Addition when its arithmetic symbol is unresolved`` () =
-    let candidates = findArithmeticMutationCandidates "let add x y = LanguagePrimitives.op_Addition(x, y)"
+     // Arrange Act
+    let candidates = Mock.findArithmeticMutationCandidates "let add x y = LanguagePrimitives.op_Addition(x, y)"
 
+    // Assert
     Assert.DoesNotContain(candidates, fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.PlusToMinus)
 
 [<Fact>]
@@ -692,41 +650,40 @@ let ``44. discover ListReturnValueToEmpty in nested expression`` () =
 
 [<Fact>]
 let ``45. ReturnListValue candidates retain complete list expressions including nested comprehensions`` () =
+    // Arrange
     let source =
         "let items = [1; 2; 3]\n"
         + "let nested items = [ for item in [ for nestedItem in items do yield nestedItem ] do yield item ]"
-    let candidates =
-        source
-        |> TestApp.parseSource
-        |> Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.ReturnListValue ] "test.fs"
 
-    Assert.Equal(3, candidates.Length)
-
-    let expressions = candidates |> List.map (fun candidate -> sourceSlice source candidate.Range)
-    Assert.Equal("[1; 2; 3]", List.head expressions)
-    Assert.All(candidates, fun candidate -> Assert.Equal(BuiltIn BuiltInMutation.ReturnListValueToEmpty, candidate.Kind))
-
-    let outerExpression = expressions[1]
-    let innerExpression = expressions[2]
-    Assert.StartsWith("[", outerExpression.Trim())
-    Assert.EndsWith("]", outerExpression.Trim())
-    Assert.Contains(innerExpression, outerExpression)
-    Assert.StartsWith("[", innerExpression.Trim())
-    Assert.EndsWith("]", innerExpression.Trim())
+    // Act
+    source
+    |> TestApp.parseSource
+    |> Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.ReturnListValue ] "test.fs"
+    // Assert
+    |> TestApp.Assert_Candidates_Count 3
+    |> TestApp.Assert_MutationKind_Count BuiltInMutation.ReturnListValueToEmpty 3
+    |> TestApp.Assert_CandidateExpressions Mock.SourceSlice source
+        [ "[1; 2; 3]"
+          "[ for item in [ for nestedItem in items do yield nestedItem ] do yield item ]"
+          "[ for nestedItem in items do yield nestedItem ]" ]
 
 [<Fact>]
 let ``46. ReturnListValue discovery does not treat an indexed access as a list value`` () =
+    // Arrange
     let source =
         "let returnCollection = [\"first\"; \"second\"]\n"
         + "let part = returnCollection[0]\n"
         + "let passed = id [\"argument\"]"
-    let candidates =
-        source
-        |> TestApp.parseSource
-        |> Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.ReturnListValue ] "test.fs"
 
-    let expressions = candidates |> List.map (fun candidate -> sourceSlice source candidate.Range)
-    Assert.Equal<string list>([ "[\"first\"; \"second\"]"; "[\"argument\"]" ], expressions)
+    // Act
+    source
+    |> TestApp.parseSource
+    |> Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.ReturnListValue ] "test.fs"
+    // Assert
+    |> TestApp.Assert_Candidates_Count 2
+    |> TestApp.Assert_MutationKind_Count BuiltInMutation.ReturnListValueToEmpty 2
+    |> TestApp.Assert_CandidateExpressions Mock.SourceSlice source
+        [ "[\"first\"; \"second\"]"; "[\"argument\"]" ]
 
 // --- Edge cases ---
 
@@ -771,11 +728,7 @@ let ``49. candidate IDs are unique and sequential`` () =
     // Act
     |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
     // Assert
-    |> fun candidates ->
-        let ids = candidates |> List.map (fun c -> c.Id)
-        let sortedIds = ids |> List.sort
-        (sortedIds = ids) |> Assert.True
-        ((ids |> List.distinct |> List.length) = ids.Length) |> Assert.True
+    |> TestApp.Assert_CandidateIds_AreUniqueAndSequential
 
 // --- ControlFlow mutation tests ---
 
@@ -850,27 +803,19 @@ let ``53. discover ConditionToNotCondition in nested if`` () =
 
 [<Fact>]
 let ``54. ControlFlow candidates retain nested if condition source spans`` () =
+    // Arrange
     let source =
         "let check outer inner =\n"
         + "    if (if outer then inner else false) then 1 else 0"
-    let candidates =
-        TestApp.parseSource source
-        |> Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.ControlFlow ] "test.fs"
 
-    Assert.Equal(2, candidates.Length)
-    Assert.All(candidates, fun candidate ->
-        Assert.Equal(BuiltIn BuiltInMutation.ConditionToNotCondition, candidate.Kind))
-
-    let outerCandidate = candidates |> List.maxBy (fun candidate -> candidate.Range.EndColumn - candidate.Range.StartColumn)
-    let innerCandidate = candidates |> List.minBy (fun candidate -> candidate.Range.EndColumn - candidate.Range.StartColumn)
-    let outerCondition = sourceSlice source outerCandidate.Range
-    let innerCondition = sourceSlice source innerCandidate.Range
-
-    Assert.Contains("if outer then inner else false", outerCondition)
-    Assert.Contains(innerCondition, outerCondition)
-    Assert.Equal("outer", innerCondition.Trim())
-    Assert.True(outerCandidate.Range.StartColumn <= innerCandidate.Range.StartColumn)
-    Assert.True(outerCandidate.Range.EndColumn >= innerCandidate.Range.EndColumn)
+    // Act
+    source
+    |> TestApp.parseSource
+    |> Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.ControlFlow ] "test.fs"
+    // Assert
+    |> TestApp.Assert_Candidates_Count 2
+    |> TestApp.Assert_MutationKind_Count BuiltInMutation.ConditionToNotCondition 2
+    |> TestApp.Assert_NestedCandidateExpressions Mock.SourceSlice source "if outer then inner else false" "outer"
 
 [<Fact>]
 let ``55. discover both ConditionToNotCondition and NotConditionToCondition`` () =
@@ -894,32 +839,35 @@ let ``55. discover both ConditionToNotCondition and NotConditionToCondition`` ()
 [<Fact>]
 let ``56. only candidates in allowed built-in categories are discovered`` () =
     // Arrange
-    let source = """
+    """
     module TestModule
     let isEqual x y = x = y
     let flag = true
     """
-    let parsedInput = TestApp.parseSource source
+    |> TestApp.parseSource 
 
     // Act
-    let candidates = Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.Equality ] "test.fs" parsedInput
+    |> Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.Equality ] "test.fs" 
 
     // Assert
-    candidates
     |> TestApp.Assert_Candidates_Count 1
     |> TestApp.Assert_MutationKind_Has BuiltInMutation.EqualityToInequality
 
 [<Fact>]
 let ``57. equality discovery keeps the operator report span and comparison mutation-site span`` () =
+    // Arrange
     let source = """
     module TestModule
     let isEqual x y = (x = y)
     """
 
-    assertEqualitySpans source BuiltInMutation.EqualityToInequality "=" |> ignore
+    // Act
+    // Assert: the helper discovers the candidate and validates its spans.
+    TestApp.Assert_EqualitySpans Mock.SourceSlice source BuiltInMutation.EqualityToInequality "=" |> ignore
 
 [<Fact>]
 let ``58. inequality discovery keeps the operator report span and multiline comparison span`` () =
+    // Arrange
     let source = """
     module TestModule
     let isNotEqual x y =
@@ -928,11 +876,14 @@ let ``58. inequality discovery keeps the operator report span and multiline comp
          y)
     """
 
-    let comparisonSource = assertEqualitySpans source BuiltInMutation.InequalityToEquality "<>"
-    Assert.Contains("\n", comparisonSource)
+    // Act
+    TestApp.Assert_EqualitySpans Mock.SourceSlice source BuiltInMutation.InequalityToEquality "<>"
+    // Assert
+    |> TestApp.Assert_String_Contains "\n"
 
 [<Fact>]
 let ``59. RelationalBoundary candidates keep operator report spans and comparison mutation-site spans`` () =
+    // Arrange
     let source = """
     module TestModule
     let greater left right = (left > right)
@@ -944,121 +895,51 @@ let ``59. RelationalBoundary candidates keep operator report spans and compariso
     let lessOrEqual left right = (left <= right)
     """
 
-    let candidates =
-        source
-        |> TestApp.parseSource
-        |> Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.RelationalBoundary ] "test.fs"
-
-    Assert.Equal(4, candidates.Length)
-
-    let expectedOperators =
+    // Act
+    source
+    |> TestApp.parseSource
+    |> Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.RelationalBoundary ] "test.fs"
+    // Assert
+    |> TestApp.Assert_Candidates_Count 4
+    |> TestApp.Assert_RelationalCandidateSpans Mock.SourceSlice source
         [ BuiltInMutation.GreaterToGreaterOrEqual, ">"
           BuiltInMutation.GreaterOrEqualToGreater, ">="
           BuiltInMutation.LessToLessOrEqual, "<"
           BuiltInMutation.LessOrEqualToLess, "<=" ]
 
-    for kind, operatorText in expectedOperators do
-        let candidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn kind)
-        Assert.Equal(operatorText, sourceSlice source candidate.Range)
-
-        match candidate.MutationSiteRange with
-        | Some comparisonRange ->
-            let comparisonSource = sourceSlice source comparisonRange
-            Assert.True(comparisonSource.Length > operatorText.Length)
-            Assert.Contains(operatorText, comparisonSource)
-            Assert.Contains("left", comparisonSource)
-            Assert.Contains("right", comparisonSource)
-        | None -> Assert.Fail($"Expected {kind} to retain its full comparison mutation-site span.")
-
 [<Fact>]
 let ``60. RelationalReversal alternatives keep shared operator and comparison spans`` () =
+    // Arrange
     let source =
         "let greater left right = left > right\n"
         + "let less left right = left < right\n"
 
-    let candidates =
-        source
-        |> TestApp.parseSource
-        |> Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.RelationalReversal ] "test.fs"
-
-    Assert.Equal(4, candidates.Length)
-
-    let expectedOperators =
+    // Act
+    source
+    |> TestApp.parseSource
+    |> Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.RelationalReversal ] "test.fs"
+    // Assert
+    |> TestApp.Assert_Candidates_Count 4
+    |> TestApp.Assert_RelationalCandidateSpans Mock.SourceSlice source
         [ BuiltInMutation.GreaterToLess, ">"
           BuiltInMutation.GreaterToLessOrEqual, ">"
           BuiltInMutation.LessToGreater, "<"
           BuiltInMutation.LessToGreaterOrEqual, "<" ]
 
-    for kind, operatorText in expectedOperators do
-        let candidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn kind)
-        Assert.Equal(operatorText, sourceSlice source candidate.Range)
-
-        match candidate.MutationSiteRange with
-        | Some comparisonRange ->
-            let comparisonSource = sourceSlice source comparisonRange
-            Assert.True(comparisonSource.Length > operatorText.Length)
-            Assert.Contains(operatorText, comparisonSource)
-            Assert.Contains("left", comparisonSource)
-            Assert.Contains("right", comparisonSource)
-        | None -> Assert.Fail($"Expected {kind} to retain its full comparison mutation-site span.")
-
 [<Fact>]
-let ``61. Arithmetic candidates keep operator and full expression spans for nested operators`` () =
-    let source =
-        "let nested left middle right = left + middle * right"
-
-    let candidates =
-        source
-        |> findArithmeticMutationCandidates
-
-    Assert.Equal(2, candidates.Length)
-
-    let plusCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.PlusToMinus)
-    let timesCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.TimesToDivide)
-
-    Assert.Equal("+", sourceSlice source plusCandidate.Range)
-    Assert.Equal("*", sourceSlice source timesCandidate.Range)
-
-    let mutationSiteSource candidate =
-        match candidate.MutationSiteRange with
-        | Some expressionRange -> sourceSlice source expressionRange
-        | None ->
-            Assert.Fail($"Expected {candidate.Kind} candidate {candidate.Id} at {candidate.Range} to retain a full expression mutation-site span.")
-            ""
-
-    Assert.Contains("left + middle * right", mutationSiteSource plusCandidate)
-    Assert.Contains("middle * right", mutationSiteSource timesCandidate)
-
-[<Fact>]
-let ``62. Conditional candidates retain operator and full expression spans including nested and qualified calls`` () =
+let ``61. Conditional candidates retain operator and full expression spans including nested and qualified calls`` () =
+    // Arrange
     let source =
         "let nested left middle right = left && (middle || right)\n"
         + "let qualified left right = LanguagePrimitives.op_BooleanAnd(left, right)\n"
 
-    let candidates =
-        source
-        |> TestApp.parseSource
-        |> Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.Conditional ] "test.fs"
-
-    Assert.Equal(3, candidates.Length)
-
-    let andCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.AndToOr)
-    let orCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.OrToAnd)
-    let qualifiedCandidate = candidates |> List.find (fun candidate ->
-        candidate.Kind = BuiltIn BuiltInMutation.AndToOr
-        && candidate.Range.StartLine = 2)
-
-    Assert.Equal("&&", sourceSlice source andCandidate.Range)
-    Assert.Equal("||", sourceSlice source orCandidate.Range)
-    Assert.Equal("LanguagePrimitives.op_BooleanAnd", sourceSlice source qualifiedCandidate.Range)
-
-    let mutationSiteSource candidate =
-        match candidate.MutationSiteRange with
-        | Some expressionRange -> sourceSlice source expressionRange
-        | None ->
-            Assert.Fail($"Expected {candidate.Kind} candidate {candidate.Id} at {candidate.Range} to retain a full expression mutation-site span.")
-            ""
-
-    Assert.Contains("left && (middle || right)", mutationSiteSource andCandidate)
-    Assert.Contains("middle || right", mutationSiteSource orCandidate)
-    Assert.Contains("LanguagePrimitives.op_BooleanAnd(left, right)", mutationSiteSource qualifiedCandidate)
+    // Act
+    source
+    |> TestApp.parseSource
+    |> Sabota.Visitor.findMutationCandidates Map.empty [ MutationCategory.Conditional ] "test.fs"
+    // Assert
+    |> TestApp.Assert_Candidates_Count 3
+    |> TestApp.Assert_ConditionalCandidateSpans Mock.SourceSlice source
+        [ BuiltInMutation.AndToOr, "&&", "left && (middle || right)"
+          BuiltInMutation.OrToAnd, "||", "middle || right"
+          BuiltInMutation.AndToOr, "LanguagePrimitives.op_BooleanAnd", "LanguagePrimitives.op_BooleanAnd(left, right)" ]

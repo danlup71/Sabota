@@ -19,6 +19,19 @@ open Sabota.Workspace
 open Xunit
 open TestApp
 
+let SourceSlice (source: string) (sourceRange: range) =
+    let lines = source.Split('\n')
+    let offset line column =
+        let precedingLinesLength =
+            lines
+            |> Array.take (line - 1)
+            |> Array.sumBy (fun text -> text.Length + 1)
+        precedingLinesLength + column
+
+    let startOffset = offset sourceRange.StartLine sourceRange.StartColumn
+    let endOffset = offset sourceRange.EndLine sourceRange.EndColumn
+    source.Substring(startOffset, endOffset - startOffset)
+
 let createBooleanCandidate (file: string) (source: string) (id: int) (mutation: BuiltInMutation) (original: string) (replacement: string) :
     Mutation =
     let startOffset = source.IndexOf(original, StringComparison.Ordinal)
@@ -175,6 +188,10 @@ let createMutationBatchFile (file: string) (source: string) (allowedBuiltInCateg
 
     assignActivationIds [ { File = file; Source = source; Candidates = candidates } ]
     |> List.head
+
+let findArithmeticMutationCandidates (source: string) =
+    let batchFile = createMutationBatchFile Stub.TestFsName source [ MutationCategory.Arithmetic ]
+    batchFile.Candidates |> List.map _.Candidate
 
 let mockMutationResult (original: Mutation) (source: string) (status: MutationStatus) =
     Sabota.Report.createMutationResult original source
