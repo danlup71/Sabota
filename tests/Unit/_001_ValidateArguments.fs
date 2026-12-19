@@ -1,6 +1,5 @@
 module Tests._001_ValidateArguments
 
-open System.IO
 open Sabota.MutationTypes
 open Xunit
 open Sabota.Args
@@ -114,116 +113,103 @@ let ``09. when arguments are in different order, all are recognized`` () =
 
 [<Fact>]
 let ``10. when specified files do not exist, validation fails`` () =
-    // Arrange & Act
-    TestApp.Validate "C:\\nonexistent\\test.fsproj" "C:\\nonexistent\\solution" (Files ["C:\\nonexistent\\file.fs"])
+    // Arrange
+    let ioMock = IoMock.Create()
+    // Act
+    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO "C:\\nonexistent\\test.fsproj" "C:\\nonexistent\\solution" (Files ["C:\\nonexistent\\file.fs"])
     // Assert
     |> TestApp.Assert_ValidateError_Contains "not found"
 
 [<Fact>]
 let ``11. when specified files exist, validation passes`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    try
-        // Act
-        let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, Stub.SolutionRootName, [Stub.FileFsName], [], baseDir)
-        TestApp.Validate env.TestProject env.SolutionRoot (Files [env.FileFs])
-        // Assert
-        |> TestApp.Assert_MinimalRequirementsMet()
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    let ioMock =
+        IoMock.Create()
+        |> IoMock.InitializeSource Stub.TestProjectName [| Stub.FileFsName |]
+        |> IoMock.AddDirectory Stub.TestSourceDirectory
+        |> IoMock.AddFileToPrj "<Project/>" [| "let x = 1" |]
+    // Act
+    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Files [ioMock.File[0]])
+    // Assert
+    |> TestApp.Assert_MinimalRequirementsMet()
 
 [<Fact>]
 let ``12. when a file has wrong extension, validation requires .fs`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    try
-        let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, Stub.SolutionRootName, [Stub.FileCsName], [], baseDir)
-        // Act
-        TestApp.Validate env.TestProject env.SolutionRoot (Files env.Files)
-        // Assert
-        |> TestApp.Assert_ValidateError_Contains ".fs"
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    let ioMock =
+        IoMock.Create()
+        |> IoMock.InitializeSource Stub.TestProjectName [| Stub.FileCsName |]
+        |> IoMock.AddDirectory Stub.TestSourceDirectory
+        |> IoMock.AddFileToPrj "<Project/>" [| "let x = 1" |]
+    // Act
+    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Files [ioMock.File[0]])
+    // Assert
+    |> TestApp.Assert_ValidateError_Contains ".fs"
 
 [<Fact>]
 let ``13. when test project has wrong extension, validation requires .fsproj`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    try
-        let env = TestApp.CreateSimulatedEnvironment("test.csproj", Stub.SolutionRootName, [Stub.FileFsName], [], baseDir)
-        // Act
-        TestApp.Validate env.TestProject env.SolutionRoot (Files env.Files)
-        // Assert
-        |> TestApp.Assert_ValidateError_Contains ".fsproj"
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    let ioMock =
+        IoMock.Create()
+        |> IoMock.InitializeSource "test.csproj" [| Stub.FileFsName |]
+        |> IoMock.AddDirectory Stub.TestSourceDirectory
+        |> IoMock.AddFileToPrj "<Project/>" [| "let x = 1" |]
+    // Act
+    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Files [ioMock.File[0]])
+    // Assert
+    |> TestApp.Assert_ValidateError_Contains ".fsproj"
 
 [<Fact>]
 let ``14. when specified directory exists, validation passes`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    try
-        let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, Stub.SolutionRootName, [], [Stub.DirSrcName], baseDir)
-        // Act
-        TestApp.Validate env.TestProject env.SolutionRoot (Directories env.Directories)
-        // Assert
-        |> TestApp.Assert_MinimalRequirementsMet()
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    let ioMock =
+        IoMock.Create()
+        |> IoMock.InitializeSource Stub.TestProjectName [||]
+        |> IoMock.AddDirectory Stub.TestSourceDirectory
+        |> IoMock.AddFileToPrj "<Project/>" [||]
+    // Act
+    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Directories [Stub.TestSourceDirectory])
+    // Assert
+    |> TestApp.Assert_MinimalRequirementsMet()
 
 [<Fact>]
 let ``15. when specified directory does not exist, validation fails`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    try
-        let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, Stub.SolutionRootName, [], [], baseDir)
-        let nonExistentDir = Path.Combine(baseDir, Stub.NonExistentDirName)
-        // Act
-        TestApp.Validate env.TestProject env.SolutionRoot (Directories [nonExistentDir])
-        // Assert
-        |> TestApp.Assert_ValidateError_Contains "Directory not found"
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    let ioMock =
+        IoMock.Create()
+        |> IoMock.InitializeSource Stub.TestProjectName [||]
+        |> IoMock.AddDirectory Stub.TestSourceDirectory
+        |> IoMock.AddFileToPrj "<Project/>" [||]
+    // Act
+    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Directories [Stub.NonExistentDirName])
+    // Assert
+    |> TestApp.Assert_ValidateError_Contains "Directory not found"
 
 [<Fact>]
 let ``16. when file target is a relative path, it is recognized`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, Stub.SolutionRootName, [Stub.FileFsName], [], baseDir) |> ignore
-    let restore = TestApp.SetCurrentDirectory baseDir
-    try
-        "-t test.fsproj -s solution -f file.fs"
-        |> TestApp.ParseCommandLine
-        // Act
-        |> parseArgs
-        // Assert
-        |> TestApp.Assert_ArgsTarget_Size 1
-        |> TestApp.Assert_ArgsTarget_Contains ["file.fs"]
-        |> TestApp.Assert_ArgsTestProject (Some "test.fsproj")
-        |> TestApp.Assert_ArgsSolutionRoot (Some "solution")
-    finally
-        restore()
-        TestApp.CleanSimulatedEnvironment baseDir
+    "-t test.fsproj -s solution -f file.fs"
+    |> TestApp.ParseCommandLine
+    // Act
+    |> parseArgs
+    // Assert
+    |> TestApp.Assert_ArgsTarget_Size 1
+    |> TestApp.Assert_ArgsTarget_Contains ["file.fs"]
+    |> TestApp.Assert_ArgsTestProject (Some "test.fsproj")
+    |> TestApp.Assert_ArgsSolutionRoot (Some "solution")
 
 [<Fact>]
 let ``17. when directory target is a relative path, it is recognized`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, Stub.SolutionRootName, [], [Stub.DirSrcName], baseDir) |> ignore
-    let restore = TestApp.SetCurrentDirectory baseDir
-    try
-        "-t test.fsproj -s solution -d src"
-        |> TestApp.ParseCommandLine
-        // Act
-        |> parseArgs
-        // Assert
-        |> TestApp.Assert_ArgsTarget_Size 1
-        |> TestApp.Assert_ArgsDirectory_Contains ["src"]
-        |> TestApp.Assert_ArgsTestProject (Some "test.fsproj")
-        |> TestApp.Assert_ArgsSolutionRoot (Some "solution")
-    finally
-        restore()
-        TestApp.CleanSimulatedEnvironment baseDir
+    "-t test.fsproj -s solution -d src"
+    |> TestApp.ParseCommandLine
+    // Act
+    |> parseArgs
+    // Assert
+    |> TestApp.Assert_ArgsTarget_Size 1
+    |> TestApp.Assert_ArgsDirectory_Contains ["src"]
+    |> TestApp.Assert_ArgsTestProject (Some "test.fsproj")
+    |> TestApp.Assert_ArgsSolutionRoot (Some "solution")
 
 [<Fact>]
 let ``18. when only test project is provided, solution and target are missing`` () =
@@ -238,25 +224,22 @@ let ``18. when only test project is provided, solution and target are missing`` 
     |> TestApp.Assert_ArgsSolutionRoot_IsMissing()
 
 [<Fact>]
-let ``19. when solution root is missing but files are valid, parse succeeds`` () =
+let ``19. when solution root is omitted, a file target still parses`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, "", [Stub.FileFsName], [], baseDir)
-    try
-        $"-t %s{env.TestProject} -f %s{env.FileFs}"
-        |> TestApp.ParseCommandLine
-        // Act
-        |> parseArgs
-        // Assert
-        |> TestApp.Assert_ArgsTarget_Size 1
-        |> TestApp.Assert_ArgsSolutionRoot None
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    $"-t {Stub.TestProjectName} -f {Stub.FileFsName}"
+    |> TestApp.ParseCommandLine
+    // Act
+    |> parseArgs
+    // Assert
+    |> TestApp.Assert_ArgsTarget_Size 1
+    |> TestApp.Assert_ArgsSolutionRoot None
 
 [<Fact>]
-let ``20. when paths do not exist on disk, validation reports them as not found`` () =
-    // Arrange & Act
-    TestApp.Validate "C:\\no\\test.fsproj" "C:\\no\\solution" (Files ["C:\\no\\file.fs"])
+let ``20. when specified paths are missing, validation reports them as not found`` () =
+    // Arrange
+    let ioMock = IoMock.Create()
+    // Act
+    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO "C:\\no\\test.fsproj" "C:\\no\\solution" (Files ["C:\\no\\file.fs"])
     // Assert
     |> TestApp.Assert_ValidateError_Contains "not found"
 
@@ -285,42 +268,41 @@ let ``22. when comma-separated files contain spaces, they are trimmed`` () =
 [<Fact>]
 let ``23. when multiple files are specified, all must exist`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    try
-        let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, Stub.SolutionRootName, [Stub.File1FsName; Stub.File2FsName], [], baseDir)
-        // Act
-        TestApp.Validate env.TestProject env.SolutionRoot (Files env.Files)
-        // Assert
-        |> TestApp.Assert_MinimalRequirementsMet()
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    let ioMock =
+        IoMock.Create()
+        |> IoMock.InitializeSource Stub.TestProjectName [| Stub.File1FsName; Stub.File2FsName |]
+        |> IoMock.AddDirectory Stub.TestSourceDirectory
+        |> IoMock.AddFileToPrj Stub.TestProjectContent [| ""; "" |]
+    // Act
+    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Files (ioMock.File |> Array.toList))
+    // Assert
+    |> TestApp.Assert_MinimalRequirementsMet()
 
 [<Fact>]
 let ``24. when one file in a list does not exist, validation fails`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    try
-        let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, Stub.SolutionRootName, [Stub.File1FsName], [], baseDir)
-        let nonExistentFile = Path.Combine(baseDir, Stub.NonExistentFsName)
-        // Act
-        TestApp.Validate env.TestProject env.SolutionRoot (Files (env.Files @ [nonExistentFile]))
-        // Assert
-        |> TestApp.Assert_ValidateError_Contains "File not found"
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    let ioMock =
+        IoMock.Create()
+        |> IoMock.InitializeSource Stub.TestProjectName [| Stub.File1FsName |]
+        |> IoMock.AddDirectory Stub.TestSourceDirectory
+        |> IoMock.AddFileToPrj Stub.TestProjectContent [| "" |]
+    // Act
+    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Files [ioMock.File[0]; Stub.NonExistentFsName])
+    // Assert
+    |> TestApp.Assert_ValidateError_Contains "File not found"
 
 [<Fact>]
 let ``25. when one file in a list has wrong extension, validation fails`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    try
-        let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, Stub.SolutionRootName, [Stub.File1FsName; Stub.FileCsName], [], baseDir)
-        // Act
-        TestApp.Validate env.TestProject env.SolutionRoot (Files env.Files)
-        // Assert
-        |> TestApp.Assert_ValidateError_Contains ".fs"
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    let ioMock =
+        IoMock.Create()
+        |> IoMock.InitializeSource Stub.TestProjectName [| Stub.File1FsName; Stub.FileCsName |]
+        |> IoMock.AddDirectory Stub.TestSourceDirectory
+        |> IoMock.AddFileToPrj Stub.TestProjectContent [| ""; "" |]
+    // Act
+    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Files (ioMock.File |> Array.toList))
+    // Assert
+    |> TestApp.Assert_ValidateError_Contains ".fs"
 
 [<Fact>]
 let ``26. when only test project is given, solution and target are absent`` () =
@@ -383,63 +365,72 @@ let ``30. when comma-separated directories contain spaces, they are trimmed`` ()
 [<Fact>]
 let ``31. when multiple directories exist, validation passes`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    try
-        let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, Stub.SolutionRootName, [], [Stub.Dir1Name; Stub.Dir2Name], baseDir)
-        // Act
-        TestApp.Validate env.TestProject env.SolutionRoot (Directories env.Directories)
-        // Assert
-        |> TestApp.Assert_MinimalRequirementsMet()
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    let ioMock =
+        IoMock.Create()
+        |> IoMock.InitializeSource Stub.TestProjectName [||]
+        |> IoMock.AddDirectory Stub.TestSourceDirectory
+        |> IoMock.AddDirectory Stub.Dir1Name
+        |> IoMock.AddDirectory Stub.Dir2Name
+        |> IoMock.AddFileToPrj Stub.TestProjectContent [||]
+    // Act
+    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Directories [Stub.Dir1Name; Stub.Dir2Name])
+    // Assert
+    |> TestApp.Assert_MinimalRequirementsMet()
 
 [<Fact>]
 let ``32. when one directory in a list does not exist, validation fails`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    try
-        let env = TestApp.CreateSimulatedEnvironment(Stub.TestProjectName, Stub.SolutionRootName, [], [Stub.Dir1Name], baseDir)
-        let nonExistentDir = Path.Combine(baseDir, Stub.NonExistentDirName)
-        // Act
-        TestApp.Validate env.TestProject env.SolutionRoot (Directories (env.Directories @ [nonExistentDir]))
-        // Assert
-        |> TestApp.Assert_ValidateError_Contains "Directory not found"
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    let ioMock =
+        IoMock.Create()
+        |> IoMock.InitializeSource Stub.TestProjectName [||]
+        |> IoMock.AddDirectory Stub.TestSourceDirectory
+        |> IoMock.AddDirectory Stub.Dir1Name
+        |> IoMock.AddFileToPrj Stub.TestProjectContent [||]
+    // Act
+    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Directories [Stub.Dir1Name; Stub.NonExistentDirName])
+    // Assert
+    |> TestApp.Assert_ValidateError_Contains "Directory not found"
 
 [<Fact>]
 let ``33. when searching a directory tree, .fs files in nested folders are found`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let srcDir = Path.Combine(baseDir, "src")
-    TestApp.CreateNestedFsFiles(srcDir, [("", "top.fs"); ("sub1", "mid.fs"); ("sub1/sub2", "deep.fs")]) |> ignore
-    TestApp.CreateNestedOtherFiles(srcDir, [("sub1", "readme.txt")]) |> ignore
-    try
-        // Act
-        TestApp.DiscoverFsFiles(srcDir)
-        // Assert
-        |> TestApp.Assert_FileCount 3
-        |> TestApp.Assert_FileNamesContain ["top.fs"; "mid.fs"; "deep.fs"]
-        |> TestApp.Assert_FileNamesNotContain "readme.txt"
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    let ioMock = IoMock.Create()
+    let io = ioMock.InMemoryFileSystem.IO
+    let srcDir = Stub.TestSourceDirectory
+    let subDir = io.Path.Combine srcDir "sub1"
+    let nestedSubDir = io.Path.Combine subDir "sub2"
+    io.Directory.Create nestedSubDir
+    io.File.WriteAllText (io.Path.Combine srcDir "top.fs") "let x = 1"
+    io.File.WriteAllText (io.Path.Combine subDir "mid.fs") "let x = 1"
+    io.File.WriteAllText (io.Path.Combine nestedSubDir "deep.fs") "let x = 1"
+    io.File.WriteAllText (io.Path.Combine subDir "readme.txt") "content"
+    // Act
+    Sabota.Files.discoverFilesWithIO io (Directories [srcDir])
+    // Assert
+    |> TestApp.Assert_FileCount 3
+    |> TestApp.Assert_FileNamesContain ["top.fs"; "mid.fs"; "deep.fs"]
+    |> TestApp.Assert_FileNamesNotContain "readme.txt"
 
 [<Fact>]
 let ``34. when searching multiple directory trees, all .fs files are collected`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    let dir1 = Path.Combine(baseDir, "project1")
-    let dir2 = Path.Combine(baseDir, "project2")
-    TestApp.CreateNestedFsFiles(dir1, [("", "main.fs"); ("src", "util.fs")]) |> ignore
-    TestApp.CreateNestedFsFiles(dir2, [("", "core.fs"); ("lib", "helper.fs")]) |> ignore
-    try
-        // Act
-        TestApp.DiscoverFsFilesInDirs [dir1; dir2]
-        // Assert
-        |> TestApp.Assert_FileCount 4
-        |> TestApp.Assert_FileNamesContain ["main.fs"; "util.fs"; "core.fs"; "helper.fs"]
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    let ioMock = IoMock.Create()
+    let io = ioMock.InMemoryFileSystem.IO
+    let project1 = io.Path.Combine Stub.TestSourceDirectory "project1"
+    let project1Source = io.Path.Combine project1 "src"
+    let project2 = io.Path.Combine Stub.TestSourceDirectory "project2"
+    let project2Library = io.Path.Combine project2 "lib"
+    io.Directory.Create project1Source
+    io.Directory.Create project2Library
+    io.File.WriteAllText (io.Path.Combine project1 "main.fs") "let x = 1"
+    io.File.WriteAllText (io.Path.Combine project1Source "util.fs") "let x = 1"
+    io.File.WriteAllText (io.Path.Combine project2 "core.fs") "let x = 1"
+    io.File.WriteAllText (io.Path.Combine project2Library "helper.fs") "let x = 1"
+    // Act
+    Sabota.Files.discoverFilesWithIO io (Directories [project1; project2])
+    // Assert
+    |> TestApp.Assert_FileCount 4
+    |> TestApp.Assert_FileNamesContain ["main.fs"; "util.fs"; "core.fs"; "helper.fs"]
 
 [<Fact>]
 let ``35. when a single directory is specified, it forms a list of one`` () =
@@ -477,30 +468,26 @@ let ``37. when -config flag is omitted, the config path is absent`` () =
 [<Fact>]
 let ``38. when -config flag points to a custom config file, that config is loaded`` () =
     // Arrange
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    try
-        let customConfigPath = Path.Combine(baseDir, Stub.CustomConfigFileName)
-        let json =
-            "{\n" +
-            "    \"testProject\": \"custom_test.fsproj\",\n" +
-            "    \"solutionRoot\": \"custom_solution\",\n" +
-            sprintf "    \"timeout\": %d,\n" Stub.DefaultTestTimeoutSeconds +
-            "    \"file\": \"\",\n" +
-            "    \"directory\": \"\",\n" +
-            "    \"categories\":\n" +
-            "    {\n" +
-            "        \"Equality\": true\n" +
-            "    }\n" +
-            "}"
-        File.WriteAllText(customConfigPath, json) |> ignore
-        // Act
-        let config =
-            Sabota.Config.loadConfig customConfigPath
-        // Assert
-        Assert.EndsWith("custom_test.fsproj", config.TestProject)
-        Assert.EndsWith("custom_solution", config.SolutionRoot)
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    let ioMock = IoMock.Create()
+    let customConfigPath = ioMock.InMemoryFileSystem.IO.Path.Combine Stub.TestSourceDirectory Stub.CustomConfigFileName
+    let json =
+        "{\n" +
+        "    \"testProject\": \"custom_test.fsproj\",\n" +
+        "    \"solutionRoot\": \"custom_solution\",\n" +
+        sprintf "    \"timeout\": %d,\n" Stub.DefaultTestTimeoutSeconds +
+        "    \"file\": \"\",\n" +
+        "    \"directory\": \"\",\n" +
+        "    \"categories\":\n" +
+        "    {\n" +
+        "        \"Equality\": true\n" +
+        "    }\n" +
+        "}"
+    ioMock.InMemoryFileSystem.AddFile customConfigPath json
+    // Act
+    let config = Sabota.Config.loadConfigWithIO ioMock.InMemoryFileSystem.IO customConfigPath
+    // Assert
+    Assert.EndsWith("custom_test.fsproj", config.TestProject)
+    Assert.EndsWith("custom_solution", config.SolutionRoot)
 
 [<Fact>]
 let ``39. when -config is combined with other flags, all are recognized`` () =

@@ -353,6 +353,14 @@ type TestApp =
         | Result.Error (Sabota.MultiError.ValidationError msg) -> Error msg
         | Result.Error _ -> Error "Unexpected error"
 
+    /// Validate paths through the supplied IO implementation and convert the result for test assertions.
+    static member ValidateWithIO (io : Sabota.Types.IO.IO) (testProject : string) (solutionRoot : string) (target : FileTarget) : ParseResult =
+        let result = validatePathsWithIO io testProject solutionRoot target
+        match result with
+        | Result.Ok v -> Ok v
+        | Result.Error (Sabota.MultiError.ValidationError msg) -> Error msg
+        | Result.Error _ -> Error "Unexpected error"
+
     /// Assert that a validate result is an Error containing the expected message substring.
     /// Returns a function ParseResult -> unit for pipeline chaining.
     static member Assert_ValidateError_Contains(expected : string) : ParseResult -> unit =
@@ -477,35 +485,6 @@ type TestApp =
             Directory.CreateDirectory(parent) |> ignore
             File.WriteAllText(path, "let x = 1")
             path
-        )
-
-    /// Create a nested directory tree with non-.fs files at specified relative paths.
-    /// Each tuple is (relativeSubDir, fileName).
-    /// Returns the list of absolute file paths created.
-    /// Example:
-    ///   let others = TestApp.CreateNestedOtherFiles(baseDir, [("sub1", "readme.txt")])
-    static member CreateNestedOtherFiles(baseDir : string, entries : (string * string) list) : string list =
-        entries
-        |> List.map (fun (subDir, fileName) ->
-            let path = Path.Combine(baseDir, subDir, fileName)
-            let parent = defaultArg (Option.ofObj (Path.GetDirectoryName(path))) baseDir
-            Directory.CreateDirectory(parent) |> ignore
-            File.WriteAllText(path, "content")
-            path
-        )
-
-    /// Recursively discover .fs files in a directory and return their full paths.
-    /// Wrapper around Directory.GetFiles for test use.
-    static member DiscoverFsFiles(directory : string) : string list =
-        Directory.GetFiles(directory, "*.fs", SearchOption.AllDirectories)
-        |> Array.toList
-
-    /// Recursively discover .fs files across multiple directories and return their full paths.
-    static member DiscoverFsFilesInDirs(directories : string list) : string list =
-        directories
-        |> List.collect (fun d ->
-            Directory.GetFiles(d, "*.fs", SearchOption.AllDirectories)
-            |> Array.toList
         )
 
     /// Assert that a list of file paths contains exactly the expected number of files.
