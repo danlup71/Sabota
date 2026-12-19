@@ -725,24 +725,27 @@ type TestApp =
             candidates
 
     /// Parse F# source code into a ParsedInput (parse tree) using the F# compiler service.
-    /// Creates a temporary file, parses it, and cleans up the temp file.
     /// Example:
     ///   let parsed = TestApp.parseSource "let x = 1"
     static member parseSource (source: string) : ParsedInput =
-        let tempDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString())
-        Directory.CreateDirectory(tempDir) |> ignore
-        let tempFile = TestApp.CreateFileWithContent(tempDir, "temp.fs", source)
-        try
-            let parsingOptions = { FSharpParsingOptions.Default with SourceFiles = [| tempFile |] }
-            let parseResult =
-                sourceParser.ParseFile(
-                    tempFile,
-                    SourceText.ofString source,
-                    parsingOptions)
-                |> Async.RunSynchronously
-            parseResult.ParseTree
-        finally
-            TestApp.CleanSimulatedEnvironment(tempDir)
+        let virtualFile = "temp.fs"
+        let parsingOptions =
+            { FSharpParsingOptions.Default with SourceFiles = [| virtualFile |] }
+        let parseResult =
+            sourceParser.ParseFile(
+                virtualFile,
+                SourceText.ofString source,
+                parsingOptions)
+            |> Async.RunSynchronously
+        parseResult.ParseTree
+
+    /// Generate the enriched mutation of the requested kind from source text.
+    static member GenerateMutation (source : string) (file : string) (mutationKind : MutationKind) : Mutation =
+        source
+        |> TestApp.parseSource
+        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories file
+        |> List.find (fun candidate -> candidate.Kind = mutationKind)
+        |> Sabota.MuationDefinitions.enrich Map.empty
 
     /// Assert that a file's content contains the expected substring.
     /// Returns a function string -> string for pipeline chaining (string is the file path).

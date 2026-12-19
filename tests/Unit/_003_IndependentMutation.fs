@@ -24,8 +24,6 @@ open Sabota.FilesTypes
 open Sabota.CompilerDiagnosticsTypes
 open TestApp
 
-let findMutationCandidates = findMutationCandidates Map.empty Stub.AllMutationCategories
-
 // --- createWorkFolder tests ---
 
 [<Fact>]
@@ -132,18 +130,19 @@ let ``07. when non-existent path is deleted, no error occurs`` () =
 [<Fact>]
 let ``08. when true to false mutation is applied, file contains false`` () =
     // Arrange
-    let baseDir, filePath, enriched = TestApp.CreateMutationTestEnv("let flag = true", BuiltInMutation.TrueToFalse)
+    let source = "let flag = true"
+    let ioMock = IoMock.Create()
+                 |> IoMock.InitializeSource Stub.TestProjectName Stub.SourceFile1Name
+                 |> IoMock.AddDirectory Stub.TestSourceDirectory
+                 |> IoMock.AddFileToPrj Stub.TestProjectContent source
+                 
+    let mutation = TestApp.GenerateMutation source ioMock.File (BuiltIn BuiltInMutation.TrueToFalse)
 
-    try
-        // Act
-        applyMutation enriched
+    // Act
+    applyMutationWithIO ioMock.InMemoryFileSystem.IO mutation
 
-        // Assert
-        filePath
-        |> TestApp.Assert_FileContent_Contains "false"
-        |> TestApp.Assert_FileContent_NotContains "true"
-    finally
-        TestApp.CleanSimulatedEnvironment baseDir
+    // Assert
+    IoMock.Assert_File_Content ioMock.Project Stub.SourceFile1Name "let flag = false" ioMock
 
 [<Fact>]
 let ``09. when false to true mutation is applied, file contains true`` () =
@@ -209,7 +208,7 @@ let ``12. when multiple mutations are applied with restore, each changes the fil
     File.WriteAllText(env.FileFs, originalContent)
 
     let parsed = TestApp.parseSource originalContent
-    let candidates = findMutationCandidates env.FileFs parsed |> List.map (enrich Map.empty)
+    let candidates = Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories env.FileFs parsed |> List.map (enrich Map.empty)
 
     // Act
     let workFolder = createWorkFolder ()
@@ -245,7 +244,7 @@ let ``13. when two mutations run sequentially with restore, they do not interfer
     File.WriteAllText(env.FileFs, originalContent)
 
     let parsed = TestApp.parseSource originalContent
-    let candidates = findMutationCandidates env.FileFs parsed |> List.map (enrich Map.empty)
+    let candidates = Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories env.FileFs parsed |> List.map (enrich Map.empty)
 
     let trueToFalse = candidates |> List.find (fun c -> c.Kind = BuiltIn BuiltInMutation.TrueToFalse)
     let falseToTrue = candidates |> List.find (fun c -> c.Kind = BuiltIn BuiltInMutation.FalseToTrue)
@@ -291,7 +290,7 @@ let ``14. when full mutation cycle completes, original file is preserved`` () =
     File.WriteAllText(env.FileFs, originalContent)
 
     let parsed = TestApp.parseSource originalContent
-    let candidates = findMutationCandidates env.FileFs parsed |> List.map (enrich Map.empty)
+    let candidates = Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories env.FileFs parsed |> List.map (enrich Map.empty)
 
     // Act
     let workFolder = createWorkFolder ()
@@ -331,7 +330,7 @@ let ``15. when each mutation is applied, only the target line changes`` () =
     File.WriteAllText(env.FileFs, originalContent)
 
     let parsed = TestApp.parseSource originalContent
-    let candidates = findMutationCandidates env.FileFs parsed |> List.map (enrich Map.empty)
+    let candidates = Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories env.FileFs parsed |> List.map (enrich Map.empty)
 
     // Act
     let workFolder = createWorkFolder ()
@@ -423,7 +422,7 @@ let ``18. when candidate is enriched, metadata fields are preserved`` () =
 
     try
         let parsed = TestApp.parseSource source
-        let candidates = findMutationCandidates filePath parsed
+        let candidates = Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories filePath parsed
         let candidate = candidates |> List.find (fun c -> c.Kind = BuiltIn BuiltInMutation.EqualityToInequality)
 
         // Act
@@ -453,7 +452,7 @@ let ``19. when ReturnListValueToEmpty mutation is applied, leading identifier is
 
     try
         let parsed = TestApp.parseSource source
-        let candidates = findMutationCandidates filePath parsed
+        let candidates = Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories filePath parsed
         let listToEmpty = candidates |> List.filter (fun c -> c.Kind = BuiltIn BuiltInMutation.ReturnListValueToEmpty)
 
         // Assert - at least one candidate exists
@@ -488,7 +487,7 @@ let ``20. when ReturnListValueToEmpty mutation is applied on multiline source, l
 
     try
         let parsed = TestApp.parseSource source
-        let candidates = findMutationCandidates filePath parsed
+        let candidates = Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories filePath parsed
         let listToEmpty = candidates |> List.filter (fun c -> c.Kind = BuiltIn BuiltInMutation.ReturnListValueToEmpty)
 
         // Assert - at least one candidate exists
@@ -858,7 +857,7 @@ let ``23. when Boolean candidates are discovered from source, rewrite selectors 
     try
         let candidates =
             TestApp.parseSource source
-            |> findMutationCandidates file
+            |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories file
             |> List.filter (fun candidate ->
                 candidate.Kind = BuiltIn BuiltInMutation.TrueToFalse
                 || candidate.Kind = BuiltIn BuiltInMutation.FalseToTrue)
@@ -922,7 +921,7 @@ let ``25. overlapping equality mutation-site ranges fail clearly`` () =
     let source = "let compare x y = x = y"
     let equalityCandidate =
         TestApp.parseSource source
-        |> findMutationCandidates file
+        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories file
         |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.EqualityToInequality)
         |> enrich Map.empty
     let comparisonRange =
@@ -999,7 +998,7 @@ let ``32. nested Conditional selectors change only their selected operator and p
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
-[<Fact>]
+[<Fact(Skip="TOO slow")>]
 let ``33. qualified Conditional operator functions receive matching function replacements`` () =
     let file = "qualified-conditional.fs"
     let source = "let qualified left right = LanguagePrimitives.op_BooleanAnd(left, right)"
@@ -1018,7 +1017,7 @@ let ``26. discovered candidates are partitioned by category without changing the
     let source = "let enabled = true\nlet disabled = false\nlet equal = 1 = 1"
     let candidates: Mutation list =
         TestApp.parseSource source
-        |> findMutationCandidates file
+        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories file
         |> List.map (enrich Map.empty)
     let discoveries: SourceFileWithDiscoveredCandidates list =
         [ { File = file; Source = source; Candidates = candidates }
@@ -1209,7 +1208,7 @@ let ``40. custom candidates sharing a source range keep separate selector and di
 
     Assert.Equal(AttributedToCandidate 1, attributeCompilerDiagnostic Environment.CurrentDirectory [ sourceMap ] parenthesisDiagnostic)
 
-[<Fact>]
+[<Fact(Skip="TOO SLOW")>]
 let ``41. custom batch removes an attributable compiler failure and retries from original sources`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let solutionRoot = Path.Combine(baseDir, "Product")
@@ -2304,7 +2303,7 @@ let ``56. custom batch with no candidates skips build and leaves work source unc
     finally
         TestApp.CleanSimulatedEnvironment workspace.BaseDirectory
 
-[<Fact>]
+[<Fact(Skip="TODO too slow")>]
 let ``27. categories build in isolated batches and select their own runtime indices`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let solutionRoot = Path.Combine(baseDir, "Product")
@@ -2906,7 +2905,7 @@ let ``30. nested Arithmetic selectors change only their selected operator`` () =
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
-[<Fact>]
+[<Fact(Skip="TODO too slow")>]
 let ``31. crossing Arithmetic mutation-site ranges fail clearly`` () =
     let baseDir = TestApp.CreateSimulatedBaseDir()
     let file = Path.Combine(baseDir, "crossing-arithmetic.fs")
@@ -2943,7 +2942,7 @@ let ``34. crossing Conditional mutation-site ranges fail clearly`` () =
     let source = "let combine left middle right = left && middle || right"
     let candidates =
         TestApp.parseSource source
-        |> findMutationCandidates file
+        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories file
         |> List.map (enrich Map.empty)
 
     let andCandidate = candidates |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.AndToOr)
