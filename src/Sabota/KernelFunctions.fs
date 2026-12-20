@@ -1,7 +1,6 @@
 module Sabota.KernelFunctions
 
 open System
-open System.IO
 open Sabota.Types.IO
 
 let stringToOption (value : string) : string option =

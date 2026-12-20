@@ -3,6 +3,7 @@ module Sabota.Console
 open System
 open System.Threading
 open Sabota.FilesTypes
+open Sabota.KernelFunctions
 open Sabota.Progress
 open Sabota.WorkspaceTypes
 
@@ -10,6 +11,33 @@ let private consoleSyncRoot = obj ()
 let mutable private overwriteOutput = false
 let mutable private previousProgressLineLength = 0
 let mutable private dashboardHasStarted = false
+let mutable private lastRenderedProgressLines: string list option = None
+let mutable private previousCursorVisibility: bool option = None
+
+type private EtaEstimate =
+    { WorkspaceId: WorkspaceId
+      CompletedCandidates: int
+      TotalCandidates: int
+      RunStartedAt: DateTimeOffset
+      ElapsedBeforeStart: TimeSpan
+      Value: string }
+
+let mutable private lastEtaEstimate: EtaEstimate option = None
+
+let private hideCursorUnsafe () =
+    if not Console.IsOutputRedirected && previousCursorVisibility.IsNone then
+        try
+            let cursorWasVisible = Console.CursorVisible
+            Console.CursorVisible <- false
+            previousCursorVisibility <- Some cursorWasVisible
+        with _ -> ()
+
+let private restoreCursorVisibilityUnsafe () =
+    match previousCursorVisibility with
+    | Some cursorWasVisible ->
+        try Console.CursorVisible <- cursorWasVisible with _ -> ()
+        previousCursorVisibility <- None
+    | None -> ()
 
 let configureOutput (overwrite: bool) =
     lock consoleSyncRoot (fun () -> overwriteOutput <- overwrite)
@@ -20,6 +48,9 @@ let private finishOutputLineUnsafe () =
 
     dashboardHasStarted <- false
     previousProgressLineLength <- 0
+    lastRenderedProgressLines <- None
+    lastEtaEstimate <- None
+    restoreCursorVisibilityUnsafe ()
 
 let finishOutputLine () =
     lock consoleSyncRoot finishOutputLineUnsafe
@@ -134,19 +165,40 @@ let private formatDuration (duration: TimeSpan) =
     let seconds = totalSeconds % 60
     sprintf "%02d:%02d:%02d" hours minutes seconds
 
+let private etaForSnapshot (snapshot: WorkspaceProgressSnapshot) (elapsed: TimeSpan) =
+    match lastEtaEstimate with
+    | Some estimate
+        when estimate.WorkspaceId = snapshot.WorkspaceId
+             && estimate.CompletedCandidates = snapshot.CompletedCandidates
+             && estimate.TotalCandidates = snapshot.TotalCandidates
+             && estimate.RunStartedAt = snapshot.RunStartedAt
+             && estimate.ElapsedBeforeStart = snapshot.ElapsedBeforeStart ->
+        estimate.Value
+    | _ ->
+        let eta =
+            if snapshot.CompletedCandidates <= 0 then
+                "calculating"
+            elif snapshot.CompletedCandidates >= snapshot.TotalCandidates then
+                "complete"
+            else
+                let remaining = snapshot.TotalCandidates - snapshot.CompletedCandidates
+                let remainingSeconds = elapsed.TotalSeconds / double snapshot.CompletedCandidates * double remaining
+                formatSecondsToTime remainingSeconds
+
+        lastEtaEstimate <-
+            Some
+                { WorkspaceId = snapshot.WorkspaceId
+                  CompletedCandidates = snapshot.CompletedCandidates
+                  TotalCandidates = snapshot.TotalCandidates
+                  RunStartedAt = snapshot.RunStartedAt
+                  ElapsedBeforeStart = snapshot.ElapsedBeforeStart
+                  Value = eta }
+
+        eta
+
 let private elapsedAndEta (snapshot: WorkspaceProgressSnapshot) =
     let elapsed = snapshot.ElapsedBeforeStart + (DateTimeOffset.UtcNow - snapshot.RunStartedAt)
-    let eta =
-        if snapshot.CompletedCandidates <= 0 then
-            "calculating"
-        elif snapshot.CompletedCandidates >= snapshot.TotalCandidates then
-            "complete"
-        else
-            let remaining = snapshot.TotalCandidates - snapshot.CompletedCandidates
-            TimeSpan.FromSeconds(elapsed.TotalSeconds / double snapshot.CompletedCandidates * double remaining)
-            |> formatDuration
-
-    elapsed, eta
+    elapsed, etaForSnapshot snapshot elapsed
 
 let private progressBarSegments (current: int) (total: int) =
     let targetLineWidth = int (Math.Round(double (maximumOverwriteLineLength ()) * 0.7))
@@ -247,25 +299,28 @@ let private renderProgressSnapshot (snapshot: WorkspaceProgressSnapshot) =
         if overwriteOutput && snapshot.TotalCandidates > 0 then
             let lines = liveProgressLines snapshot
 
-            if Console.IsOutputRedirected then
-                lines
-                |> List.iteri (fun index line ->
-                    writeLiveProgressLine snapshot index line
-                    Console.WriteLine())
-            elif dashboardHasStarted then
-                Console.Write "\u001b[4A\r"
-                lines
-                |> List.iteri (fun index line ->
-                    Console.Write "\u001b[2K"
-                    writeLiveProgressLine snapshot index line
-                    if index < lines.Length - 1 then Console.WriteLine())
-            else
-                lines
-                |> List.iteri (fun index line ->
-                    writeLiveProgressLine snapshot index line
-                    if index < lines.Length - 1 then Console.WriteLine())
+            if lastRenderedProgressLines <> Some lines then
+                if Console.IsOutputRedirected then
+                    lines
+                    |> List.iteri (fun index line ->
+                        writeLiveProgressLine snapshot index line
+                        Console.WriteLine())
+                elif dashboardHasStarted then
+                    Console.Write "\u001b[4A\r"
+                    lines
+                    |> List.iteri (fun index line ->
+                        Console.Write "\u001b[2K"
+                        writeLiveProgressLine snapshot index line
+                        if index < lines.Length - 1 then Console.WriteLine())
+                else
+                    hideCursorUnsafe ()
+                    lines
+                    |> List.iteri (fun index line ->
+                        writeLiveProgressLine snapshot index line
+                        if index < lines.Length - 1 then Console.WriteLine())
 
-            dashboardHasStarted <- true)
+                dashboardHasStarted <- true
+                lastRenderedProgressLines <- Some lines)
 
 let startProgressRenderer (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) =
     let shouldRender = lock consoleSyncRoot (fun () -> overwriteOutput)
@@ -290,7 +345,7 @@ let startProgressRenderer (progressRegistry: ProgressRegistry) (workspaceId: Wor
                             firstPollCompleted.Set()
                             firstPoll <- false
 
-                        stopSignal.Wait(TimeSpan.FromSeconds 1.0) |> ignore
+                        stopSignal.Wait(TimeSpan.FromMilliseconds 250.0) |> ignore
                 finally
                     firstPollCompleted.Set()))
 

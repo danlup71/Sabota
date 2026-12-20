@@ -1237,3 +1237,95 @@ let ``48. progress registry accumulates build failures and classifies both timeo
     Assert.Equal(1, snapshot.OutcomeCounts.Survived)
     Assert.Equal(2, snapshot.OutcomeCounts.TimedOut)
 
+[<Fact>]
+let ``49. console progress renderer polls four times per second and skips unchanged frames`` () =
+    let originalOutput = Console.Out
+    use capturedOutput = new StringWriter()
+    let registry = ProgressRegistry()
+    let workspaceId = WorkspaceId(Guid.NewGuid())
+    registry.Register(workspaceId, 2, DateTimeOffset.UtcNow.AddSeconds(5.0), TimeSpan.Zero)
+    registry.Update(workspaceId, fun snapshot ->
+        { snapshot with
+            Category = "Initial"
+            CurrentFile = "Initial.fs"
+            CurrentMutation = "InitialMutation" })
+
+    let mutable stopProgressRenderer: unit -> unit = ignore
+
+    try
+        Console.SetOut(capturedOutput)
+        Sabota.Console.configureOutput true
+        stopProgressRenderer <- Sabota.Console.startProgressRenderer registry workspaceId
+
+        Thread.Sleep 400
+        registry.Update(workspaceId, fun snapshot -> { snapshot with Category = "Updated" })
+        Thread.Sleep 400
+        stopProgressRenderer ()
+        Sabota.Console.configureOutput false
+    finally
+        stopProgressRenderer ()
+        Sabota.Console.configureOutput false
+        Console.SetOut(originalOutput)
+
+    let output = capturedOutput.ToString()
+    let processingLineCount = output.Split("Processing:").Length - 1
+    Assert.Contains("Processing: Initial - Initial.fs", output)
+    Assert.Contains("Processing: Updated - Initial.fs", output)
+    Assert.Equal(2, processingLineCount)
+
+[<Fact>]
+let ``50. console progress renderer keeps ETA stable until candidate progress changes`` () =
+    let originalOutput = Console.Out
+    use capturedOutput = new StringWriter()
+    let registry = ProgressRegistry()
+    let workspaceId = WorkspaceId(Guid.NewGuid())
+    registry.Register(workspaceId, 5, DateTimeOffset.UtcNow, TimeSpan.FromSeconds 3600.0)
+    registry.Update(workspaceId, fun snapshot ->
+        { snapshot with
+            Category = "Stable"
+            CurrentFile = "Stable.fs"
+            CurrentMutation = "StableMutation"
+            CompletedCandidates = 1 })
+
+    let mutable stopProgressRenderer: unit -> unit = ignore
+
+    try
+        Console.SetOut(capturedOutput)
+        Sabota.Console.configureOutput true
+        stopProgressRenderer <- Sabota.Console.startProgressRenderer registry workspaceId
+
+        Thread.Sleep 1500
+        registry.Update(workspaceId, fun snapshot ->
+            { snapshot with
+                Category = "Updated"
+                CurrentMutation = "UpdatedMutation"
+                CompletedCandidates = 2 })
+        Thread.Sleep 500
+        stopProgressRenderer ()
+        Sabota.Console.configureOutput false
+    finally
+        stopProgressRenderer ()
+        Sabota.Console.configureOutput false
+        Console.SetOut(originalOutput)
+
+    let output = capturedOutput.ToString()
+    let updatePosition = output.IndexOf("Processing: Updated - Stable.fs", StringComparison.Ordinal)
+    Assert.True(updatePosition > 0, $"Updated progress was not observed:{Environment.NewLine}{output}")
+
+    let etaValuesUntilProgressChanges =
+        output.Substring(0, updatePosition).Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
+        |> Array.choose (fun line ->
+            let etaPosition = line.IndexOf("ETA: ", StringComparison.Ordinal)
+            if etaPosition < 0 then None else Some(line.Substring(etaPosition + "ETA: ".Length)))
+
+    let allEtaValues =
+        output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
+        |> Array.choose (fun line ->
+            let etaPosition = line.IndexOf("ETA: ", StringComparison.Ordinal)
+            if etaPosition < 0 then None else Some(line.Substring(etaPosition + "ETA: ".Length)))
+
+    Assert.True(etaValuesUntilProgressChanges.Length >= 2, "Expected multiple renderer polls before progress changed.")
+    Assert.Single(etaValuesUntilProgressChanges |> Array.distinct) |> ignore
+    Assert.True(allEtaValues |> Array.distinct |> Array.length > 1, "ETA should be recalculated after candidate progress changes.")
+    Assert.All(allEtaValues, fun eta -> Assert.Matches(@"^\d+h \d+m \d+s$", eta))
+

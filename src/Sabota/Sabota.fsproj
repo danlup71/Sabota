@@ -43,8 +43,8 @@
         <Compile Include="Types\CustomMutationBuildTypes.fs" />
         <Compile Include="IO.fs" />
         <Compile Include="Progress.fs" />
-        <Compile Include="Console.fs" />
         <Compile Include="KernelFunctions.fs" />
+        <Compile Include="Console.fs" />
         <Compile Include="Performance.fs" />
         <Compile Include="ConfigDto.fs" />
         <Compile Include="ConfigJson.fs" />
