@@ -1,7 +1,10 @@
 module Tests._003_IndependentMutation
 
 open System
+open System.Collections.Concurrent
 open System.IO
+open System.Threading
+open System.Threading.Tasks
 open FSharp.Compiler.Text
 open Sabota.MutationTypes
 open Sabota.DiagnosticTypes
@@ -13,6 +16,7 @@ open Sabota.MutationCandidates
 open Sabota.Mutator
 open Sabota.MutatorTypes
 open Sabota.Performance
+open Sabota.Progress
 open Sabota.MuationDefinitions
 open Sabota.Files
 open Sabota.FilesTypes
@@ -1057,35 +1061,53 @@ let ``44. console status messages are suppressed in overwrite mode and appended 
 let ``45. console overwrite output renders the five-line progress display`` () =
     let originalOutput = Console.Out
     use capturedOutput = new StringWriter()
+    let registry = ProgressRegistry()
+    let workspaceId = WorkspaceId(Guid.NewGuid())
+    registry.Register(workspaceId, 5, DateTimeOffset.UtcNow, TimeSpan.Zero)
+    registry.Update(workspaceId, fun snapshot ->
+        { snapshot with
+            Category = "Initial"
+            CurrentFile = "Initial.fs"
+            CurrentMutation = "InitialMutation"
+            IsBuilding = true })
+    let mutable stopProgressRenderer: unit -> unit = ignore
 
     try
         Console.SetOut(capturedOutput)
         Sabota.Console.configureOutput true
-        Sabota.Console.startProgressDashboard 5 TimeSpan.Zero
-        Sabota.Console.setBuildingCategory "Arithmetic"
+        stopProgressRenderer <- Sabota.Console.startProgressRenderer registry workspaceId
         Sabota.Console.writeBuilding ConsoleColor.Cyan "compiling mutation batch"
-        Sabota.Console.writeProgressStarting "Use.fs" "Arithmetic" "PlusToMinus" 1 5
-        Sabota.Console.recordCandidateOutcome 1 RunnerOutcome.OutcomeTestsFailed
-        Sabota.Console.recordCandidateOutcome 2 RunnerOutcome.OutcomeTestsPassed
-        Sabota.Console.recordCandidateOutcome 3 RunnerOutcome.OutcomeTestsTimedOut
-        Sabota.Console.recordCandidateOutcome 4 RunnerOutcome.OutcomeBuildTimedOut
-        Sabota.Console.recordBuildFailedMutations 1 5
-        Sabota.Console.finishOutputLine ()
+        registry.RecordBuildFailedMutations(workspaceId, 1, 1)
+        registry.Update(workspaceId, fun snapshot ->
+            { snapshot with
+                Category = "Arithmetic"
+                CurrentFile = "Use.fs"
+                CurrentMutation = "PlusToMinus" })
+        registry.RecordCandidateOutcome(workspaceId, 2, RunnerOutcome.OutcomeTestsFailed)
+        registry.RecordCandidateOutcome(workspaceId, 3, RunnerOutcome.OutcomeTestsPassed)
+        registry.RecordCandidateOutcome(workspaceId, 4, RunnerOutcome.OutcomeTestsTimedOut)
+        registry.RecordCandidateOutcome(workspaceId, 5, RunnerOutcome.OutcomeBuildTimedOut)
+        Thread.Sleep(1100)
+        stopProgressRenderer ()
+        Sabota.Console.printColor ConsoleColor.Cyan "Final report"
         Sabota.Console.configureOutput false
         Sabota.Console.writeBuilding ConsoleColor.Cyan "visible build message"
     finally
+        stopProgressRenderer ()
         Sabota.Console.configureOutput false
         Console.SetOut(originalOutput)
 
     let output = capturedOutput.ToString()
+    Assert.Contains("Processing: Initial - Initial.fs", output)
     Assert.Contains("Processing: Arithmetic - Use.fs", output)
     Assert.DoesNotContain("Building:", output)
     Assert.DoesNotContain("compiling mutation batch", output)
-    Assert.Contains("Mutation:   PlusToMinus", output)
+    Assert.Contains("Mutation:   building", output)
+    Assert.True(output.Contains("Mutation:   PlusToMinus", StringComparison.Ordinal), $"Updated dashboard output was not observed:{Environment.NewLine}{output}")
     Assert.DoesNotContain("Mutation: Arithmetic /", output)
     Assert.DoesNotContain("File currently being processed:", output)
     Assert.DoesNotContain("Use.fs | Arithmetic / PlusToMinus", output)
-    Assert.Contains("1/5", output)
+    Assert.Contains("5/5", output)
     Assert.Contains("Outcome:    Build failed:", output)
     Assert.DoesNotContain("Total [", output)
     Assert.Contains("Build failed: 1", output)
@@ -1095,5 +1117,123 @@ let ``45. console overwrite output renders the five-line progress display`` () =
     Assert.Contains("Elapsed:    ", output)
     Assert.DoesNotContain("Overall elapsed:", output)
     Assert.Contains("ETA:", output)
+    Assert.True(output.IndexOf("Final report", StringComparison.Ordinal) > output.LastIndexOf("Mutation:   PlusToMinus", StringComparison.Ordinal))
     Assert.EndsWith($"visible build message{Environment.NewLine}", output)
+
+[<Fact>]
+let ``46. progress registry keeps workspace snapshots distinct`` () =
+    // Arrange
+    let registry = ProgressRegistry()
+    let firstWorkspace = WorkspaceId(Guid.NewGuid())
+    let secondWorkspace = WorkspaceId(Guid.NewGuid())
+    let runStartedAt = DateTimeOffset.UtcNow
+
+    registry.Register(firstWorkspace, 3, runStartedAt, TimeSpan.Zero)
+    registry.Register(secondWorkspace, 5, runStartedAt, TimeSpan.Zero)
+
+    // Act
+    registry.Update(firstWorkspace, fun snapshot ->
+        { snapshot with
+            Category = "Arithmetic"
+            CurrentFile = "Arithmetic.fs"
+            CurrentMutation = "PlusToMinus"
+            CompletedCandidates = 2
+            OutcomeCounts = { snapshot.OutcomeCounts with Killed = 2 } })
+
+    registry.Update(secondWorkspace, fun snapshot ->
+        { snapshot with
+            Category = "ControlFlow"
+            CurrentFile = "ControlFlow.fs"
+            CurrentMutation = "AndToOr"
+            CompletedCandidates = 1
+            OutcomeCounts = { snapshot.OutcomeCounts with Survived = 1 } })
+
+    registry.MarkCompleted(firstWorkspace)
+    let snapshots = registry.ReadSnapshots()
+    let firstSnapshot = registry.ReadSnapshot(firstWorkspace).Value
+    let secondSnapshot = registry.ReadSnapshot(secondWorkspace).Value
+
+    // Assert
+    Assert.Equal(2, snapshots.Length)
+    Assert.Equal("Arithmetic", firstSnapshot.Category)
+    Assert.Equal("Arithmetic.fs", firstSnapshot.CurrentFile)
+    Assert.Equal("PlusToMinus", firstSnapshot.CurrentMutation)
+    Assert.Equal(2, firstSnapshot.CompletedCandidates)
+    Assert.Equal(2, firstSnapshot.OutcomeCounts.Killed)
+    Assert.True(firstSnapshot.IsComplete)
+    Assert.Equal("ControlFlow", secondSnapshot.Category)
+    Assert.Equal("ControlFlow.fs", secondSnapshot.CurrentFile)
+    Assert.Equal("AndToOr", secondSnapshot.CurrentMutation)
+    Assert.Equal(1, secondSnapshot.CompletedCandidates)
+    Assert.Equal(1, secondSnapshot.OutcomeCounts.Survived)
+    Assert.False(secondSnapshot.IsComplete)
+
+[<Fact>]
+let ``47. concurrent progress updates and reads preserve consistent snapshots`` () =
+    // Arrange
+    let registry = ProgressRegistry()
+    let workspaceId = WorkspaceId(Guid.NewGuid())
+    let workerCount = 4
+    let updatesPerWorker = 500
+    let totalUpdates = workerCount * updatesPerWorker
+    let inconsistentSnapshots = ConcurrentQueue<WorkspaceProgressSnapshot>()
+    let startTogether = new ManualResetEventSlim(false)
+
+    registry.Register(workspaceId, totalUpdates, DateTimeOffset.UtcNow, TimeSpan.Zero)
+
+    let writers =
+        [| for worker in 0 .. workerCount - 1 ->
+               Task.Run(Action(fun () ->
+                   startTogether.Wait()
+
+                   for updateNumber in 1 .. updatesPerWorker do
+                       let marker = $"{worker}-{updateNumber}"
+
+                       registry.Update(workspaceId, fun snapshot ->
+                           { snapshot with
+                               Category = marker
+                               CurrentMutation = marker
+                               CompletedCandidates = snapshot.CompletedCandidates + 1 }))) |]
+
+    let reader =
+        Task.Run(Action(fun () ->
+            startTogether.Wait()
+
+            for _ in 1 .. totalUpdates do
+                registry.ReadSnapshots()
+                |> List.iter (fun snapshot ->
+                    if snapshot.Category <> snapshot.CurrentMutation then
+                        inconsistentSnapshots.Enqueue snapshot)))
+
+    // Act
+    startTogether.Set()
+    Task.WaitAll(Array.append writers [| reader |])
+    let finalSnapshot = registry.ReadSnapshot(workspaceId).Value
+
+    // Assert
+    Assert.Empty(inconsistentSnapshots.ToArray())
+    Assert.Equal(totalUpdates, finalSnapshot.CompletedCandidates)
+    Assert.Equal(finalSnapshot.Category, finalSnapshot.CurrentMutation)
+
+[<Fact>]
+let ``48. progress registry accumulates build failures and classifies both timeouts`` () =
+    // Arrange
+    let registry = ProgressRegistry()
+    let workspaceId = WorkspaceId(Guid.NewGuid())
+    registry.Register(workspaceId, 5, DateTimeOffset.UtcNow, TimeSpan.Zero)
+
+    // Act
+    registry.RecordBuildFailedMutations(workspaceId, 1, 1)
+    registry.RecordCandidateOutcome(workspaceId, 2, RunnerOutcome.OutcomeTestsFailed)
+    registry.RecordCandidateOutcome(workspaceId, 3, RunnerOutcome.OutcomeTestsPassed)
+    registry.RecordCandidateOutcome(workspaceId, 4, RunnerOutcome.OutcomeTestsTimedOut)
+    registry.RecordCandidateOutcome(workspaceId, 5, RunnerOutcome.OutcomeBuildTimedOut)
+    let snapshot = registry.ReadSnapshot(workspaceId).Value
+
+    // Assert
+    Assert.Equal(5, snapshot.CompletedCandidates)
+    Assert.Equal(1, snapshot.OutcomeCounts.BuildFailed)
+    Assert.Equal(1, snapshot.OutcomeCounts.Killed)
+    Assert.Equal(1, snapshot.OutcomeCounts.Survived)
+    Assert.Equal(2, snapshot.OutcomeCounts.TimedOut)
 

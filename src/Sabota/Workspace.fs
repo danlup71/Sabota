@@ -17,6 +17,7 @@ open Sabota.Mutator
 open Sabota.MutatorTypes
 open Sabota.Performance
 open Sabota.PerformanceTypes
+open Sabota.Progress
 open Sabota.Types.AliasTypes
 open Sabota.Types.IO
 open Sabota.UnionDiscovery
@@ -343,7 +344,7 @@ let private initializeMutationAnalysisOverallProgress totalCandidates =
     { TotalCandidates = totalCandidates
       AnalyzedCandidates = 0 }
 
-let private runTestsForMutationCandidates (io: IO) (categoryWorktree: CategoryWorktree) (testExecutionConfiguration: TestExecutionConfiguration option) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (collector: TimingCollector) (progress: MutationAnalysisProgress) (overallProgress: MutationAnalysisOverallProgress) (batchFiles:
+let private runTestsForMutationCandidates (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (io: IO) (categoryWorktree: CategoryWorktree) (testExecutionConfiguration: TestExecutionConfiguration option) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (collector: TimingCollector) (progress: MutationAnalysisProgress) (overallProgress: MutationAnalysisOverallProgress) (batchFiles:
         SourceFileWithMutationCandidates list) : MutationResult list =
     batchFiles
     |> List.collect (fun batchFile ->
@@ -355,12 +356,12 @@ let private runTestsForMutationCandidates (io: IO) (categoryWorktree: CategoryWo
                 | BuiltIn builtInKind -> string builtInKind
                 | Custom name -> name
 
-            writeProgressStarting
-                batchFile.File
-                (getCategory candidate.Kind |> string)
-                mutationName
-                (overallProgress.AnalyzedCandidates + 1)
-                overallProgress.TotalCandidates
+            progressRegistry.Update(workspaceId, fun snapshot ->
+                { snapshot with
+                    Category = getCategory candidate.Kind |> string
+                    IsBuilding = false
+                    CurrentFile = batchFile.File
+                    CurrentMutation = mutationName })
 
             let testSw = instrumentStartTracking()
             let testOutcome =
@@ -369,7 +370,7 @@ let private runTestsForMutationCandidates (io: IO) (categoryWorktree: CategoryWo
                     collector
             testSw.Stop()
 
-            instrumentPrintProgress progress overallProgress (candidate.Range.StartLine, candidate.Kind) (testOutcome, testSw)
+            instrumentPrintProgress progressRegistry workspaceId progress overallProgress (candidate.Range.StartLine, candidate.Kind) (testOutcome, testSw)
             let outcome = Sabota.Report.mutationOutcomeFromRunnerOutcome candidate.SurvivorInterpretation testOutcome
             Sabota.Report.createMutationResult candidate batchFile.Source outcome))
 
@@ -408,7 +409,7 @@ let private testExecutionConfigurationForWorktree (io: IO) (categoryWorktree: Ca
             printColor ConsoleColor.Yellow "No supported fail-fast option was detected; mutation tests will run normally."
         configuration, Resolved configuration
 
-let private runCategoryBatchForCustom (io: IO) (workspace: Workspace) (collector: TimingCollector) (overallProgress: MutationAnalysisOverallProgress) (categoryDiscovery: MutationCategoryDiscovery) (existingTestExecutionConfiguration: TestExecutionConfigurationState) =
+let private runCategoryBatchForCustom (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (io: IO) (workspace: Workspace) (collector: TimingCollector) (overallProgress: MutationAnalysisOverallProgress) (categoryDiscovery: MutationCategoryDiscovery) (existingTestExecutionConfiguration: TestExecutionConfigurationState) =
     let categoryFolder = io.Path.Combine workspace.Folder (categoryWorkspaceFolderName categoryDiscovery.Category)
     let mutationSelector = getMutationSelectorEnvironmentVariableName categoryDiscovery.Category
 
@@ -422,13 +423,15 @@ let private runCategoryBatchForCustom (io: IO) (workspace: Workspace) (collector
             buildCustomMutationBatchUntilCompilesWithIO io (buildMutationBatchWithIO io) workspace.Config.SolutionRoot categoryWorktree.Folder categoryWorktree.SolutionDir categoryWorktree.TestProject workspace.Config.TimeoutSeconds batchFiles collector
             |> Result.mapError GenericError
 
+        progressRegistry.Update(workspaceId, fun snapshot -> { snapshot with IsBuilding = false })
+
         match buildStateResult with
         | Result.Error error -> Result.Error error
         | Result.Ok buildState ->
             let failedMutationCount = buildState.FailedResults.Length
             overallProgress.AnalyzedCandidates <- overallProgress.AnalyzedCandidates + failedMutationCount
             if failedMutationCount > 0 then
-                recordBuildFailedMutations failedMutationCount overallProgress.AnalyzedCandidates
+                progressRegistry.RecordBuildFailedMutations(workspaceId, failedMutationCount, overallProgress.AnalyzedCandidates)
                 printMessage ConsoleColor.Yellow $"  -> Build failed; detected {failedMutationCount} Build Failed Mutation(s), added to analyzed candidates ({overallProgress.AnalyzedCandidates}/{overallProgress.TotalCandidates})."
             let testExecutionConfiguration, configurationState =
                 testExecutionConfigurationForWorktree io categoryWorktree workspace.Config.TimeoutSeconds existingTestExecutionConfiguration
@@ -438,13 +441,13 @@ let private runCategoryBatchForCustom (io: IO) (workspace: Workspace) (collector
             let progress = initializeMutationAnalysisProgress totalTests
 
             let testResults =
-                runTestsForMutationCandidates io categoryWorktree testExecutionConfiguration workspace.Config.TimeoutSeconds mutationSelector collector progress overallProgress buildState.ActiveBatchFiles
+                runTestsForMutationCandidates progressRegistry workspaceId io categoryWorktree testExecutionConfiguration workspace.Config.TimeoutSeconds mutationSelector collector progress overallProgress buildState.ActiveBatchFiles
 
             Result.Ok(List.append buildState.FailedResults testResults, configurationState)
     finally
         deleteWorkFolderWithIO io categoryFolder
 
-let private runCategoryBatchForBuiltIn (io: IO) (workspace: Workspace) (collector: TimingCollector) (overallProgress: MutationAnalysisOverallProgress) (categoryDiscovery: MutationCategoryDiscovery) (existingTestExecutionConfiguration: TestExecutionConfigurationState) =
+let private runCategoryBatchForBuiltIn (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (io: IO) (workspace: Workspace) (collector: TimingCollector) (overallProgress: MutationAnalysisOverallProgress) (categoryDiscovery: MutationCategoryDiscovery) (existingTestExecutionConfiguration: TestExecutionConfigurationState) =
     let categoryFolder = io.Path.Combine workspace.Folder (categoryWorkspaceFolderName categoryDiscovery.Category)
     let mutationSelector = getMutationSelectorEnvironmentVariableName categoryDiscovery.Category
 
@@ -458,6 +461,7 @@ let private runCategoryBatchForBuiltIn (io: IO) (workspace: Workspace) (collecto
 
         writeBuiltInMutationBatchToWorkFolderWithIO io batchFiles workspace.Config.SolutionRoot categoryWorktree.SolutionDir applyBuiltInMutations collector
         let buildResult = buildMutationBatchWithIO io categoryWorktree.TestProject categoryWorktree.Folder workspace.Config.TimeoutSeconds collector
+        progressRegistry.Update(workspaceId, fun snapshot -> { snapshot with IsBuilding = false })
 
         match buildResult.Failure with
         | Some buildOutcome ->
@@ -467,26 +471,32 @@ let private runCategoryBatchForBuiltIn (io: IO) (workspace: Workspace) (collecto
             let testExecutionConfiguration, configurationState =
                 testExecutionConfigurationForWorktree io categoryWorktree workspace.Config.TimeoutSeconds existingTestExecutionConfiguration
             let testResults =
-                runTestsForMutationCandidates io categoryWorktree testExecutionConfiguration workspace.Config.TimeoutSeconds mutationSelector collector progress overallProgress batchFiles
+                runTestsForMutationCandidates progressRegistry workspaceId io categoryWorktree testExecutionConfiguration workspace.Config.TimeoutSeconds mutationSelector collector progress overallProgress batchFiles
 
             Result.Ok(testResults, configurationState)
     finally
         deleteWorkFolderWithIO io categoryFolder
 
-let private runCategoryBatch (io: IO) (workspace: Workspace) (collector: TimingCollector) (overallProgress: MutationAnalysisOverallProgress) (categoryDiscovery: MutationCategoryDiscovery) (existingTestExecutionConfiguration: TestExecutionConfigurationState) =
-    setBuildingCategory (string categoryDiscovery.Category)
+let private runCategoryBatch (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (io: IO) (workspace: Workspace) (collector: TimingCollector) (overallProgress: MutationAnalysisOverallProgress) (categoryDiscovery: MutationCategoryDiscovery) (existingTestExecutionConfiguration: TestExecutionConfigurationState) =
+    let category = string categoryDiscovery.Category
+    progressRegistry.Update(workspaceId, fun snapshot ->
+        { snapshot with
+            Category = category
+            IsBuilding = true
+            CurrentFile = ""
+            CurrentMutation = "" })
     let isCustom = categoryDiscovery.Category = MutationCategory.Custom
     if isCustom then
-        runCategoryBatchForCustom io workspace collector overallProgress categoryDiscovery existingTestExecutionConfiguration
+        runCategoryBatchForCustom progressRegistry workspaceId io workspace collector overallProgress categoryDiscovery existingTestExecutionConfiguration
     else
-        runCategoryBatchForBuiltIn io workspace collector overallProgress categoryDiscovery existingTestExecutionConfiguration
+        runCategoryBatchForBuiltIn progressRegistry workspaceId io workspace collector overallProgress categoryDiscovery existingTestExecutionConfiguration
 
 let private discoverUnionCasesForWorkspace (io: IO) (workspace: Workspace) (files: string list) =
     let solutionSourceFiles = discoverFilesWithIO io (Directories [ workspace.Config.SolutionRoot ])
     let unionCaseFiles = List.append files solutionSourceFiles |> List.distinct
     discoverUnionCasesWithIO io unionCaseFiles
 
-let private runCategoryBatches (io: IO) (workspace: Workspace) (collector: TimingCollector) (overallProgress: MutationAnalysisOverallProgress) (discoveries: WorkspaceDiscovery) =
+let private runCategoryBatches (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (io: IO) (workspace: Workspace) (collector: TimingCollector) (overallProgress: MutationAnalysisOverallProgress) (discoveries: WorkspaceDiscovery) =
     let initialResults = Result.Ok([], NotResolved)
 
     discoveries.CategoryDiscoveries
@@ -494,7 +504,7 @@ let private runCategoryBatches (io: IO) (workspace: Workspace) (collector: Timin
         match accumulatedResults with
         | Result.Error _ -> accumulatedResults
         | Result.Ok(priorResults, existingTestExecutionConfiguration) ->
-            runCategoryBatch io workspace collector overallProgress categoryDiscovery existingTestExecutionConfiguration
+            runCategoryBatch progressRegistry workspaceId io workspace collector overallProgress categoryDiscovery existingTestExecutionConfiguration
             |> Result.map (fun (categoryResults, configurationState) ->
                 List.append priorResults categoryResults, configurationState)
     ) initialResults
@@ -513,10 +523,11 @@ let private findDiscoveriesWithInstrumentation (io: IO) config discoveredUnionCa
         CategoryDiscoveries = categoryDiscoveries
     }
 
-let runMutationAnalysisWithIO (io: IO) workspace :Result<RunResult,MultiError> =
+let runMutationAnalysisWithIO (io: IO) (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (stopProgressRenderer: unit -> unit) workspace :Result<RunResult,MultiError> =
     configureOutput (workspace.Config.TimeoutSeconds >= defaultTestTimeoutSeconds)
     let collector = instrumentCreateTimeCollector ()
     let timer = instrumentStartTracking()
+    let runStartedAt = DateTimeOffset.UtcNow
 
     let files = discoverFilesWithInstrumentationWithIO io workspace.Target collector
     
@@ -527,12 +538,16 @@ let runMutationAnalysisWithIO (io: IO) workspace :Result<RunResult,MultiError> =
     instrumentPrintMutationDiscoverySummary discoveries.Summary discoveries.CategoryDiscoveries
 
     let overallProgress = initializeMutationAnalysisOverallProgress discoveries.Summary.TotalMutations
-    startProgressDashboard discoveries.Summary.TotalMutations timer.Elapsed
+    progressRegistry.Register(workspaceId, discoveries.Summary.TotalMutations, runStartedAt, TimeSpan.Zero)
+
     let mutationResults =
         try
-            runCategoryBatches io workspace collector overallProgress discoveries
+            runCategoryBatches progressRegistry workspaceId io workspace collector overallProgress discoveries
         finally
-            finishOutputLine ()
+            try
+                progressRegistry.MarkCompleted workspaceId
+            finally
+                stopProgressRenderer ()
 
     let overallExecutionTime = instrumentStopAndRecord collector "overall" timer
 
@@ -546,5 +561,13 @@ let runMutationAnalysisWithIO (io: IO) workspace :Result<RunResult,MultiError> =
           executionTime = overallExecutionTime })
 
 let runMutationAnalysis workspace :Result<RunResult,MultiError> =
-    runMutationAnalysisWithIO system workspace
+    let progressRegistry = ProgressRegistry()
+    let workspaceId = WorkspaceId(Guid.NewGuid())
+    configureOutput (workspace.Config.TimeoutSeconds >= defaultTestTimeoutSeconds)
+    let stopProgressRenderer = startProgressRenderer progressRegistry workspaceId
+
+    try
+        runMutationAnalysisWithIO system progressRegistry workspaceId stopProgressRenderer workspace
+    finally
+        stopProgressRenderer ()
     

@@ -42,6 +42,7 @@
         <Compile Include="Types\WorkspaceTypes.fs" />
         <Compile Include="Types\CustomMutationBuildTypes.fs" />
         <Compile Include="IO.fs" />
+        <Compile Include="Progress.fs" />
         <Compile Include="Console.fs" />
         <Compile Include="KernelFunctions.fs" />
         <Compile Include="Performance.fs" />

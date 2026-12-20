@@ -62,6 +62,27 @@ type internal MutationAnalysisProgress =
 type internal MutationAnalysisOverallProgress =
     { TotalCandidates: int
       mutable AnalyzedCandidates: int }
+
+type WorkspaceId = WorkspaceId of Guid
+
+type WorkspaceProgressOutcomeCounts =
+    { BuildFailed: int
+      Killed: int
+      Survived: int
+      TimedOut: int }
+
+type WorkspaceProgressSnapshot =
+    { WorkspaceId: WorkspaceId
+      Category: CategoryName
+      IsBuilding: bool
+      CurrentFile: FileSystemPath
+      CurrentMutation: string
+      CompletedCandidates: int
+      TotalCandidates: int
+      OutcomeCounts: WorkspaceProgressOutcomeCounts
+      RunStartedAt: DateTimeOffset
+      ElapsedBeforeStart: TimeSpan
+      IsComplete: bool }
     
 type internal WorkspaceDiscovery =
     { Summary: DiscoverySummary

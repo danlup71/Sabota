@@ -690,18 +690,13 @@ let ``09. categories build in isolated batches and select their own runtime indi
             Assert.Equal(3, runResult.runResult.Length)
             Assert.All(runResult.runResult, fun mutation -> Assert.Equal(MutationStatus.Killed, mutation.Outcome.Status))
 
-        Assert.DoesNotContain("Building rewritten mutation test project:", capturedOutput.ToString())
-        Assert.Contains("\r  [", capturedOutput.ToString())
-        Assert.Contains("[TrueToFalse Overall 1/3]", capturedOutput.ToString())
-        Assert.Contains("Overall 3/3]", capturedOutput.ToString())
-        Assert.False(
-            System.Text.RegularExpressions.Regex.IsMatch(
-                capturedOutput.ToString(),
-                $@"ETA: [^\r\n]*{System.Text.RegularExpressions.Regex.Escape(Environment.NewLine)}\r  \["))
-        Assert.True(
-            System.Text.RegularExpressions.Regex.IsMatch(
-                capturedOutput.ToString(),
-                @"\[TrueToFalse Overall 1/3\] ln\. \d+ {2,}-> KILLED"))
+        let progressOutput = capturedOutput.ToString()
+        Assert.DoesNotContain("Building rewritten mutation test project:", progressOutput)
+        Assert.Contains("Processing:", progressOutput)
+        Assert.Contains("Mutation:", progressOutput)
+        Assert.Contains("Progress:", progressOutput)
+        Assert.Contains("Outcome:", progressOutput)
+        Assert.Contains("Elapsed:", progressOutput)
 
         let relationalWorkspace =
             match createWorkspace { config with Categories = [ MutationCategory.RelationalBoundary ] } with

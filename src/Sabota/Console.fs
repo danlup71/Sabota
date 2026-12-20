@@ -1,69 +1,53 @@
 module Sabota.Console
 
 open System
-open System.Diagnostics
+open System.Threading
 open Sabota.FilesTypes
+open Sabota.Progress
 open Sabota.WorkspaceTypes
 
-type private OutcomeCounts =
-    { mutable BuildFailed: int
-      mutable Killed: int
-      mutable Survived: int
-      mutable TimedOut: int }
-
-type private LiveProgressDisplay =
-    { mutable BuildingCategory: string
-      mutable CurrentFile: string
-      mutable CurrentMutation: string
-      mutable CurrentCandidate: int
-      mutable CompletedCandidates: int
-      TotalCandidates: int
-      Counts: OutcomeCounts
-      ElapsedBeforeDisplay: TimeSpan
-      Timer: Stopwatch }
-
+let private consoleSyncRoot = obj ()
 let mutable private overwriteOutput = false
 let mutable private previousProgressLineLength = 0
-let mutable private liveProgressDisplay: LiveProgressDisplay option = None
-let mutable private overwriteDisplayInitialized = false
+let mutable private dashboardHasStarted = false
 
 let configureOutput (overwrite: bool) =
-    overwriteOutput <- overwrite
+    lock consoleSyncRoot (fun () -> overwriteOutput <- overwrite)
+
+let private finishOutputLineUnsafe () =
+    if dashboardHasStarted && not Console.IsOutputRedirected then
+        Console.WriteLine()
+
+    dashboardHasStarted <- false
+    previousProgressLineLength <- 0
 
 let finishOutputLine () =
-    if overwriteOutput then
-        match liveProgressDisplay with
-        | Some _ when overwriteDisplayInitialized && not Console.IsOutputRedirected -> Console.WriteLine()
-        | None when previousProgressLineLength > 0 -> Console.WriteLine()
-        | _ -> ()
-
-        liveProgressDisplay <- None
-        overwriteDisplayInitialized <- false
-        previousProgressLineLength <- 0
-    elif previousProgressLineLength > 0 then
-        previousProgressLineLength <- 0
+    lock consoleSyncRoot finishOutputLineUnsafe
 
 let printColor (color: ConsoleColor) format =
     Printf.kprintf (fun text ->
-        if not (overwriteOutput && liveProgressDisplay.IsSome) then
-            finishOutputLine ()
-            Console.ForegroundColor <- color
-            Console.WriteLine text
-            Console.ResetColor()) format
+        lock consoleSyncRoot (fun () ->
+            if not (overwriteOutput && dashboardHasStarted) then
+                finishOutputLineUnsafe ()
+                Console.ForegroundColor <- color
+                Console.WriteLine text
+                Console.ResetColor())) format
     
 let write (color: ConsoleColor) (text: string) =
-    Console.ForegroundColor <- color
-    Console.Write text
-    Console.ResetColor()
+    lock consoleSyncRoot (fun () ->
+        Console.ForegroundColor <- color
+        Console.Write text
+        Console.ResetColor())
     
 let stdWrite (text: string) =
-    Console.Write text
+    lock consoleSyncRoot (fun () -> Console.Write text)
  
 let stdPrint format =
     Printf.kprintf (fun text ->
-        if not (overwriteOutput && liveProgressDisplay.IsSome) then
-            finishOutputLine ()
-            Console.WriteLine text) format
+        lock consoleSyncRoot (fun () ->
+            if not (overwriteOutput && dashboardHasStarted) then
+                finishOutputLineUnsafe ()
+                Console.WriteLine text)) format
 
 type internal ProgressLine =
     { MutationName: string
@@ -84,12 +68,11 @@ let private outcomeLabel (outcome: RunnerOutcome) : string * ConsoleColor =
     | RunnerOutcome.OutcomeTestsTimedOut -> "TIMED OUT", ConsoleColor.Yellow
 
 let printMessage (color: ConsoleColor) (text: string) =
-    if overwriteOutput then
-        ()
-    else
-        previousProgressLineLength <- 0
-        write color text
-        Console.WriteLine()
+    lock consoleSyncRoot (fun () ->
+        if not overwriteOutput then
+            previousProgressLineLength <- 0
+            write color text
+            Console.WriteLine())
 
 let private maximumOverwriteLineLength () =
     if Console.IsOutputRedirected then
@@ -111,32 +94,37 @@ let private liveProgressLabelWidth = "Processing:".Length
 let private liveProgressLabel (label: string) =
     $"{label.PadRight(liveProgressLabelWidth)} "
 
-let private writeOverwriteSegments (segments: (ConsoleColor option * string) list) =
+let private fitOverwriteSegments (segments: (ConsoleColor option * string) list) =
     let lineLength = segments |> List.sumBy (fun (_, text) -> text.Length)
     let maximumLength = maximumOverwriteLineLength ()
     let contentLength = if lineLength <= maximumLength then lineLength else maximumLength - 1
     let mutable remainingLength = contentLength
 
-    for color, text in segments do
-        let visibleLength = min remainingLength text.Length
-        if visibleLength > 0 then
-            let visibleText = text.Substring(0, visibleLength)
-            match color with
-            | Some color -> write color visibleText
-            | None -> Console.Write visibleText
+    let visibleSegments =
+        segments
+        |> List.choose (fun (color, text) ->
+            let visibleLength = min remainingLength text.Length
             remainingLength <- remainingLength - visibleLength
+            if visibleLength > 0 then Some(color, text.Substring(0, visibleLength)) else None)
 
-    if lineLength > maximumLength then Console.Write "…"
+    if lineLength > maximumLength then visibleSegments @ [ None, "…" ] else visibleSegments
 
-let private writeTotalCounts (display: LiveProgressDisplay) =
+let private writeOverwriteSegments (segments: (ConsoleColor option * string) list) =
+    fitOverwriteSegments segments
+    |> List.iter (fun (color, text) ->
+        match color with
+        | Some color -> write color text
+        | None -> Console.Write text)
+
+let private writeTotalCounts (snapshot: WorkspaceProgressSnapshot) =
     [ None, liveProgressLabel "Outcome:"
-      Some ConsoleColor.DarkGray, $"Build failed: {display.Counts.BuildFailed}"
+      Some ConsoleColor.DarkGray, $"Build failed: {snapshot.OutcomeCounts.BuildFailed}"
       None, " | "
-      Some ConsoleColor.DarkGreen, $"Killed: {display.Counts.Killed}"
+      Some ConsoleColor.DarkGreen, $"Killed: {snapshot.OutcomeCounts.Killed}"
       None, " | "
-      Some ConsoleColor.Red, $"Survived: {display.Counts.Survived}"
+      Some ConsoleColor.Red, $"Survived: {snapshot.OutcomeCounts.Survived}"
       None, " | "
-      Some ConsoleColor.Yellow, $"Timed out: {display.Counts.TimedOut}" ]
+      Some ConsoleColor.Yellow, $"Timed out: {snapshot.OutcomeCounts.TimedOut}" ]
     |> writeOverwriteSegments
 
 let private formatDuration (duration: TimeSpan) =
@@ -146,16 +134,16 @@ let private formatDuration (duration: TimeSpan) =
     let seconds = totalSeconds % 60
     sprintf "%02d:%02d:%02d" hours minutes seconds
 
-let private elapsedAndEta (display: LiveProgressDisplay) =
-    let elapsed = display.ElapsedBeforeDisplay + display.Timer.Elapsed
+let private elapsedAndEta (snapshot: WorkspaceProgressSnapshot) =
+    let elapsed = snapshot.ElapsedBeforeStart + (DateTimeOffset.UtcNow - snapshot.RunStartedAt)
     let eta =
-        if display.CompletedCandidates <= 0 then
+        if snapshot.CompletedCandidates <= 0 then
             "calculating"
-        elif display.CompletedCandidates >= display.TotalCandidates then
+        elif snapshot.CompletedCandidates >= snapshot.TotalCandidates then
             "complete"
         else
-            let remaining = display.TotalCandidates - display.CompletedCandidates
-            TimeSpan.FromSeconds(elapsed.TotalSeconds / double display.CompletedCandidates * double remaining)
+            let remaining = snapshot.TotalCandidates - snapshot.CompletedCandidates
+            TimeSpan.FromSeconds(elapsed.TotalSeconds / double snapshot.CompletedCandidates * double remaining)
             |> formatDuration
 
     elapsed, eta
@@ -184,21 +172,21 @@ let private progressBar (current: int) (total: int) =
     |> List.map snd
     |> String.concat ""
 
-let private writeProgressBar (display: LiveProgressDisplay) =
-    let progress = if display.TotalCandidates > 0 then min display.TotalCandidates display.CurrentCandidate else 0
+let private writeProgressBar (snapshot: WorkspaceProgressSnapshot) =
+    let progress = if snapshot.TotalCandidates > 0 then min snapshot.TotalCandidates snapshot.CompletedCandidates else 0
     let percentage =
-        if display.TotalCandidates > 0 then
-            int (Math.Round(double progress / double display.TotalCandidates * 100.0))
+        if snapshot.TotalCandidates > 0 then
+            int (Math.Round(double progress / double snapshot.TotalCandidates * 100.0))
         else
             0
 
     [ None, (liveProgressLabel "Progress:" + "[") ]
-    @ progressBarSegments progress display.TotalCandidates
+    @ progressBarSegments progress snapshot.TotalCandidates
     @ [ None, sprintf "] %d%%" percentage ]
     |> writeOverwriteSegments
 
-let private writeElapsedAndEta (display: LiveProgressDisplay) =
-    let elapsed, eta = elapsedAndEta display
+let private writeElapsedAndEta (snapshot: WorkspaceProgressSnapshot) =
+    let elapsed, eta = elapsedAndEta snapshot
 
     [ None, liveProgressLabel "Elapsed:"
       Some ConsoleColor.DarkYellow, formatDuration elapsed
@@ -206,183 +194,142 @@ let private writeElapsedAndEta (display: LiveProgressDisplay) =
       Some ConsoleColor.DarkYellow, eta ]
     |> writeOverwriteSegments
 
-let private processingLine (display: LiveProgressDisplay) =
+let private processingLine (snapshot: WorkspaceProgressSnapshot) =
     let category =
-        if String.IsNullOrWhiteSpace display.BuildingCategory then
+        if String.IsNullOrWhiteSpace snapshot.Category then
             "Waiting for category"
         else
-            display.BuildingCategory
+            snapshot.Category
 
     let prefix = liveProgressLabel "Processing:" + category
 
-    if String.IsNullOrWhiteSpace display.CurrentFile then
+    if String.IsNullOrWhiteSpace snapshot.CurrentFile then
         fitOverwriteLine prefix
     else
         let pathPrefix = $"{prefix} - "
         let pathLength = maximumOverwriteLineLength () - pathPrefix.Length
         let displayedPath =
             if pathLength <= 0 then ""
-            elif display.CurrentFile.Length <= pathLength then display.CurrentFile
+            elif snapshot.CurrentFile.Length <= pathLength then snapshot.CurrentFile
             elif pathLength = 1 then "…"
-            else $"…{display.CurrentFile.Substring(display.CurrentFile.Length - pathLength + 1)}"
+            else $"…{snapshot.CurrentFile.Substring(snapshot.CurrentFile.Length - pathLength + 1)}"
 
         fitOverwriteLine (pathPrefix + displayedPath)
 
-let private writeLiveProgressLine (display: LiveProgressDisplay) (index: int) (line: string) =
+let private writeLiveProgressLine (snapshot: WorkspaceProgressSnapshot) (index: int) (line: string) =
     if index = 0 then
         write ConsoleColor.Cyan line
     elif index = 2 then
-        writeProgressBar display
+        writeProgressBar snapshot
     elif index = 3 then
-        writeTotalCounts display
+        writeTotalCounts snapshot
     elif index = 4 then
-        writeElapsedAndEta display
+        writeElapsedAndEta snapshot
     else
         Console.Write line
 
-let private liveProgressLines (display: LiveProgressDisplay) =
-    let progress = if display.TotalCandidates > 0 then min display.TotalCandidates display.CurrentCandidate else 0
-    let percentage = if display.TotalCandidates > 0 then int (Math.Round(double progress / double display.TotalCandidates * 100.0)) else 0
-    let elapsed, eta = elapsedAndEta display
+let private liveProgressLines (snapshot: WorkspaceProgressSnapshot) =
+    let progress = if snapshot.TotalCandidates > 0 then min snapshot.TotalCandidates snapshot.CompletedCandidates else 0
+    let percentage = if snapshot.TotalCandidates > 0 then int (Math.Round(double progress / double snapshot.TotalCandidates * 100.0)) else 0
+    let elapsed, eta = elapsedAndEta snapshot
+    let mutation = if snapshot.IsBuilding then "building" else snapshot.CurrentMutation
 
     [
-        processingLine display
-        fitOverwriteLine (liveProgressLabel "Mutation:" + display.CurrentMutation)
-        fitOverwriteLine (sprintf "%s[%s] %d%%" (liveProgressLabel "Progress:") (progressBar progress display.TotalCandidates) percentage)
-        fitOverwriteLine (liveProgressLabel "Outcome:" + $"Build failed: {display.Counts.BuildFailed} | Killed: {display.Counts.Killed} | Survived: {display.Counts.Survived} | Timed out: {display.Counts.TimedOut}")
+        processingLine snapshot
+        fitOverwriteLine (liveProgressLabel "Mutation:" + mutation)
+        fitOverwriteLine (sprintf "%s[%s] %d%%" (liveProgressLabel "Progress:") (progressBar progress snapshot.TotalCandidates) percentage)
+        fitOverwriteLine (liveProgressLabel "Outcome:" + $"Build failed: {snapshot.OutcomeCounts.BuildFailed} | Killed: {snapshot.OutcomeCounts.Killed} | Survived: {snapshot.OutcomeCounts.Survived} | Timed out: {snapshot.OutcomeCounts.TimedOut}")
         fitOverwriteLine (liveProgressLabel "Elapsed:" + $"{formatDuration elapsed} | ETA: {eta}")
     ]
 
-let private writeLiveProgress (display: LiveProgressDisplay) =
-    let lines = liveProgressLines display
+let private renderProgressSnapshot (snapshot: WorkspaceProgressSnapshot) =
+    lock consoleSyncRoot (fun () ->
+        if overwriteOutput && snapshot.TotalCandidates > 0 then
+            let lines = liveProgressLines snapshot
 
-    if Console.IsOutputRedirected then
-        lines
-        |> List.iteri (fun index line ->
-            writeLiveProgressLine display index line
-            Console.WriteLine())
-    elif overwriteDisplayInitialized then
-        Console.Write "\u001b[4A\r"
-        lines
-        |> List.iteri (fun index line ->
-            Console.Write "\u001b[2K"
-            writeLiveProgressLine display index line
-            if index < lines.Length - 1 then Console.WriteLine())
+            if Console.IsOutputRedirected then
+                lines
+                |> List.iteri (fun index line ->
+                    writeLiveProgressLine snapshot index line
+                    Console.WriteLine())
+            elif dashboardHasStarted then
+                Console.Write "\u001b[4A\r"
+                lines
+                |> List.iteri (fun index line ->
+                    Console.Write "\u001b[2K"
+                    writeLiveProgressLine snapshot index line
+                    if index < lines.Length - 1 then Console.WriteLine())
+            else
+                lines
+                |> List.iteri (fun index line ->
+                    writeLiveProgressLine snapshot index line
+                    if index < lines.Length - 1 then Console.WriteLine())
+
+            dashboardHasStarted <- true)
+
+let startProgressRenderer (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) =
+    let shouldRender = lock consoleSyncRoot (fun () -> overwriteOutput)
+
+    if not shouldRender then
+        ignore
     else
-        lines
-        |> List.iteri (fun index line ->
-            writeLiveProgressLine display index line
-            if index < lines.Length - 1 then Console.WriteLine())
+        let stopSignal = new ManualResetEventSlim(false)
+        let firstPollCompleted = new ManualResetEventSlim(false)
+        let rendererThread =
+            Thread(ThreadStart(fun () ->
+                let mutable firstPoll = true
 
-    overwriteDisplayInitialized <- true
+                try
+                    while not stopSignal.IsSet do
+                        try
+                            progressRegistry.ReadSnapshot workspaceId
+                            |> Option.iter renderProgressSnapshot
+                        with _ -> ()
 
-let startProgressDashboard (totalCandidates: int) (elapsedBeforeDisplay: TimeSpan) =
-    if overwriteOutput && totalCandidates > 0 then
-        let display =
-            { BuildingCategory = ""
-              CurrentFile = ""
-              CurrentMutation = "Waiting for mutation"
-              CurrentCandidate = 0
-              CompletedCandidates = 0
-              TotalCandidates = totalCandidates
-              Counts = { BuildFailed = 0; Killed = 0; Survived = 0; TimedOut = 0 }
-              ElapsedBeforeDisplay = elapsedBeforeDisplay
-              Timer = Stopwatch.StartNew() }
+                        if firstPoll then
+                            firstPollCompleted.Set()
+                            firstPoll <- false
 
-        liveProgressDisplay <- Some display
-        overwriteDisplayInitialized <- false
-        writeLiveProgress display
+                        stopSignal.Wait(TimeSpan.FromSeconds 1.0) |> ignore
+                finally
+                    firstPollCompleted.Set()))
 
-let setBuildingCategory (category: string) =
-    if overwriteOutput then
-        match liveProgressDisplay with
-        | Some display ->
-            display.BuildingCategory <- category
-            display.CurrentFile <- ""
-            display.CurrentMutation <- "Waiting for mutation"
-            display.CurrentCandidate <- display.CompletedCandidates
-            writeLiveProgress display
-        | None -> ()
+        rendererThread.IsBackground <- true
+        rendererThread.Name <- "Sabota progress renderer"
+        rendererThread.Start()
+        firstPollCompleted.Wait()
+
+        let stopLock = obj ()
+        let mutable stopped = false
+
+        fun () ->
+            lock stopLock (fun () ->
+                if not stopped then
+                    stopSignal.Set()
+                    rendererThread.Join()
+                    lock consoleSyncRoot finishOutputLineUnsafe
+                    stopped <- true
+                    stopSignal.Dispose()
+                    firstPollCompleted.Dispose())
 
 let writeBuilding (color: ConsoleColor) (text: string) =
-    if overwriteOutput then
-        match liveProgressDisplay with
-        | Some display -> writeLiveProgress display
-        | None -> ()
-    else
+    if not overwriteOutput then
         printMessage color text
 
-let writeProgressStarting (filePath: string) (category: string) (mutationName: string) (currentCandidate: int) (totalCandidates: int) =
-    if overwriteOutput then
-        match liveProgressDisplay with
-        | Some display ->
-            display.CurrentFile <- filePath
-            display.CurrentMutation <- mutationName
-            display.CurrentCandidate <- min totalCandidates currentCandidate
-            writeLiveProgress display
-        | None -> ()
-
-let recordCandidateOutcome (completedCandidates: int) (outcome: RunnerOutcome) =
-    if overwriteOutput then
-        match liveProgressDisplay with
-        | Some display ->
-            match outcome with
-            | RunnerOutcome.OutcomeBuildFailed -> display.Counts.BuildFailed <- display.Counts.BuildFailed + 1
-            | RunnerOutcome.OutcomeBuildTimedOut
-            | RunnerOutcome.OutcomeTestsTimedOut -> display.Counts.TimedOut <- display.Counts.TimedOut + 1
-            | RunnerOutcome.OutcomeTestsFailed -> display.Counts.Killed <- display.Counts.Killed + 1
-            | RunnerOutcome.OutcomeTestsPassed -> display.Counts.Survived <- display.Counts.Survived + 1
-
-            display.CompletedCandidates <- completedCandidates
-            display.CurrentCandidate <- completedCandidates
-            writeLiveProgress display
-        | None -> ()
-
-let recordBuildFailedMutations (count: int) (completedCandidates: int) =
-    if overwriteOutput then
-        match liveProgressDisplay with
-        | Some display ->
-            display.Counts.BuildFailed <- display.Counts.BuildFailed + count
-            display.CompletedCandidates <- completedCandidates
-            display.CurrentCandidate <- completedCandidates
-            display.CurrentMutation <- "Build failures recorded"
-            writeLiveProgress display
-        | None -> ()
-
 let internal printProgress (progress: ProgressLine) =
-
-    if overwriteOutput then
-        match liveProgressDisplay with
-        | Some _ -> recordCandidateOutcome progress.OverallProgress.AnalyzedCandidates progress.Outcome
-        | None ->
+    lock consoleSyncRoot (fun () ->
+        if not overwriteOutput then
             let prefix =
-                $"  [{progress.MutationName} Overall {progress.OverallProgress.AnalyzedCandidates}/{progress.OverallProgress.TotalCandidates}] ln. {progress.SourceLine,-3}  -> "
+                $"  [{progress.MutationName} {progress.Progress.TestsCompleted}/{progress.Progress.TotalTests} | {progress.OverallProgress.AnalyzedCandidates}/{progress.OverallProgress.TotalCandidates}] ln. {progress.SourceLine,-3}  -> "
             let suffix = $" | Last: {progress.Last} | Avg: {progress.Average} | ETA: {progress.Eta}"
             let label, color = outcomeLabel progress.Outcome
-            let lineLength = prefix.Length + label.Length + suffix.Length
 
-            Console.Write "\r"
+            previousProgressLineLength <- 0
+
             stdWrite prefix
             write color label
             stdWrite suffix
-
-            if previousProgressLineLength > lineLength then
-                Console.Write(String(' ', previousProgressLineLength - lineLength))
-            previousProgressLineLength <- lineLength
-    else
-        let prefix =
-            $"  [{progress.MutationName} {progress.Progress.TestsCompleted}/{progress.Progress.TotalTests} | {progress.OverallProgress.AnalyzedCandidates}/{progress.OverallProgress.TotalCandidates}] ln. {progress.SourceLine,-3}  -> "
-        let suffix = $" | Last: {progress.Last} | Avg: {progress.Average} | ETA: {progress.Eta}"
-        let label, color = outcomeLabel progress.Outcome
-        let lineLength = prefix.Length + label.Length + suffix.Length
-
-        previousProgressLineLength <- 0
-
-        stdWrite prefix
-        write color label
-        stdWrite suffix
-
-        Console.WriteLine()
+            Console.WriteLine())
 
 let estdPrint text =
     eprintfn text

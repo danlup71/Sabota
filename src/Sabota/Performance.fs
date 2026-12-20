@@ -7,6 +7,7 @@ open Sabota.Console
 open Sabota.KernelFunctions
 open Sabota.MutationTypes
 open Sabota.PerformanceTypes
+open Sabota.Progress
 open Sabota.VisitorTypes
 open Sabota.WorkspaceTypes
 
@@ -92,10 +93,11 @@ let instrumentPrintMutationDiscoverySummary (summary: DiscoverySummary) (categor
     )
     printColor ConsoleColor.Gray "**************************************************"
 
-let internal instrumentPrintProgress (progress: MutationAnalysisProgress) (overallProgress: MutationAnalysisOverallProgress) (line: int, kind: MutationKind) (outcome: RunnerOutcome, testSw: Stopwatch) =
+let internal instrumentPrintProgress (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (progress: MutationAnalysisProgress) (overallProgress: MutationAnalysisOverallProgress) (line: int, kind: MutationKind) (outcome: RunnerOutcome, testSw: Stopwatch) =
     progress.TestsCompleted <- progress.TestsCompleted + 1
     overallProgress.AnalyzedCandidates <- overallProgress.AnalyzedCandidates + 1
     progress.TotalTestTime <- progress.TotalTestTime + testSw.Elapsed
+    progressRegistry.RecordCandidateOutcome(workspaceId, overallProgress.AnalyzedCandidates, outcome)
     let kindName =
         match kind with
         | BuiltIn builtInKind -> string builtInKind
