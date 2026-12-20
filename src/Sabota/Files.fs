@@ -452,7 +452,7 @@ let buildMutationBatchWithIO (io: IO) (filePath: string) (workingDirectory: stri
     if not (io.File.Exists filePath) then
         invalidArg (nameof filePath) $"File not found: {filePath}"
 
-    printMessage ConsoleColor.Cyan $"Building rewritten mutation test project: {filePath} {timestamp ()}"
+    writeBuilding ConsoleColor.Cyan $"Building rewritten mutation test project: {filePath} {timestamp ()}"
     let startInfo = ProcessStartInfo()
     startInfo.FileName <- "dotnet"
     startInfo.Arguments <- $"build \"{filePath}\""
@@ -466,15 +466,15 @@ let buildMutationBatchWithIO (io: IO) (filePath: string) (workingDirectory: stri
     let failure, output, error =
         match processOutcome with
         | ProcessExited(0, output, error) ->
-            printMessage ConsoleColor.DarkGreen $"  -> Rewritten mutation build succeeded {timestamp ()}"
+            writeBuilding ConsoleColor.DarkGreen $"  -> Rewritten mutation build succeeded {timestamp ()}"
             None, output, error
         | ProcessTimedOut(output, error) ->
-            printMessage ConsoleColor.Yellow $"  -> Rewritten mutation build timed out {timestamp ()}"
+            writeBuilding ConsoleColor.Yellow $"  -> Rewritten mutation build timed out {timestamp ()}"
             if not (String.IsNullOrWhiteSpace output) then stdPrint $"%s{output}"
             if not (String.IsNullOrWhiteSpace error) then stdPrint $"%s{error}"
             Some OutcomeBuildTimedOut, output, error
         | ProcessExited(_, output, error) ->
-            printMessage ConsoleColor.Red $"  -> Rewritten mutation build failed {timestamp ()}"
+            writeBuilding ConsoleColor.Red $"  -> Rewritten mutation build failed {timestamp ()}"
             Some RunnerOutcome.OutcomeBuildFailed, output, error
 
     { Failure = failure
@@ -670,7 +670,7 @@ let testMutationWithoutBuild (executionConfiguration: TestExecutionConfiguration
 /// Build the test project only once after copying the working tree.
 /// This allows using --no-restore during mutation iterations for better performance
 let buildWithIO (io: IO) (filePath: string) : unit =
-    stdPrint $"Building test project: {filePath} {timestamp ()}"
+    writeBuilding ConsoleColor.Cyan $"Building test project: {filePath} {timestamp ()}"
     if not (io.File.Exists filePath) then
         invalidArg (nameof filePath) $"File not found: {filePath}"
 
@@ -689,9 +689,9 @@ let buildWithIO (io: IO) (filePath: string) : unit =
 
     match proc.ExitCode with
     | 0 ->
-        printColor ConsoleColor.DarkGreen $"  -> Build succeeded {timestamp ()}"
+        writeBuilding ConsoleColor.DarkGreen $"  -> Build succeeded {timestamp ()}"
     | _ ->
-        printColor ConsoleColor.Red $"  -> Build failed {timestamp ()}"
+        writeBuilding ConsoleColor.Red $"  -> Build failed {timestamp ()}"
         if outputBuildError then
             stdPrint $"{output}"
             stdPrint $"{error}"

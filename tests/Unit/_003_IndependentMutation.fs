@@ -1053,3 +1053,47 @@ let ``44. console status messages are suppressed in overwrite mode and appended 
     // Assert
     Assert.Equal($"Append{Environment.NewLine}", capturedOutput.ToString())
 
+[<Fact>]
+let ``45. console overwrite output renders the five-line progress display`` () =
+    let originalOutput = Console.Out
+    use capturedOutput = new StringWriter()
+
+    try
+        Console.SetOut(capturedOutput)
+        Sabota.Console.configureOutput true
+        Sabota.Console.startProgressDashboard 5 TimeSpan.Zero
+        Sabota.Console.setBuildingCategory "Arithmetic"
+        Sabota.Console.writeBuilding ConsoleColor.Cyan "compiling mutation batch"
+        Sabota.Console.writeProgressStarting "Use.fs" "Arithmetic" "PlusToMinus" 1 5
+        Sabota.Console.recordCandidateOutcome 1 RunnerOutcome.OutcomeTestsFailed
+        Sabota.Console.recordCandidateOutcome 2 RunnerOutcome.OutcomeTestsPassed
+        Sabota.Console.recordCandidateOutcome 3 RunnerOutcome.OutcomeTestsTimedOut
+        Sabota.Console.recordCandidateOutcome 4 RunnerOutcome.OutcomeBuildTimedOut
+        Sabota.Console.recordBuildFailedMutations 1 5
+        Sabota.Console.finishOutputLine ()
+        Sabota.Console.configureOutput false
+        Sabota.Console.writeBuilding ConsoleColor.Cyan "visible build message"
+    finally
+        Sabota.Console.configureOutput false
+        Console.SetOut(originalOutput)
+
+    let output = capturedOutput.ToString()
+    Assert.Contains("Processing: Arithmetic - Use.fs", output)
+    Assert.DoesNotContain("Building:", output)
+    Assert.DoesNotContain("compiling mutation batch", output)
+    Assert.Contains("Mutation:   PlusToMinus", output)
+    Assert.DoesNotContain("Mutation: Arithmetic /", output)
+    Assert.DoesNotContain("File currently being processed:", output)
+    Assert.DoesNotContain("Use.fs | Arithmetic / PlusToMinus", output)
+    Assert.Contains("1/5", output)
+    Assert.Contains("Outcome:    Build failed:", output)
+    Assert.DoesNotContain("Total [", output)
+    Assert.Contains("Build failed: 1", output)
+    Assert.Contains("Killed: 1", output)
+    Assert.Contains("Survived: 1", output)
+    Assert.Contains("Timed out: 2", output)
+    Assert.Contains("Elapsed:    ", output)
+    Assert.DoesNotContain("Overall elapsed:", output)
+    Assert.Contains("ETA:", output)
+    Assert.EndsWith($"visible build message{Environment.NewLine}", output)
+
