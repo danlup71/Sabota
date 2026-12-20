@@ -15,8 +15,7 @@ let mutable private lastRenderedProgressLines: string list option = None
 let mutable private previousCursorVisibility: bool option = None
 
 type private EtaEstimate =
-    { WorkspaceId: WorkspaceId
-      CompletedCandidates: int
+    { CompletedCandidates: int
       TotalCandidates: int
       RunStartedAt: DateTimeOffset
       ElapsedBeforeStart: TimeSpan
@@ -168,8 +167,7 @@ let private formatDuration (duration: TimeSpan) =
 let private etaForSnapshot (snapshot: WorkspaceProgressSnapshot) (elapsed: TimeSpan) =
     match lastEtaEstimate with
     | Some estimate
-        when estimate.WorkspaceId = snapshot.WorkspaceId
-             && estimate.CompletedCandidates = snapshot.CompletedCandidates
+        when estimate.CompletedCandidates = snapshot.CompletedCandidates
              && estimate.TotalCandidates = snapshot.TotalCandidates
              && estimate.RunStartedAt = snapshot.RunStartedAt
              && estimate.ElapsedBeforeStart = snapshot.ElapsedBeforeStart ->
@@ -187,8 +185,7 @@ let private etaForSnapshot (snapshot: WorkspaceProgressSnapshot) (elapsed: TimeS
 
         lastEtaEstimate <-
             Some
-                { WorkspaceId = snapshot.WorkspaceId
-                  CompletedCandidates = snapshot.CompletedCandidates
+                { CompletedCandidates = snapshot.CompletedCandidates
                   TotalCandidates = snapshot.TotalCandidates
                   RunStartedAt = snapshot.RunStartedAt
                   ElapsedBeforeStart = snapshot.ElapsedBeforeStart
@@ -294,6 +291,40 @@ let private liveProgressLines (snapshot: WorkspaceProgressSnapshot) =
         fitOverwriteLine (liveProgressLabel "Elapsed:" + $"{formatDuration elapsed} | ETA: {eta}")
     ]
 
+let private aggregateProgressSnapshots (snapshots: WorkspaceProgressSnapshot list) =
+    match snapshots with
+    | [] -> None
+    | _ ->
+        let activeSnapshots = snapshots |> List.filter (fun snapshot -> snapshot.IsActive)
+        let detailSnapshot =
+            match activeSnapshots with
+            | [] -> List.maxBy (fun snapshot -> snapshot.LastUpdatedAt) snapshots
+            | active -> List.maxBy (fun snapshot -> snapshot.LastUpdatedAt) active
+        let runTiming: WorkspaceProgressSnapshot = List.minBy (fun (snapshot: WorkspaceProgressSnapshot) -> snapshot.RunStartedAt) snapshots
+        let latestUpdate: WorkspaceProgressSnapshot = List.maxBy (fun (snapshot: WorkspaceProgressSnapshot) -> snapshot.LastUpdatedAt) snapshots
+        let outcomeCounts =
+            snapshots
+            |> List.fold (fun total snapshot ->
+                { BuildFailed = total.BuildFailed + snapshot.OutcomeCounts.BuildFailed
+                  Killed = total.Killed + snapshot.OutcomeCounts.Killed
+                  Survived = total.Survived + snapshot.OutcomeCounts.Survived
+                  TimedOut = total.TimedOut + snapshot.OutcomeCounts.TimedOut })
+                { BuildFailed = 0
+                  Killed = 0
+                  Survived = 0
+                  TimedOut = 0 }
+
+        Some
+            { detailSnapshot with
+                WorkspaceId = WorkspaceId Guid.Empty
+                CompletedCandidates = snapshots |> List.sumBy (fun snapshot -> snapshot.CompletedCandidates)
+                TotalCandidates = snapshots |> List.sumBy (fun snapshot -> snapshot.TotalCandidates)
+                OutcomeCounts = outcomeCounts
+                RunStartedAt = runTiming.RunStartedAt
+                ElapsedBeforeStart = runTiming.ElapsedBeforeStart
+                LastUpdatedAt = latestUpdate.LastUpdatedAt
+                IsComplete = snapshots |> List.forall (fun snapshot -> snapshot.IsComplete) }
+
 let private renderProgressSnapshot (snapshot: WorkspaceProgressSnapshot) =
     lock consoleSyncRoot (fun () ->
         if overwriteOutput && snapshot.TotalCandidates > 0 then
@@ -306,11 +337,13 @@ let private renderProgressSnapshot (snapshot: WorkspaceProgressSnapshot) =
                         writeLiveProgressLine snapshot index line
                         Console.WriteLine())
                 elif dashboardHasStarted then
+                    let previousLines = lastRenderedProgressLines.Value
                     Console.Write "\u001b[4A\r"
                     lines
                     |> List.iteri (fun index line ->
-                        Console.Write "\u001b[2K"
-                        writeLiveProgressLine snapshot index line
+                        if List.item index previousLines <> line then
+                            Console.Write "\u001b[2K"
+                            writeLiveProgressLine snapshot index line
                         if index < lines.Length - 1 then Console.WriteLine())
                 else
                     hideCursorUnsafe ()
@@ -322,7 +355,7 @@ let private renderProgressSnapshot (snapshot: WorkspaceProgressSnapshot) =
                 dashboardHasStarted <- true
                 lastRenderedProgressLines <- Some lines)
 
-let startProgressRenderer (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) =
+let startProgressRenderer (progressRegistry: ProgressRegistry) =
     let shouldRender = lock consoleSyncRoot (fun () -> overwriteOutput)
 
     if not shouldRender then
@@ -337,7 +370,8 @@ let startProgressRenderer (progressRegistry: ProgressRegistry) (workspaceId: Wor
                 try
                     while not stopSignal.IsSet do
                         try
-                            progressRegistry.ReadSnapshot workspaceId
+                            progressRegistry.ReadSnapshots()
+                            |> aggregateProgressSnapshots
                             |> Option.iter renderProgressSnapshot
                         with _ -> ()
 

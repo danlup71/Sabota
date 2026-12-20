@@ -37,16 +37,31 @@ let private incrementOutcomeCount (outcome: RunnerOutcome) (counts: WorkspacePro
 type ProgressRegistry() =
     let syncRoot = obj ()
     let snapshots = Dictionary<WorkspaceId, WorkspaceProgressSnapshot>()
+    let mutable lastUpdatedAt = DateTimeOffset.MinValue
 
-    member _.Register
+    let nextUpdateTimestamp () =
+        let now = DateTimeOffset.UtcNow
+        lastUpdatedAt <- if now > lastUpdatedAt then now else lastUpdatedAt.AddTicks 1L
+        lastUpdatedAt
+
+    member this.Register
         (workspaceId: WorkspaceId,
+         totalCandidates: int,
+         runStartedAt: DateTimeOffset,
+         elapsedBeforeStart: TimeSpan) =
+        this.RegisterCategory(workspaceId, "", totalCandidates, runStartedAt, elapsedBeforeStart)
+
+    member _.RegisterCategory
+        (workspaceId: WorkspaceId,
+         category: string,
          totalCandidates: int,
          runStartedAt: DateTimeOffset,
          elapsedBeforeStart: TimeSpan) =
         let snapshot =
             { WorkspaceId = workspaceId
-              Category = ""
+              Category = category
               IsBuilding = false
+              IsActive = false
               CurrentFile = ""
               CurrentMutation = ""
               CompletedCandidates = 0
@@ -54,6 +69,7 @@ type ProgressRegistry() =
               OutcomeCounts = emptyOutcomeCounts
               RunStartedAt = runStartedAt
               ElapsedBeforeStart = elapsedBeforeStart
+              LastUpdatedAt = DateTimeOffset.MinValue
               IsComplete = false }
 
         validateSnapshot snapshot
@@ -62,7 +78,7 @@ type ProgressRegistry() =
             if snapshots.ContainsKey workspaceId then
                 invalidOp $"Workspace {workspaceId} is already registered."
 
-            snapshots.Add(workspaceId, snapshot))
+            snapshots.Add(workspaceId, { snapshot with LastUpdatedAt = nextUpdateTimestamp () }))
 
     member _.Update(workspaceId: WorkspaceId, updateSnapshot: WorkspaceProgressSnapshot -> WorkspaceProgressSnapshot) =
         lock syncRoot (fun () ->
@@ -74,29 +90,31 @@ type ProgressRegistry() =
                     invalidArg "updateSnapshot" "A progress update cannot change the workspace ID."
 
                 validateSnapshot updated
-                snapshots[workspaceId] <- updated
+                snapshots[workspaceId] <- { updated with LastUpdatedAt = nextUpdateTimestamp () }
             | false, _ ->
                 invalidOp $"Workspace {workspaceId} is not registered.")
 
-    member this.RecordCandidateOutcome(workspaceId: WorkspaceId, completedCandidates: int, outcome: RunnerOutcome) =
+    member this.RecordCandidateOutcome(workspaceId: WorkspaceId, outcome: RunnerOutcome) =
         this.Update(workspaceId, fun snapshot ->
             { snapshot with
-                CompletedCandidates = completedCandidates
+                CompletedCandidates = snapshot.CompletedCandidates + 1
                 OutcomeCounts = incrementOutcomeCount outcome snapshot.OutcomeCounts
+                IsActive = true
                 IsBuilding = false })
 
-    member this.RecordBuildFailedMutations(workspaceId: WorkspaceId, count: int, completedCandidates: int) =
+    member this.RecordBuildFailedMutations(workspaceId: WorkspaceId, count: int) =
         if count < 0 then
             invalidArg "count" "Build-failed mutation count cannot be negative."
 
         this.Update(workspaceId, fun snapshot ->
             { snapshot with
                 CurrentMutation = "Build failures recorded"
-                CompletedCandidates = completedCandidates
+                CompletedCandidates = snapshot.CompletedCandidates + count
                 OutcomeCounts =
                     { snapshot.OutcomeCounts with
                         BuildFailed = snapshot.OutcomeCounts.BuildFailed + count }
-                IsBuilding = false })
+                IsBuilding = false
+                IsActive = true })
 
     member _.ReadSnapshot(workspaceId: WorkspaceId) =
         lock syncRoot (fun () ->
@@ -107,8 +125,15 @@ type ProgressRegistry() =
     member _.ReadSnapshots() =
         lock syncRoot (fun () -> snapshots.Values |> Seq.toList)
 
+    member _.ReadTotals() =
+        lock syncRoot (fun () ->
+            let currentSnapshots = snapshots.Values |> Seq.toList
+            { CompletedCandidates = currentSnapshots |> List.sumBy (fun snapshot -> snapshot.CompletedCandidates)
+              TotalCandidates = currentSnapshots |> List.sumBy (fun snapshot -> snapshot.TotalCandidates) })
+
     member this.MarkCompleted(workspaceId: WorkspaceId) =
         this.Update(workspaceId, fun snapshot ->
             { snapshot with
                 IsBuilding = false
+                IsActive = false
                 IsComplete = true })

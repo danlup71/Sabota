@@ -1266,3 +1266,88 @@ let ``15. nested ControlFlow selectors change only their selected conditions`` (
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
+[<Fact>]
+let ``16. parallel category execution isolates selectors and returns ordered report inputs`` () =
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let solutionRoot = Path.Combine(baseDir, "Product")
+    let testProjectDirectory = Path.Combine(baseDir, "ProductTests")
+    Directory.CreateDirectory(solutionRoot) |> ignore
+    Directory.CreateDirectory(testProjectDirectory) |> ignore
+
+    let sourceFile = Path.Combine(solutionRoot, "Product.fs")
+    let projectFile = Path.Combine(solutionRoot, "Product.fsproj")
+    let testProject = Path.Combine(testProjectDirectory, "ProductTests.fsproj")
+
+    try
+        File.WriteAllText(
+            projectFile,
+            String.concat Environment.NewLine
+                [ "<Project Sdk=\"Microsoft.NET.Sdk\">"
+                  "  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>"
+                  "  <ItemGroup><Compile Include=\"Product.fs\" /></ItemGroup>"
+                  "</Project>"])
+        File.WriteAllText(sourceFile, String.concat Environment.NewLine [ "module Product"; "let enabled = true"; "let valuesAreEqual = 42 = 42" ])
+        File.WriteAllText(
+            testProject,
+            String.concat Environment.NewLine
+                [ "<Project Sdk=\"Microsoft.NET.Sdk\">"
+                  "  <PropertyGroup><TargetFramework>net10.0</TargetFramework><IsPackable>false</IsPackable><IsTestProject>true</IsTestProject></PropertyGroup>"
+                  "  <ItemGroup>"
+                  "    <PackageReference Include=\"Microsoft.NET.Test.Sdk\" Version=\"18.11.0\" />"
+                  "    <PackageReference Include=\"xunit\" Version=\"2.9.3\" />"
+                  "    <PackageReference Include=\"xunit.runner.visualstudio\" Version=\"4.0.0\" />"
+                  "  </ItemGroup>"
+                  "  <ItemGroup><ProjectReference Include=\"../Product/Product.fsproj\" /><Compile Include=\"Tests.fs\" /></ItemGroup>"
+                  "</Project>"])
+        File.WriteAllText(
+            Path.Combine(testProjectDirectory, "Tests.fs"),
+            String.concat Environment.NewLine
+                [ "module ProductTests"
+                  "open Xunit"
+                  "[<Fact>]"
+                  "let enabledStartsTrue () = Assert.True(Product.enabled)"
+                  "[<Fact>]"
+                  "let valuesCompareEqual () = Assert.True(Product.valuesAreEqual)" ])
+
+        let config: ConfigDefaults =
+            { TestProject = testProject
+              SolutionRoot = solutionRoot
+              TimeoutSeconds = 120
+              File = Some sourceFile
+              Directory = None
+              Categories = [ MutationCategory.Boolean; MutationCategory.Equality ]
+              CustomMutations = Map.empty }
+
+        let workspace =
+            match createWorkspace config with
+            | Result.Ok workspace -> workspace
+            | Result.Error error -> failwith $"Could not prepare the parallel workspace: {error}"
+
+        let workspaceFolder = workspace.Folder
+        let originalOutput = Console.Out
+        use capturedOutput = new StringWriter()
+        let progressRegistry = Sabota.Progress.ProgressRegistry()
+        let stopProgressRenderer = Sabota.Console.startProgressRenderer progressRegistry
+
+        let result =
+            try
+                Console.SetOut(capturedOutput)
+                Sabota.WorkspaceOrchestrator.runParallelWithIO Sabota.Types.IO.system progressRegistry stopProgressRenderer workspace
+            finally
+                stopProgressRenderer ()
+                Sabota.Console.configureOutput false
+                Console.SetOut(originalOutput)
+
+        match result with
+        | Result.Error error -> Assert.Fail($"Parallel category execution failed: {error}")
+        | Result.Ok runResult ->
+            Assert.Equal(2, runResult.runResult.Length)
+            Assert.All(runResult.runResult, fun mutation -> Assert.Equal(Killed, mutation.Outcome.Status))
+            Assert.Equal<Set<MutationKind>>(
+                set [ BuiltIn BuiltInMutation.TrueToFalse; BuiltIn BuiltInMutation.EqualityToInequality ],
+                runResult.runResult |> List.map (fun mutation -> mutation.MutationType) |> Set.ofList)
+
+        Assert.False(Directory.Exists workspaceFolder, "The parent workspace should be cleaned after all category workers finish.")
+    finally
+        TestApp.CleanSimulatedEnvironment baseDir
+

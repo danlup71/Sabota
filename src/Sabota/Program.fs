@@ -8,6 +8,7 @@ open Sabota.Progress
 open Sabota.Report
 open Sabota.UnionDiscovery
 open Sabota.Workspace
+open Sabota.WorkspaceOrchestrator
 open Sabota.Types.IO
 open Sabota.WorkspaceTypes
 
@@ -15,14 +16,14 @@ let io = system
 
 // src/Sabota/bin/Debug/net10.0/Sabota.exe -t resources/Test1/Test1.fsproj -p resources/Sample1/Sample1.fsproj -f resources/Sample1/Sample3.fs
 
-let run (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) =
+let run (progressRegistry: ProgressRegistry) =
     loadSettingsWithIO io
     |> Result.bind (createWorkspaceWithIO io)
     |> Result.bind (fun workspace ->
-        let stopProgressRenderer = startProgressRenderer progressRegistry workspaceId
+        let stopProgressRenderer = startProgressRenderer progressRegistry
 
         try
-            runMutationAnalysisWithIO io progressRegistry workspaceId stopProgressRenderer workspace
+            runWithIO io progressRegistry stopProgressRenderer workspace
         finally
             stopProgressRenderer ())
 
@@ -46,10 +47,9 @@ match parseArgs (System.Environment.GetCommandLineArgs()) with
 
 | _ ->
     let progressRegistry = ProgressRegistry()
-    let workspaceId = WorkspaceId(Guid.NewGuid())
 
     try
-        match run progressRegistry workspaceId with
+        match run progressRegistry with
         | Result.Ok runResult ->
             reportResultsWithIO io runResult
             exit 0

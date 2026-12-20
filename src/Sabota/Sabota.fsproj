@@ -61,6 +61,8 @@
         <Compile Include="Diagnostic.fs" />
         <Compile Include="Report.fs" />
         <Compile Include="Workspace.fs" />
+        <Compile Include="WorkspaceParallel.fs" />
+        <Compile Include="WorkspaceOrchestrator.fs" />
         <Compile Include="Program.fs" />
         <Content Include="sabota.json">
           <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

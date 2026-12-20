@@ -12,3 +12,8 @@ type TimingEntry = {
 type TimingCollector = {
     entries : ResizeArray<TimingEntry>
 }
+
+let mergeTimingCollectors (collectors: TimingCollector list) =
+    let mergedEntries = ResizeArray<TimingEntry>()
+    collectors |> List.iter (fun collector -> mergedEntries.AddRange collector.entries)
+    { entries = mergedEntries }

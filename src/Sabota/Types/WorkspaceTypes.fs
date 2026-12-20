@@ -71,10 +71,15 @@ type WorkspaceProgressOutcomeCounts =
       Survived: int
       TimedOut: int }
 
+type WorkspaceProgressTotals =
+    { CompletedCandidates: int
+      TotalCandidates: int }
+
 type WorkspaceProgressSnapshot =
     { WorkspaceId: WorkspaceId
       Category: CategoryName
       IsBuilding: bool
+      IsActive: bool
       CurrentFile: FileSystemPath
       CurrentMutation: string
       CompletedCandidates: int
@@ -82,6 +87,7 @@ type WorkspaceProgressSnapshot =
       OutcomeCounts: WorkspaceProgressOutcomeCounts
       RunStartedAt: DateTimeOffset
       ElapsedBeforeStart: TimeSpan
+      LastUpdatedAt: DateTimeOffset
       IsComplete: bool }
     
 type internal WorkspaceDiscovery =

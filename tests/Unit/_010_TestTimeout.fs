@@ -4,7 +4,9 @@ open System
 open System.Diagnostics
 open Sabota.Files
 open Sabota.FilesTypes
+open Sabota.MutationTypes
 open Sabota.Performance
+open Sabota.WorkspaceOrchestrator
 open Sabota.WorkspaceTypes
 open TestApp
 open Xunit
@@ -264,3 +266,8 @@ let ``13. worktree global json preserves the configured test runner`` () =
     // Assert
     let copiedGlobalJson = io.Path.Combine workFolder Stub.GlobalJsonFileName
     Assert.Equal(globalJson, io.File.ReadAllText copiedGlobalJson)
+
+[<Fact>]
+let ``14. timeout selects serial execution below the overwrite threshold`` () =
+    Assert.Equal(WorkspaceExecutionMode.Serial, executionModeForTimeout (defaultTestTimeoutSeconds - 1))
+    Assert.Equal(WorkspaceExecutionMode.Parallel, executionModeForTimeout defaultTestTimeoutSeconds)

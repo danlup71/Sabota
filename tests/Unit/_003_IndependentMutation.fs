@@ -17,6 +17,7 @@ open Sabota.Mutator
 open Sabota.MutatorTypes
 open Sabota.Performance
 open Sabota.Progress
+open Sabota.WorkspaceParallel
 open Sabota.MuationDefinitions
 open Sabota.Files
 open Sabota.FilesTypes
@@ -1075,18 +1076,18 @@ let ``45. console overwrite output renders the five-line progress display`` () =
     try
         Console.SetOut(capturedOutput)
         Sabota.Console.configureOutput true
-        stopProgressRenderer <- Sabota.Console.startProgressRenderer registry workspaceId
+        stopProgressRenderer <- Sabota.Console.startProgressRenderer registry
         Sabota.Console.writeBuilding ConsoleColor.Cyan "compiling mutation batch"
-        registry.RecordBuildFailedMutations(workspaceId, 1, 1)
+        registry.RecordBuildFailedMutations(workspaceId, 1)
         registry.Update(workspaceId, fun snapshot ->
             { snapshot with
                 Category = "Arithmetic"
                 CurrentFile = "Use.fs"
                 CurrentMutation = "PlusToMinus" })
-        registry.RecordCandidateOutcome(workspaceId, 2, RunnerOutcome.OutcomeTestsFailed)
-        registry.RecordCandidateOutcome(workspaceId, 3, RunnerOutcome.OutcomeTestsPassed)
-        registry.RecordCandidateOutcome(workspaceId, 4, RunnerOutcome.OutcomeTestsTimedOut)
-        registry.RecordCandidateOutcome(workspaceId, 5, RunnerOutcome.OutcomeBuildTimedOut)
+        registry.RecordCandidateOutcome(workspaceId, RunnerOutcome.OutcomeTestsFailed)
+        registry.RecordCandidateOutcome(workspaceId, RunnerOutcome.OutcomeTestsPassed)
+        registry.RecordCandidateOutcome(workspaceId, RunnerOutcome.OutcomeTestsTimedOut)
+        registry.RecordCandidateOutcome(workspaceId, RunnerOutcome.OutcomeBuildTimedOut)
         Thread.Sleep(1100)
         stopProgressRenderer ()
         Sabota.Console.printColor ConsoleColor.Cyan "Final report"
@@ -1223,11 +1224,11 @@ let ``48. progress registry accumulates build failures and classifies both timeo
     registry.Register(workspaceId, 5, DateTimeOffset.UtcNow, TimeSpan.Zero)
 
     // Act
-    registry.RecordBuildFailedMutations(workspaceId, 1, 1)
-    registry.RecordCandidateOutcome(workspaceId, 2, RunnerOutcome.OutcomeTestsFailed)
-    registry.RecordCandidateOutcome(workspaceId, 3, RunnerOutcome.OutcomeTestsPassed)
-    registry.RecordCandidateOutcome(workspaceId, 4, RunnerOutcome.OutcomeTestsTimedOut)
-    registry.RecordCandidateOutcome(workspaceId, 5, RunnerOutcome.OutcomeBuildTimedOut)
+    registry.RecordBuildFailedMutations(workspaceId, 1)
+    registry.RecordCandidateOutcome(workspaceId, RunnerOutcome.OutcomeTestsFailed)
+    registry.RecordCandidateOutcome(workspaceId, RunnerOutcome.OutcomeTestsPassed)
+    registry.RecordCandidateOutcome(workspaceId, RunnerOutcome.OutcomeTestsTimedOut)
+    registry.RecordCandidateOutcome(workspaceId, RunnerOutcome.OutcomeBuildTimedOut)
     let snapshot = registry.ReadSnapshot(workspaceId).Value
 
     // Assert
@@ -1255,7 +1256,7 @@ let ``49. console progress renderer polls four times per second and skips unchan
     try
         Console.SetOut(capturedOutput)
         Sabota.Console.configureOutput true
-        stopProgressRenderer <- Sabota.Console.startProgressRenderer registry workspaceId
+        stopProgressRenderer <- Sabota.Console.startProgressRenderer registry
 
         Thread.Sleep 400
         registry.Update(workspaceId, fun snapshot -> { snapshot with Category = "Updated" })
@@ -1292,7 +1293,7 @@ let ``50. console progress renderer keeps ETA stable until candidate progress ch
     try
         Console.SetOut(capturedOutput)
         Sabota.Console.configureOutput true
-        stopProgressRenderer <- Sabota.Console.startProgressRenderer registry workspaceId
+        stopProgressRenderer <- Sabota.Console.startProgressRenderer registry
 
         Thread.Sleep 1500
         registry.Update(workspaceId, fun snapshot ->
@@ -1328,4 +1329,280 @@ let ``50. console progress renderer keeps ETA stable until candidate progress ch
     Assert.Single(etaValuesUntilProgressChanges |> Array.distinct) |> ignore
     Assert.True(allEtaValues |> Array.distinct |> Array.length > 1, "ETA should be recalculated after candidate progress changes.")
     Assert.All(allEtaValues, fun eta -> Assert.Matches(@"^\d+h \d+m \d+s$", eta))
+
+[<Fact>]
+let ``51. progress registry keeps concurrent category outcomes in separate snapshots`` () =
+    let registry = ProgressRegistry()
+    let runStartedAt = DateTimeOffset.UtcNow
+    let arithmeticId = WorkspaceId(Guid.NewGuid())
+    let controlFlowId = WorkspaceId(Guid.NewGuid())
+    let updatesPerCategory = 50
+    registry.RegisterCategory(arithmeticId, "Arithmetic", updatesPerCategory, runStartedAt, TimeSpan.Zero)
+    registry.RegisterCategory(controlFlowId, "ControlFlow", updatesPerCategory, runStartedAt, TimeSpan.Zero)
+
+    let arithmeticWorker =
+        Task.Run(Action(fun () ->
+            for _ in 1 .. updatesPerCategory do
+                registry.RecordCandidateOutcome(arithmeticId, RunnerOutcome.OutcomeTestsFailed)))
+    let controlFlowWorker =
+        Task.Run(Action(fun () ->
+            for _ in 1 .. updatesPerCategory do
+                registry.RecordCandidateOutcome(controlFlowId, RunnerOutcome.OutcomeTestsPassed)))
+
+    Task.WaitAll [| arithmeticWorker; controlFlowWorker |]
+
+    let snapshots = registry.ReadSnapshots() |> List.sortBy (fun snapshot -> snapshot.Category)
+    let arithmetic, controlFlow = snapshots[0], snapshots[1]
+
+    Assert.Equal("Arithmetic", arithmetic.Category)
+    Assert.Equal(updatesPerCategory, arithmetic.CompletedCandidates)
+    Assert.Equal(updatesPerCategory, arithmetic.OutcomeCounts.Killed)
+    Assert.Equal(0, arithmetic.OutcomeCounts.Survived)
+    Assert.Equal("ControlFlow", controlFlow.Category)
+    Assert.Equal(updatesPerCategory, controlFlow.CompletedCandidates)
+    Assert.Equal(0, controlFlow.OutcomeCounts.Killed)
+    Assert.Equal(updatesPerCategory, controlFlow.OutcomeCounts.Survived)
+
+[<Fact>]
+let ``52. console aggregates category progress and shows the latest active category`` () =
+    let originalOutput = Console.Out
+    use capturedOutput = new StringWriter()
+    let registry = ProgressRegistry()
+    let runStartedAt = DateTimeOffset.UtcNow
+    let arithmeticId = WorkspaceId(Guid.NewGuid())
+    let controlFlowId = WorkspaceId(Guid.NewGuid())
+    registry.RegisterCategory(arithmeticId, "Arithmetic", 2, runStartedAt, TimeSpan.Zero)
+    registry.RecordBuildFailedMutations(arithmeticId, 1)
+    registry.RecordCandidateOutcome(arithmeticId, RunnerOutcome.OutcomeTestsFailed)
+    registry.RegisterCategory(controlFlowId, "ControlFlow", 3, runStartedAt, TimeSpan.Zero)
+    registry.RecordCandidateOutcome(controlFlowId, RunnerOutcome.OutcomeTestsPassed)
+    registry.RecordCandidateOutcome(controlFlowId, RunnerOutcome.OutcomeTestsTimedOut)
+    registry.Update(controlFlowId, fun snapshot ->
+        { snapshot with
+            CurrentFile = "Latest.fs"
+            CurrentMutation = "LatestMutation" })
+
+    let mutable stopProgressRenderer: unit -> unit = ignore
+
+    try
+        Console.SetOut(capturedOutput)
+        Sabota.Console.configureOutput true
+        stopProgressRenderer <- Sabota.Console.startProgressRenderer registry
+        stopProgressRenderer ()
+        Sabota.Console.configureOutput false
+    finally
+        stopProgressRenderer ()
+        Sabota.Console.configureOutput false
+        Console.SetOut(originalOutput)
+
+    let output = capturedOutput.ToString()
+    Assert.Contains("Processing: ControlFlow - Latest.fs", output)
+    Assert.Contains("Mutation:   LatestMutation", output)
+    Assert.Contains("4/5", output)
+    Assert.Contains("80%", output)
+    Assert.Contains("Build failed: 1", output)
+    Assert.Contains("Killed: 1", output)
+    Assert.Contains("Survived: 1", output)
+    Assert.Contains("Timed out: 1", output)
+    Assert.Equal(5, output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).Length)
+
+[<Fact>]
+let ``53. timing collectors merge worker entries after completion`` () =
+    let runCollector = instrumentCreateTimeCollector ()
+    let arithmeticCollector = instrumentCreateTimeCollector ()
+    let controlFlowCollector = instrumentCreateTimeCollector ()
+    record runCollector "discovery" (TimeSpan.FromSeconds 1.0)
+    record arithmeticCollector "Arithmetic build" (TimeSpan.FromSeconds 2.0)
+    record controlFlowCollector "ControlFlow tests" (TimeSpan.FromSeconds 3.0)
+
+    let merged = instrumentMergeTimingCollectors [ runCollector; arithmeticCollector; controlFlowCollector ]
+    let phases = merged.entries |> Seq.map (fun entry -> entry.Phase) |> Seq.toList
+
+    Assert.Equal<string list>([ "discovery"; "Arithmetic build"; "ControlFlow tests" ], phases)
+    Assert.Equal(1, runCollector.entries.Count)
+    Assert.Equal(1, arithmeticCollector.entries.Count)
+    Assert.Equal(1, controlFlowCollector.entries.Count)
+
+[<Fact>]
+let ``54. bounded worker count respects processor and category limits`` () =
+    Assert.Equal(0, maxParallelFor 8 0)
+    Assert.Equal(1, maxParallelFor 1 4)
+    Assert.Equal(2, maxParallelFor 4 2)
+    Assert.Equal(4, maxParallelFor 8 10)
+
+[<Fact>]
+let ``55. bounded workers reuse slots and retain input result order`` () =
+    use initialWorkersStarted = new CountdownEvent(2)
+    use releaseInitialWorkers = new ManualResetEventSlim(false)
+    let activeLock = obj ()
+    let mutable activeWorkers = 0
+    let mutable maximumActiveWorkers = 0
+    let startedItems = ConcurrentQueue<int>()
+    let workItems = [ 0 .. 7 ]
+
+    let work =
+        Task.Run(Func<Result<int list, string>>(fun () ->
+            runBoundedWork 2 workItems (fun item ->
+                lock activeLock (fun () ->
+                    activeWorkers <- activeWorkers + 1
+                    maximumActiveWorkers <- max maximumActiveWorkers activeWorkers)
+                startedItems.Enqueue item
+
+                if item < 2 then
+                    initialWorkersStarted.Signal() |> ignore
+                    releaseInitialWorkers.Wait()
+
+                Thread.Sleep(if item = 2 then 40 else 5)
+                lock activeLock (fun () -> activeWorkers <- activeWorkers - 1)
+                Result.Ok item)))
+
+    let bothInitialWorkersStarted = initialWorkersStarted.Wait(TimeSpan.FromSeconds 5.0)
+    releaseInitialWorkers.Set()
+    let result = work.GetAwaiter().GetResult()
+
+    Assert.True(bothInitialWorkersStarted, "Expected the initial bounded worker slots to start before releasing them.")
+    Assert.Equal(2, maximumActiveWorkers)
+    Assert.Equal<int list>(workItems, startedItems |> Seq.sort |> Seq.toList)
+    Assert.Equal<Result<int list, string>>(Result.Ok workItems, result)
+
+[<Fact>]
+let ``56. bounded workers stop scheduling after a category error`` () =
+    use initialWorkersStarted = new CountdownEvent(2)
+    use firstErrorReady = new ManualResetEventSlim(false)
+    let startedItems = ConcurrentQueue<int>()
+
+    let result =
+        runBoundedWork 2 [ 0 .. 5 ] (fun item ->
+            startedItems.Enqueue item
+
+            if item < 2 then
+                initialWorkersStarted.Signal() |> ignore
+                initialWorkersStarted.Wait()
+
+            if item = 0 then
+                firstErrorReady.Set()
+                Result.Error "category failed"
+            elif item = 1 then
+                firstErrorReady.Wait()
+                Thread.Sleep 100
+                Result.Ok item
+            else
+                Result.Ok item)
+
+    Assert.Equal<Result<int list, string>>(Result.Error "category failed", result)
+    Assert.Equal<int list>([ 0; 1 ], startedItems |> Seq.sort |> Seq.toList)
+
+[<Fact>]
+let ``57. bounded workers observe all running jobs before propagating exceptions`` () =
+    use initialWorkersStarted = new CountdownEvent(2)
+    let mutable runningWorkerCleanedUp = false
+
+    let error =
+        Assert.Throws<InvalidOperationException>(fun () ->
+            runBoundedWork 2 [ 0; 1 ] (fun item ->
+                initialWorkersStarted.Signal() |> ignore
+                initialWorkersStarted.Wait()
+
+                if item = 0 then
+                    raise (InvalidOperationException "worker failed")
+                else
+                    Thread.Sleep 100
+                    runningWorkerCleanedUp <- true
+                    Result.Ok item)
+            |> ignore)
+
+    Assert.Equal("worker failed", error.Message)
+    Assert.True(runningWorkerCleanedUp, "The active worker must finish its cleanup before the exception propagates.")
+
+[<Fact>]
+let ``58. category tests begin only after every category build succeeds`` () =
+    let events = ConcurrentQueue<string>()
+    let categories = [ "Arithmetic"; "Equality"; "Custom" ]
+
+    let result =
+        runBuildThenTestStages
+            1
+            2
+            categories
+            (fun category ->
+                events.Enqueue $"build:{category}"
+                Result.Ok category)
+            (fun category ->
+                events.Enqueue $"test:{category}"
+                Result.Ok category)
+
+    let observedEvents = events |> Seq.toList
+    let lastBuildIndex = observedEvents |> List.findIndexBack (fun event -> event.StartsWith("build:", StringComparison.Ordinal))
+    let firstTestIndex = observedEvents |> List.findIndex (fun event -> event.StartsWith("test:", StringComparison.Ordinal))
+
+    Assert.True(lastBuildIndex < firstTestIndex, "All category builds must finish before the first category test starts.")
+    Assert.Equal<Result<string list, string>>(Result.Ok categories, result)
+
+[<Fact>]
+let ``59. a category build failure prevents the test stage`` () =
+    let events = ConcurrentQueue<string>()
+
+    let result =
+        runBuildThenTestStages
+            1
+            2
+            [ "Arithmetic"; "Equality"; "Custom" ]
+            (fun category ->
+                events.Enqueue $"build:{category}"
+                if category = "Equality" then Result.Error "build failed" else Result.Ok category)
+            (fun category ->
+                events.Enqueue $"test:{category}"
+                Result.Ok category)
+
+    Assert.Equal<Result<string list, string>>(Result.Error "build failed", result)
+    Assert.DoesNotContain(events, fun event -> event.StartsWith("test:", StringComparison.Ordinal))
+
+[<Fact>]
+let ``60. category builds and tests prioritize larger workloads while keeping ties stable`` () =
+    let discoveredCategories =
+        [ "Custom", 296
+          "ReturnListValue", 128
+          "Option", 50
+          "RelationalBoundary", 2
+          "ControlFlow", 24
+          "Equality", 34
+          "RelationalReversal", 2
+          "Boolean", 77
+          "Conditional", 10
+          "Arithmetic", 3 ]
+
+    let prioritizedCategories = prioritizeByWorkload snd discoveredCategories
+    let events = ConcurrentQueue<string>()
+
+    let result =
+        runBuildThenTestStages
+            1
+            1
+            prioritizedCategories
+            (fun category ->
+                events.Enqueue $"build:{fst category}"
+                Result.Ok category)
+            (fun category ->
+                events.Enqueue $"test:{fst category}"
+                Result.Ok category)
+
+    let expectedCategoryOrder =
+        [ "Custom"
+          "ReturnListValue"
+          "Boolean"
+          "Option"
+          "Equality"
+          "ControlFlow"
+          "Conditional"
+          "Arithmetic"
+          "RelationalBoundary"
+          "RelationalReversal" ]
+
+    let expectedEvents =
+        List.append
+            (expectedCategoryOrder |> List.map (fun category -> $"build:{category}"))
+            (expectedCategoryOrder |> List.map (fun category -> $"test:{category}"))
+
+    Assert.Equal<string list>(expectedEvents, events |> Seq.toList)
+    Assert.Equal<Result<(string * int) list, string>>(Result.Ok prioritizedCategories, result)
 

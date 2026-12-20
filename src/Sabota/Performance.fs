@@ -16,6 +16,9 @@ open Sabota.WorkspaceTypes
 let instrumentCreateTimeCollector () : TimingCollector =
     { entries = ResizeArray() }
 
+let instrumentMergeTimingCollectors (collectors: TimingCollector list) : TimingCollector =
+    mergeTimingCollectors collectors
+
 /// Record a completed phase with its elapsed time
 let record (collector : TimingCollector) (phase : string) (elapsed : TimeSpan) : unit =
     collector.entries.Add({ Phase = phase; Elapsed = elapsed })
@@ -97,7 +100,11 @@ let internal instrumentPrintProgress (progressRegistry: ProgressRegistry) (works
     progress.TestsCompleted <- progress.TestsCompleted + 1
     overallProgress.AnalyzedCandidates <- overallProgress.AnalyzedCandidates + 1
     progress.TotalTestTime <- progress.TotalTestTime + testSw.Elapsed
-    progressRegistry.RecordCandidateOutcome(workspaceId, overallProgress.AnalyzedCandidates, outcome)
+    progressRegistry.RecordCandidateOutcome(workspaceId, outcome)
+    let totals = progressRegistry.ReadTotals()
+    let overallProgressForDisplay =
+        { TotalCandidates = totals.TotalCandidates
+          AnalyzedCandidates = totals.CompletedCandidates }
     let kindName =
         match kind with
         | BuiltIn builtInKind -> string builtInKind
@@ -114,7 +121,7 @@ let internal instrumentPrintProgress (progressRegistry: ProgressRegistry) (works
     printProgress
         { MutationName = kindName
           Progress = progress
-          OverallProgress = overallProgress
+          OverallProgress = overallProgressForDisplay
           SourceLine = line
           Outcome = outcome
           Last = formatSecondsToTime lastSeconds
