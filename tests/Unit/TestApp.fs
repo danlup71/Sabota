@@ -1516,7 +1516,7 @@ type TestApp =
 
     /// Create a JSON config file with the specified fields and return its path.
     /// Returns the full path to the created config file.
-    static member CreateConfigFile(io : Sabota.Types.IO.IO, baseDir : string, fileName : string, testProject : string, solutionRoot : string, file : string option, directory : string option, categories : (string * bool) list, ?customMutations : (string * bool * Sabota.MutationTypes.MutationDefinition) list, ?timeoutSeconds : int) : string =
+    static member CreateConfigFile(io : Sabota.Types.IO.IO, baseDir : string, fileName : string, testProject : string, solutionRoot : string, file : string option, directory : string option, categories : (string * bool) list, ?customMutations : (string * bool * Sabota.MutationTypes.MutationDefinition) list, ?timeoutSeconds : int, ?parallelization : bool, ?cores : int) : string =
         let escape = TestApp.escapeJsonString
         let categoriesJson =
             categories
@@ -1531,6 +1531,14 @@ type TestApp =
             timeoutSeconds
             |> Option.defaultValue Stub.DefaultTestTimeoutSeconds
             |> sprintf "    \"timeout\": %d,\n"
+        let parallelizationJson =
+            parallelization
+            |> Option.defaultValue defaultParallelization
+            |> sprintf "    \"parallelization\": %b,\n"
+        let coresJson =
+            cores
+            |> Option.defaultValue defaultParallelCores
+            |> sprintf "    \"cores\": %d,\n"
         let customMutationsJson =
             match customMutations with
             | None -> ""
@@ -1553,6 +1561,8 @@ type TestApp =
             sprintf "    \"testProject\": \"%s\",\n" (escape testProject) +
             sprintf "    \"solutionRoot\": \"%s\",\n" (escape solutionRoot) +
             timeoutJson +
+            parallelizationJson +
+            coresJson +
             sprintf "    \"file\": \"%s\",\n" fileValue +
             sprintf "    \"directory\": \"%s\",\n" dirValue +
             "    \"categories\":\n" +

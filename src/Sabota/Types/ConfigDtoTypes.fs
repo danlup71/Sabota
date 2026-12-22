@@ -1,5 +1,6 @@
 module Sabota.ConfigDtoTypes
 
+open System
 open System.Collections.Generic
 open Sabota.Types.AliasTypes
 
@@ -17,6 +18,8 @@ type SabotaConfig = {
     TestProject : FileSystemPath
     SolutionRoot : FileSystemPath
     Timeout : int
+    Parallelization : Nullable<bool>
+    Cores : Nullable<int>
     File : string
     Directory : string
     Categories : Dictionary<string, bool>

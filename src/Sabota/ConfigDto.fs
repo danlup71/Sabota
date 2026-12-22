@@ -60,11 +60,15 @@ let customMutationsToJson (serializeString : string -> string) (discoveredMutati
         }}""")
     |> String.concat ",\n"
 
-let createJsonConfg (testProject : string) (solutionRoot : string) (timeout : int) (categoriesJson : string) (customMutationsJson : string) : string =
+let createJsonConfg (testProject : string) (solutionRoot : string) (timeout : int) (parallelization: bool) (cores: int) (categoriesJson : string) (customMutationsJson : string) : string =
+    let parallelizationJson = if parallelization then "true" else "false"
+
     """{
                 "testProject": """ + serializeString testProject + """,
                 "solutionRoot": """ + serializeString solutionRoot + """,
                 "timeout": """ + string timeout + """,
+                "parallelization": """ + parallelizationJson + """,
+                "cores": """ + string cores + """,
                 "file": "",
                 "directory": "",
                 "categories":

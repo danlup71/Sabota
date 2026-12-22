@@ -2,10 +2,12 @@ module Tests._010_TestTimeout
 
 open System
 open System.Diagnostics
+open System.IO
 open Sabota.Files
 open Sabota.FilesTypes
 open Sabota.MutationTypes
 open Sabota.Performance
+open Sabota.Workspace
 open Sabota.WorkspaceOrchestrator
 open Sabota.WorkspaceTypes
 open TestApp
@@ -268,6 +270,52 @@ let ``13. worktree global json preserves the configured test runner`` () =
     Assert.Equal(globalJson, io.File.ReadAllText copiedGlobalJson)
 
 [<Fact>]
-let ``14. timeout selects serial execution below the overwrite threshold`` () =
-    Assert.Equal(WorkspaceExecutionMode.Serial, executionModeForTimeout (defaultTestTimeoutSeconds - 1))
-    Assert.Equal(WorkspaceExecutionMode.Parallel, executionModeForTimeout defaultTestTimeoutSeconds)
+let ``14. configured parallelization selects the execution workflow independently of timeout`` () =
+    let serialConfig =
+        { ConfigDefaults.Default with
+            TimeoutSeconds = 120
+            Parallelization = false }
+    let parallelConfig =
+        { ConfigDefaults.Default with
+            TimeoutSeconds = 1
+            Parallelization = true }
+
+    Assert.Equal(WorkspaceExecutionMode.Serial, executionModeForConfig serialConfig)
+    Assert.Equal(WorkspaceExecutionMode.Parallel, executionModeForConfig parallelConfig)
+
+[<Fact>]
+let ``15. configured parallelization selects the matching console mode independently of timeout`` () =
+    // Arrange
+    let originalOutput = Console.Out
+    use capturedOutput = new StringWriter()
+
+    let createWorkspaceAndPrintMode parallelization timeoutSeconds message =
+        let ioMock = IoMock.Create() |> IoMock.InitializeProject Stub.TestProjectName Stub.TestProjectContent
+        let io = ioMock.InMemoryFileSystem.IO
+        let solutionRoot = io.Path.Combine (io.Directory.GetCurrentDirectory()) "Solution"
+        io.Directory.Create solutionRoot
+
+        let config =
+            { ConfigDefaults.Default with
+                TestProject = ioMock.Project
+                SolutionRoot = solutionRoot
+                TimeoutSeconds = timeoutSeconds
+                Parallelization = parallelization }
+
+        match createWorkspaceWithIO io config with
+        | Result.Ok _ -> Sabota.Console.printMessage ConsoleColor.Cyan message
+        | Result.Error error -> Assert.Fail(sprintf "Workspace creation failed: %A" error)
+
+    // Act
+    try
+        Console.SetOut capturedOutput
+        createWorkspaceAndPrintMode false 120 "Serial console output"
+        createWorkspaceAndPrintMode true 1 "Parallel dashboard output"
+    finally
+        Sabota.Console.configureOutput false
+        Console.SetOut originalOutput
+
+    // Assert
+    let output = capturedOutput.ToString()
+    Assert.Contains("Serial console output", output)
+    Assert.DoesNotContain("Parallel dashboard output", output)

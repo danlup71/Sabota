@@ -3,6 +3,8 @@
 open Sabota.Types.AliasTypes
 
 let defaultTestTimeoutSeconds = 60
+let defaultParallelization = true
+let defaultParallelCores = 2
 
 type MutationCategory =
     | Equality
@@ -151,6 +153,8 @@ type ConfigDefaults =
         TestProject : FileSystemPath
         SolutionRoot : FileSystemPath
         TimeoutSeconds : int
+        Parallelization : bool
+        Cores : int
         File : string option
         Directory : string option
         Categories : MutationCategory list
@@ -161,6 +165,8 @@ type ConfigDefaults =
             TestProject = ""
             SolutionRoot = ""
             TimeoutSeconds = defaultTestTimeoutSeconds
+            Parallelization = defaultParallelization
+            Cores = defaultParallelCores
             File = None
             Directory = None
             Categories = List.Empty

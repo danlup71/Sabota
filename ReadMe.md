@@ -9,7 +9,7 @@ Suggestions welcome.
 - Mutation execution time greatly reduced on large projects.
 - Improved handling of custom mutations.
 - Reduced duplicate mutation candidates.
-- Foundation for future parallel execution.
+- Prototype parallel category execution.
 
 Sabota now executes mutations using a more efficient category-based execution strategy, resulting in substantially faster runs on large codebases.
 
@@ -39,7 +39,7 @@ dotnet publish src/Sabota/Sabota.fsproj -c Release
 ```powershell
 sabota init
 ```
-Creates a `sabota.json` in the current directory with all mutation categories enabled and a `timeout` of 60 seconds per test run. Edit the file to set your `testProject` and `solutionRoot` paths or adjust the timeout.
+Creates a `sabota.json` in the current directory with all mutation categories enabled, a 60-second `timeout`, and prototype parallelization enabled (`cores`: `2`). Parallel mode builds categories first, then runs their tests concurrently up to the configured `cores`; set `parallelization` to `false` for serial execution. Older configs default to `parallelization: true` and `cores: 2`; `timeout` applies independently to each build or test process.
 
 To discover custom mutations while initializing, provide F# source paths:
 

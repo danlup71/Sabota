@@ -103,7 +103,15 @@ let createOrUpdateConfigWithIO (io: IO) (discoveredMutations: MutationDefinition
     else
         let categoriesJson = categoryMapToJson stringToCategory
         let customMutationsJson = customMutationsToJson serializeString discoveredMutations
-        let json = createJsonConfg "Path_To_UnitTest.fsproj" "Path_To_Solution_Folder" defaultTestTimeoutSeconds categoriesJson customMutationsJson
+        let json =
+            createJsonConfg
+                "Path_To_UnitTest.fsproj"
+                "Path_To_Solution_Folder"
+                defaultTestTimeoutSeconds
+                defaultParallelization
+                defaultParallelCores
+                categoriesJson
+                customMutationsJson
         io.File.WriteAllText configurationFile json
         stdPrint $"Created config file at '%s{configurationFile}'"
         true
@@ -158,6 +166,17 @@ let private validateAndConvert (configDto : SabotaConfig) : ConfigDefaults =
     if configDto.Timeout <= 0 then
         failConfigLoad "Invalid config value for 'timeout': expected a positive integer number of seconds."
 
+    let parallelization =
+        if configDto.Parallelization.HasValue then configDto.Parallelization.Value
+        else defaultParallelization
+
+    let cores =
+        if configDto.Cores.HasValue then configDto.Cores.Value
+        else defaultParallelCores
+
+    if cores <= 0 then
+        failConfigLoad "Invalid config value for 'cores': expected a positive integer."
+
     if isNull configDto.Categories then
         failConfigLoad "Invalid config value for 'categories': a value is required."
 
@@ -165,6 +184,8 @@ let private validateAndConvert (configDto : SabotaConfig) : ConfigDefaults =
         TestProject = configDto.TestProject
         SolutionRoot = configDto.SolutionRoot
         TimeoutSeconds = configDto.Timeout
+        Parallelization = parallelization
+        Cores = cores
         File = stringToOption configDto.File
         Directory = stringToOption configDto.Directory
         Categories = parseCategories configDto.Categories

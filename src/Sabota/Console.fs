@@ -38,8 +38,8 @@ let private restoreCursorVisibilityUnsafe () =
         previousCursorVisibility <- None
     | None -> ()
 
-let configureOutput (overwrite: bool) =
-    lock consoleSyncRoot (fun () -> overwriteOutput <- overwrite)
+let configureOutput (parallelizationEnabled: bool) =
+    lock consoleSyncRoot (fun () -> overwriteOutput <- parallelizationEnabled)
 
 let private finishOutputLineUnsafe () =
     if dashboardHasStarted && not Console.IsOutputRedirected then

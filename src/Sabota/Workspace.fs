@@ -72,7 +72,7 @@ let createWorkspaceWithIO (io: IO) (config:ConfigDefaults) =
     let target = deriveFileTarget config
     validatePathsWithIO io config.TestProject config.SolutionRoot target
     |> Result.map (fun _ ->
-        configureOutput (config.TimeoutSeconds >= defaultTestTimeoutSeconds)
+        configureOutput config.Parallelization
         { Folder = createWorkFolderWithIO io
           Config = config
           Target = target })
@@ -564,7 +564,7 @@ let internal findDiscoveriesWithInstrumentation (io: IO) config discoveredUnionC
     }
 
 let internal beginMutationAnalysisWithIO (io: IO) (workspace: Workspace) =
-    configureOutput (workspace.Config.TimeoutSeconds >= defaultTestTimeoutSeconds)
+    configureOutput workspace.Config.Parallelization
     let collector = instrumentCreateTimeCollector ()
     let timer = instrumentStartTracking()
     let runStartedAt = DateTimeOffset.UtcNow
@@ -610,7 +610,7 @@ let runMutationAnalysisWithIO (io: IO) (progressRegistry: ProgressRegistry) (wor
 let runMutationAnalysis workspace :Result<RunResult,MultiError> =
     let progressRegistry = ProgressRegistry()
     let workspaceId = WorkspaceId(Guid.NewGuid())
-    configureOutput (workspace.Config.TimeoutSeconds >= defaultTestTimeoutSeconds)
+    configureOutput workspace.Config.Parallelization
     let stopProgressRenderer = startProgressRenderer progressRegistry
 
     try

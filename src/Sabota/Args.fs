@@ -129,6 +129,8 @@ let validateSettingsWithIO (io: IO) (configPath : string) (cli : ParsedArgs) (co
                 TestProject = testProject
                 SolutionRoot = solutionRoot
                 TimeoutSeconds = config.TimeoutSeconds
+                Parallelization = config.Parallelization
+                Cores = config.Cores
                 File = fileOpt
                 Directory = directoryOpt
                 Categories = categories

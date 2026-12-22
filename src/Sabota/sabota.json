@@ -2,6 +2,8 @@
     "testProject": "../../../../../resources/UnitTest/UnitTest.fsproj",
     "solutionRoot": "../../../../../resources/",
     "timeout": 60,
+    "parallelization": true,
+    "cores": 2,
     "file": "",
     "directory": "",
     "categories": {

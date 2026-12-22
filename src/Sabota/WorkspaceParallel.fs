@@ -13,9 +13,9 @@ open Sabota.Types.IO
 open Sabota.Workspace
 open Sabota.WorkspaceTypes
 
-let maxParallelFor (processorCount: int) (categoryCount: int) =
-    if processorCount < 1 then
-        invalidArg "processorCount" "Processor count must be at least one."
+let maxParallelFor (cores: int) (categoryCount: int) =
+    if cores < 1 then
+        invalidArg "cores" "Configured core count must be at least one."
 
     if categoryCount < 0 then
         invalidArg "categoryCount" "Category count cannot be negative."
@@ -23,7 +23,7 @@ let maxParallelFor (processorCount: int) (categoryCount: int) =
     if categoryCount = 0 then
         0
     else
-        max 1 (min (processorCount / 2) categoryCount)
+        min cores categoryCount
 
 let private rethrow<'T> (error: exn) : 'T =
     ExceptionDispatchInfo.Capture(error).Throw()
@@ -146,7 +146,7 @@ let private runCategoryWorkers (io: IO) (progressRegistry: ProgressRegistry) (wo
         |> Array.toList
         |> prioritizeByWorkload (fun (_, category) -> candidateCount category)
     let buildWorkerCount = if categories.Length = 0 then 0 else 1
-    let testWorkerCount = maxParallelFor Environment.ProcessorCount categories.Length
+    let testWorkerCount = maxParallelFor workspace.Config.Cores categories.Length
     let categoryFolders =
         categories
         |> Array.map (fun category -> io.Path.Combine workspace.Folder (categoryWorkspaceFolderName category.Category))

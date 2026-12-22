@@ -869,6 +869,9 @@ let CustomConfigFileName = "custom_config.json"
 /// Config JSON with required paths but no timeout, used to verify timeout validation.
 let ConfigDtoMissingTimeoutJson = $"""{{"testProject":"{TestProjectName}","solutionRoot":"{SolutionRootName}","categories":{{}},"customMutations":[]}}"""
 
+/// Config JSON with required values but without parallelization settings, used to verify their defaults.
+let ConfigDtoMissingParallelizationJson = $"""{{"testProject":"{TestProjectName}","solutionRoot":"{SolutionRootName}","timeout":{DefaultTestTimeoutSeconds},"categories":{{}},"customMutations":[]}}"""
+
 /// Config JSON with an invalid timeout and empty sections used to verify timeout validation errors.
 let ConfigDtoInvalidTimeoutJson = """{"timeout":"invalid","categories":{},"customMutations":[]}"""
 

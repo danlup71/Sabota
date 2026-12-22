@@ -1424,11 +1424,11 @@ let ``53. timing collectors merge worker entries after completion`` () =
     Assert.Equal(1, controlFlowCollector.entries.Count)
 
 [<Fact>]
-let ``54. bounded worker count respects processor and category limits`` () =
-    Assert.Equal(0, maxParallelFor 8 0)
+let ``54. configured cores cap the category worker count`` () =
+    Assert.Equal(0, maxParallelFor 2 0)
     Assert.Equal(1, maxParallelFor 1 4)
     Assert.Equal(2, maxParallelFor 4 2)
-    Assert.Equal(4, maxParallelFor 8 10)
+    Assert.Equal(2, maxParallelFor 2 10)
 
 [<Fact>]
 let ``55. bounded workers reuse slots and retain input result order`` () =

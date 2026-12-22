@@ -661,6 +661,8 @@ let ``09. categories build in isolated batches and select their own runtime indi
         { TestProject = testProject
           SolutionRoot = solutionRoot
           TimeoutSeconds = 120
+          Parallelization = true
+          Cores = 2
           File = Some sourceFile
           Directory = None
           Categories = [ MutationCategory.Boolean; MutationCategory.Equality ]
@@ -1313,6 +1315,8 @@ let ``16. parallel category execution isolates selectors and returns ordered rep
             { TestProject = testProject
               SolutionRoot = solutionRoot
               TimeoutSeconds = 120
+              Parallelization = true
+              Cores = 2
               File = Some sourceFile
               Directory = None
               Categories = [ MutationCategory.Boolean; MutationCategory.Equality ]

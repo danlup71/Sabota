@@ -599,3 +599,58 @@ let ``27. when config omits categories, loading prints an error and fails`` () =
     // Assert
     |> TestApp.Assert_ConfigLoad_Error_Contains "categories"
     |> ignore
+
+
+[<Fact>]
+let ``28. when config omits parallel settings, their defaults are applied`` () =
+    let io = (IoMock.Create()).InMemoryFileSystem.IO
+    let configPath = io.Path.Combine Stub.ConfigTestBaseDirectory Stub.ConfigFileName
+    io.File.WriteAllText configPath Stub.ConfigDtoMissingParallelizationJson
+
+    let config = Sabota.Config.loadConfigWithIO io configPath
+
+    Assert.Equal(defaultParallelization, config.Parallelization)
+    Assert.Equal(defaultParallelCores, config.Cores)
+
+
+[<Fact>]
+let ``29. configured parallelization and cores are loaded`` () =
+    let io = (IoMock.Create()).InMemoryFileSystem.IO
+    let configPath =
+        TestApp.CreateConfigFile(
+            io,
+            Stub.ConfigTestBaseDirectory,
+            Stub.ConfigFileName,
+            Stub.TestProjectName,
+            Stub.SolutionRootName,
+            None,
+            None,
+            [ "Equality", true ],
+            parallelization = false,
+            cores = 3)
+
+    let config = Sabota.Config.loadConfigWithIO io configPath
+
+    Assert.False(config.Parallelization)
+    Assert.Equal(3, config.Cores)
+
+
+[<Fact>]
+let ``30. config rejects a non-positive core count`` () =
+    let io = (IoMock.Create()).InMemoryFileSystem.IO
+    let configPath =
+        TestApp.CreateConfigFile(
+            io,
+            Stub.ConfigTestBaseDirectory,
+            Stub.ConfigFileName,
+            Stub.TestProjectName,
+            Stub.SolutionRootName,
+            None,
+            None,
+            [ "Equality", true ],
+            cores = 0)
+
+    configPath
+    |> TestApp.Assert_ConfigLoad_Fails io
+    |> TestApp.Assert_ConfigLoad_Error_Contains "Invalid config value for 'cores': expected a positive integer."
+    |> ignore

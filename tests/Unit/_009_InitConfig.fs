@@ -5,6 +5,7 @@ open Xunit
 open Sabota.Args
 open Sabota.Config
 open Sabota.Files
+open Sabota.MutationTypes
 open TestApp
 
 [<Fact>]
@@ -43,8 +44,11 @@ let ``03. when initialization creates a config without discovered unions, all de
     |> ignore
 
     // Assert
-    defaultConfigPathWithIO io
-    |> loadConfigWithIO io
+    let config = defaultConfigPathWithIO io |> loadConfigWithIO io
+    Assert.Equal(defaultParallelization, config.Parallelization)
+    Assert.Equal(defaultParallelCores, config.Cores)
+
+    config
     |> TestApp.Assert_Config_TestProject Stub.ConfigTestProjectPlaceholder
     |> TestApp.Assert_Config_SolutionRoot Stub.ConfigSolutionRootPlaceholder
     |> TestApp.Assert_Config_TimeoutSeconds Stub.DefaultTestTimeoutSeconds
