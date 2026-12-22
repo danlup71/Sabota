@@ -1,6 +1,12 @@
 # Sabota
 Mutation testing for F#.
-It is currently in its prototyping phase but already working and usable on real code.
+
+## Project Status
+
+Sabota 0.6.0 is functional and has been validated against real-world F# projects.
+
+The path to 1.0.0 is primarily focused on refactoring, improving maintainability, and stabilization. Development will continue as time permits.
+
 Suggestions welcome.
 
 ### What's New in 0.5.0
@@ -119,7 +125,6 @@ HTML report allows browsing and filtering results.
 ![alt text](sc1.jpg)
 
 ## Known Limitations
-- Still in the prototyping phase
 - F# projects only
 - Not all mutation categories are implemented yet
 - Equivalent mutants are not yet detected
