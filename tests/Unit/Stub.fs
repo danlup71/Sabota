@@ -1,5 +1,6 @@
 module Stub
 
+open System.IO
 open Sabota.MutationTypes
 open Sabota.MuationDefinitions
 
@@ -725,13 +726,13 @@ let NestedDisjointSitesRewrittenSource =
     "  (if System.Environment.GetEnvironmentVariable(\"SABOTA_ARITHMETIC\") = \"1\" then (mutated-1) else (aa+(if System.Environment.GetEnvironmentVariable(\"SABOTA_ARITHMETIC\") = \"2\" then (mutated-2) else (bb))+cc))  (if System.Environment.GetEnvironmentVariable(\"SABOTA_ARITHMETIC\") = \"3\" then (mutated-3) else (dd+ee))  "
 
 /// Source directory used in copy tests.
-let TestSourceDirectory = @"C:\Projects\Sample1"
+let TestSourceDirectory = Path.Combine(Path.GetTempPath(), "Sabota", "Projects", "Sample1")
 
 /// Project file content used in copy tests.
 let TestProjectContent = "<Project/>"
 
 /// Work folder used in copy tests.
-let TestWorkFolder = @"C:\Temp\run-123"
+let TestWorkFolder = Path.Combine(Path.GetTempPath(), "Sabota", "run-123")
 
 /// Source directory name used in recursive-copy tests.
 let CopyTestSourceDirectoryName = "source"
@@ -749,7 +750,7 @@ let SourceFile2Name = "file2.fs"
 let CustomFsName = "custom.fs"
 
 /// Source file path used in custom mutation batch tests.
-let CustomMutationBatchSourceFile = @"C:\Projects\Sample1\custom.fs"
+let CustomMutationBatchSourceFile = Path.Combine(TestSourceDirectory, "custom.fs")
 
 /// Source containing three custom mutation sites, with the third site separated from the first two.
 let CustomRecoveryThreeMutationSitesSource =
@@ -819,7 +820,7 @@ let CustomRecoveryMatchSitesAndStandaloneValueSource =
 let ConfigFileName = "sabota.json"
 
 /// Base directory used for virtual config-loading test paths.
-let ConfigTestBaseDirectory = @"C:\Projects\ConfigTest"
+let ConfigTestBaseDirectory = Path.Combine(Path.GetTempPath(), "Sabota", "Projects", "ConfigTest")
 
 /// Placeholder test-project path generated in a new config file.
 let ConfigTestProjectPlaceholder = "Path_To_UnitTest.fsproj"

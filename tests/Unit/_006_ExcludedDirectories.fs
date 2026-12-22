@@ -1,5 +1,6 @@
 module Tests._006_ExcludedDirectories
 
+open System.IO
 open Xunit
 open Sabota.Files
 open TestApp
@@ -137,7 +138,7 @@ let ``10. when copying directory tree, bin and obj are skipped`` () =
     |> TestApp.Assert_CopiedDirectoryStructure ioMock.InMemoryFileSystem.IO
         { ExcludedDirectories = [ "bin"; "obj" ]
           IncludedDirectories = [ "src" ]
-          IncludedFiles = [ @"src\Module.fs" ] }
+          IncludedFiles = [ Path.Combine("src", "Module.fs") ] }
 
 [<Fact>]
 let ``11. when copying directory tree, debug and release are skipped`` () =
@@ -220,7 +221,7 @@ let ``14. when copying directory tree, nested non-excluded directories are inclu
             Stub.TestSourceDirectory,
             Stub.CopyTestSourceDirectoryName,
             Stub.CopyTestTargetDirectoryName,
-            [ { RelativeDirectory = @"src\sub\deep"; FileName = "Module.fs"; Content = "deep" } ])
+            [ { RelativeDirectory = Path.Combine("src", "sub", "deep"); FileName = "Module.fs"; Content = "deep" } ])
 
     // Act
     copyDirectoryRecursiveWithIO ioMock.InMemoryFileSystem.IO directoryStructure.SourceDirectory directoryStructure.TargetDirectory
@@ -230,7 +231,7 @@ let ``14. when copying directory tree, nested non-excluded directories are inclu
     |> TestApp.Assert_CopiedDirectoryStructure ioMock.InMemoryFileSystem.IO
         { ExcludedDirectories = []
           IncludedDirectories = []
-          IncludedFiles = [ @"src\sub\deep\Module.fs" ] }
+          IncludedFiles = [ Path.Combine("src", "sub", "deep", "Module.fs") ] }
 
 [<Fact>]
 let ``15. when copying directory tree, sabota and CoverageResults are skipped`` () =
@@ -260,13 +261,13 @@ let ``16. when copying a test project, nested subdirectories are included`` () =
     // Arrange
     let ioMock =
         IoMock.Create()
-        |> IoMock.InitializeSource Stub.TestProjectName [| @"src\deep\Module.fs" |]
+        |> IoMock.InitializeSource Stub.TestProjectName [| Path.Combine("src", "deep", "Module.fs") |]
         |> IoMock.AddDirectory Stub.TestSourceDirectory
-        |> IoMock.AddDirectoriesUnder Stub.TestSourceDirectory [ @"src\deep" ]
+        |> IoMock.AddDirectoriesUnder Stub.TestSourceDirectory [ Path.Combine("src", "deep") ]
         |> IoMock.AddFileToPrj Stub.TestProjectContent [| "module Module" |]
 
     // Act
     let copiedProject = copyProjectToWorkFolderWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestWorkFolder
 
     // Assert
-    IoMock.Assert_Exist_File copiedProject @"src\deep\Module.fs" ioMock
+    IoMock.Assert_Exist_File copiedProject (Path.Combine("src", "deep", "Module.fs")) ioMock

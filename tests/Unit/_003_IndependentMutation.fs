@@ -93,8 +93,8 @@ let ``04. when project is copied to work folder, file content is preserved`` () 
 [<Fact>]
 let ``05. when source file path is mapped to work folder, filename is preserved`` () =
     // Arrange
-    let originalFile = $"{Stub.TestSourceDirectory}\\{Stub.SourceFile1Name}"
-    let expectedWorkFile = $"{Stub.TestWorkFolder}\\{Stub.SourceFile1Name}"
+    let originalFile = Path.Combine(Stub.TestSourceDirectory, Stub.SourceFile1Name)
+    let expectedWorkFile = Path.Combine(Stub.TestWorkFolder, Stub.SourceFile1Name)
 
     // Act
     let workFile = mapFileToWorkFolder originalFile Stub.TestSourceDirectory Stub.TestWorkFolder

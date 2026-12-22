@@ -26,15 +26,16 @@ type IoMockObject = {
 let private createInMemoryFileSystem () : InMemoryFileSystem =
     let mutable directories = Set.empty
     let mutable files = Map.empty
+    let tempDirectory = Path.GetFullPath(Path.GetTempPath())
 
     let path : Sabota.Types.IO.PathOperations =
         { Combine = fun first second -> Path.Combine(first, second)
           ChangeExtension = fun filePath extension -> Path.ChangeExtension(filePath, extension)
           GetDirectoryName = fun filePath -> Path.GetDirectoryName filePath |> Option.ofObj
           GetFileName = fun filePath -> Path.GetFileName filePath
-          GetFullPath = fun filePath -> Path.GetFullPath(filePath, @"C:\Temp")
+          GetFullPath = fun filePath -> Path.GetFullPath(filePath, tempDirectory)
           GetRelativePath = fun fromPath toPath -> Path.GetRelativePath(fromPath, toPath)
-          GetTempPath = fun () -> @"C:\Temp"
+          GetTempPath = fun () -> Path.GetTempPath()
           IsPathRooted = fun filePath -> Path.IsPathRooted filePath }
 
     let isDescendantOf (directory : string) (pathToCheck : string) =
@@ -73,7 +74,7 @@ let private createInMemoryFileSystem () : InMemoryFileSystem =
               if recursive then
                   files <- Map.filter (fun filePath _ -> not (isDescendantOf deletedDirectory filePath)) files
           Exists = fun directoryPath -> Set.contains directoryPath directories
-          GetCurrentDirectory = fun () -> @"C:\Temp"
+          GetCurrentDirectory = fun () -> tempDirectory
           GetDirectories = fun parentDirectory ->
               directories
               |> Set.filter (fun childDirectory -> path.GetDirectoryName childDirectory = Some parentDirectory)
