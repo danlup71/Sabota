@@ -1,6 +1,5 @@
 module Sabota.Discovery
 
-open System.IO
 open Sabota.MuationDefinitions
 open Sabota.MutationCandidates
 open Sabota.MutationTypes
@@ -9,15 +8,14 @@ open Sabota.Types.AliasTypes
 open Sabota.Visitor
 open Sabota.VisitorTypes
 open Sabota.Types.IO
-open Sabota.WorkspaceTypes
 
-let private discoverMutationFileFromParsedInputWithIO (io: IO) (allowedCustomMutations: Map<string, MutationDefinition>)
+let private discoverMutationFileFromParsedInput (io: IO) (allowedCustomMutations: Map<string, MutationDefinition>)
                                                 (discoveredUnionCases: DiscoveredUnionCase list)
                                                 (file: FileSystemPath)
                                                 (allowedBuiltInCategories: MutationCategory list)
                                                 (source: SourceCode) parsedInput :
     SourceFileWithDiscoveredCandidates =
-    let checkResults = CompilerDiagnostics.tryTypeCheckSourceForMutationDiscoveryWithIO io file source
+    let checkResults = CompilerDiagnostics.tryTypeCheckSourceForMutationDiscovery io file source
 
     let candidates =
         findMutationCandidatesWithSemanticCheck discoveredUnionCases allowedCustomMutations allowedBuiltInCategories file source parsedInput checkResults
@@ -28,48 +26,34 @@ let private discoverMutationFileFromParsedInputWithIO (io: IO) (allowedCustomMut
       Candidates = candidates }
 
 /// Parse a single file and retain its original source with the enriched candidates.
-let discoverMutationFileWithUnionCasesWithIO (io: IO) (allowedCustomMutations: Map<string, MutationDefinition>)
+let discoverMutationFileWithUnionCases (io: IO) (allowedCustomMutations: Map<string, MutationDefinition>)
                                        (discoveredUnionCases: DiscoveredUnionCase list)
                                        (file: FileSystemPath)
                                        (allowedBuiltInCategories: MutationCategory list) :
     SourceFileWithDiscoveredCandidates =
     let source = io.File.ReadAllText file
     let parseResult = CompilerDiagnostics.parseFile file source
-    discoverMutationFileFromParsedInputWithIO io allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories source parseResult.ParseTree
-
-let discoverMutationFileWithUnionCases (allowedCustomMutations: Map<string, MutationDefinition>)
-                                       (discoveredUnionCases: DiscoveredUnionCase list)
-                                       (file: FileSystemPath)
-                                       (allowedBuiltInCategories: MutationCategory list) :
-    SourceFileWithDiscoveredCandidates =
-    discoverMutationFileWithUnionCasesWithIO system allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories
+    discoverMutationFileFromParsedInput io allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories source parseResult.ParseTree
 
 /// Parse a single file and return all mutation candidates enriched with definitions.
-let getUnionCasesCandidatesWithIO io allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories :
+let getUnionCasesCandidates io allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories :
     Mutation list =
-    (discoverMutationFileWithUnionCasesWithIO io allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories).Candidates
-
-let getUnionCasesCandidates allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories : Mutation list =
-    getUnionCasesCandidatesWithIO system allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories
+    (discoverMutationFileWithUnionCases io allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories).Candidates
 
 /// Discover candidates from all target files while retaining source for later reporting.
-let discoverMutationFilesWithUnionCasesWithIO io allowedCustomMutations discoveredUnionCases files allowedBuiltInCategories :
+let discoverMutationFilesWithUnionCases io allowedCustomMutations discoveredUnionCases files allowedBuiltInCategories :
     SourceFileWithDiscoveredCandidates list =
     files
     |> List.map (fun file ->
-        discoverMutationFileWithUnionCasesWithIO io allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories)
+        discoverMutationFileWithUnionCases io allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories)
 
-let discoverMutationFilesWithUnionCases allowedCustomMutations discoveredUnionCases files allowedBuiltInCategories :
-    SourceFileWithDiscoveredCandidates list =
-    discoverMutationFilesWithUnionCasesWithIO system allowedCustomMutations discoveredUnionCases files allowedBuiltInCategories
-
-let discoverMutationsForFileWithIO (io: IO) (allowedCustomMutations: Map<string, MutationDefinition>) (file: string) (allowedBuiltInCategories: MutationCategory list) :
+let discoverMutationsForFile (io: IO) (allowedCustomMutations: Map<string, MutationDefinition>) (file: string) (allowedBuiltInCategories: MutationCategory list) :
     Mutation list =
     let source = io.File.ReadAllText file
     let parseResult = CompilerDiagnostics.parseFile file source
     let discoveredUnionCases = UnionDiscovery.discoverUnionCasesInParsedInput source parseResult.ParseTree
 
-    (discoverMutationFileFromParsedInputWithIO io
+    (discoverMutationFileFromParsedInput io
         allowedCustomMutations
         discoveredUnionCases
         file
@@ -77,10 +61,6 @@ let discoverMutationsForFileWithIO (io: IO) (allowedCustomMutations: Map<string,
         source
         parseResult.ParseTree)
         .Candidates
-
-let discoverMutationsForFile (allowedCustomMutations: Map<string, MutationDefinition>) (file: string) (allowedBuiltInCategories: MutationCategory list) :
-    Mutation list =
-    discoverMutationsForFileWithIO system allowedCustomMutations file allowedBuiltInCategories
 
 /// Summarize candidates discovered from the retained per-file source data.
 let summarizeMutationsFiles (files: string list) (discoveries: SourceFileWithDiscoveredCandidates list) : DiscoverySummary =
@@ -106,14 +86,11 @@ let summarizeMutationsFiles (files: string list) (discoveries: SourceFileWithDis
     }
 
 /// Scan all target files and return a summary of discovered mutations per file.
-let discoverAllMutationsWithUnionCasesWithIO (io: IO) (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (files: string list) (allowedBuiltInCategories: MutationCategory list) : DiscoverySummary =
-    discoverMutationFilesWithUnionCasesWithIO io allowedCustomMutations discoveredUnionCases files allowedBuiltInCategories
+let discoverAllMutationsWithUnionCases (io: IO) (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (files: string list) (allowedBuiltInCategories: MutationCategory list) : DiscoverySummary =
+    discoverMutationFilesWithUnionCases io allowedCustomMutations discoveredUnionCases files allowedBuiltInCategories
     |> summarizeMutationsFiles files
 
-let discoverAllMutationsWithUnionCases (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (files: string list) (allowedBuiltInCategories: MutationCategory list) : DiscoverySummary =
-    discoverAllMutationsWithUnionCasesWithIO system allowedCustomMutations discoveredUnionCases files allowedBuiltInCategories
-
-let discoverAllMutationsWithIO (io: IO) (allowedCustomMutations: Map<string, MutationDefinition>) (files: string list) (allowedBuiltInCategories: MutationCategory list) : DiscoverySummary =
+let discoverAllMutations (io: IO) (allowedCustomMutations: Map<string, MutationDefinition>) (files: string list) (allowedBuiltInCategories: MutationCategory list) : DiscoverySummary =
     let parsedFiles =
         files
         |> List.map (fun file ->
@@ -129,9 +106,6 @@ let discoverAllMutationsWithIO (io: IO) (allowedCustomMutations: Map<string, Mut
     let discoveries =
         parsedFiles
         |> List.map (fun (file, source, parsedInput) ->
-            discoverMutationFileFromParsedInputWithIO io allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories source parsedInput)
+            discoverMutationFileFromParsedInput io allowedCustomMutations discoveredUnionCases file allowedBuiltInCategories source parsedInput)
 
     summarizeMutationsFiles files discoveries
-
-let discoverAllMutations (allowedCustomMutations: Map<string, MutationDefinition>) (files: string list) (allowedBuiltInCategories: MutationCategory list) : DiscoverySummary =
-    discoverAllMutationsWithIO system allowedCustomMutations files allowedBuiltInCategories

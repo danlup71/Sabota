@@ -9,7 +9,7 @@ let stringToOption (value : string) : string option =
     else
         Some value
 
-let resolvePathRelativeToConfigWithIO (io: IO) (configPath : string) (path : string) : string =
+let resolvePathRelativeToConfig (io: IO) (configPath : string) (path : string) : string =
     let configDir =
         match io.Path.GetDirectoryName configPath with
         | None -> io.Directory.GetCurrentDirectory()
@@ -33,9 +33,6 @@ let resolvePathRelativeToConfigWithIO (io: IO) (configPath : string) (path : str
     )
     |> String.concat ","
 
-let resolvePathRelativeToConfig (configPath : string) (path : string) : string =
-    resolvePathRelativeToConfigWithIO system configPath path
-    
 let formatSecondsToTime (totalSeconds : double) : string =
     let secs = int64 totalSeconds
     let h = secs / 3600L

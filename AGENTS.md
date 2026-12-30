@@ -12,3 +12,14 @@ When changing code in this repository, optimize for a human reader trying to und
 - Tests should protect user-visible behavior and meaningful requirements, not force an implementation shape or preserve redundant helper-only scenarios. Keep tests aligned with the intended design and project test conventions.
 
 The goal is not to isolate every technical concern or make every function tiny. Choose boundaries by whether they help a person understand the purpose, decisions, and effects of the code.
+
+## Unit and end-to-end tests
+
+Read `tests/README.md` before changing the test setup or deciding where a scenario belongs. Keep the unit and process-level suites separate:
+
+- Unit tests must not launch nested builds, test runs, or F# Interactive processes. Put scenarios that cross those process/build boundaries in `tests/E2E`.
+- For filesystem-dependent unit behavior, inject the `Sabota.Types.IO.IO` abstraction and use `IoMock.Create()` and its in-memory file system. Seed files and directories through `IoMock` helpers; do not depend on the developer's real filesystem.
+- Reuse `Stub.fs`, `TestApp.fs`, `Mock.fs`, and `IoMock.fs` for scenario data, test actions/assertions, and controlled dependencies. Prefer the existing `TestApp.Assert_...` helpers when they make the expected behavior clearer; use a direct xUnit assertion when that is more readable.
+- Keep Arrange / Act / Assert stages recognizable. F# pipelines are welcome when each operation expresses a meaningful setup step, action, or assertion rather than hiding the scenario.
+- Test at the narrowest useful seam: pure functions directly, application behavior through the relevant helper or injected boundary, and process/build behavior in E2E. Assert requirements and observable results, not incidental implementation structure.
+- Preserve the numbered scenario naming and the existing test-project compile order conventions. Run `dotnet test tests\Unit\Unit.fsproj` for unit-test changes; run `dotnet test tests\E2E\E2E.fsproj` when changing process-level scenarios.

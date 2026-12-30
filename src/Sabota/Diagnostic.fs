@@ -8,14 +8,11 @@ open Sabota.Files
 open Sabota.DiagnosticTypes
 open Sabota.Types.IO
 
-let diagnosticPathMatchesWithIO (io: IO) (workingDirectory: string) (diagnosticPath: string) (mappedPath: string) =
-    let diagnosticFullPath = normalizePathWithIO io workingDirectory diagnosticPath
-    let mappedFullPath = normalizePathWithIO io workingDirectory mappedPath
+let diagnosticPathMatches (io: IO) (workingDirectory: string) (diagnosticPath: string) (mappedPath: string) =
+    let diagnosticFullPath = normalizePath io workingDirectory diagnosticPath
+    let mappedFullPath = normalizePath io workingDirectory mappedPath
     not (String.IsNullOrEmpty diagnosticFullPath)
     && String.Equals(diagnosticFullPath, mappedFullPath, StringComparison.OrdinalIgnoreCase)
-
-let diagnosticPathMatches (workingDirectory: string) (diagnosticPath: string) (mappedPath: string) =
-    diagnosticPathMatchesWithIO system workingDirectory diagnosticPath mappedPath
 
 let sourceOffsetForDiagnostic (source: string) (line: int) (column: int) =
     let lines = source.Split('\n')
@@ -34,10 +31,10 @@ let sourceOffsetForDiagnostic (source: string) (line: int) (column: int) =
                 |> Array.sumBy (fun text -> text.Length + 1)
             Some(precedingLength + column)
 
-let attributeCompilerDiagnosticWithIO (io: IO) (workingDirectory: string) (sourceMaps: RewrittenMutationSourceMap list) (diagnostic: CompilerDiagnostic) : CompilerDiagnosticAttribution =
+let attributeCompilerDiagnostic (io: IO) (workingDirectory: string) (sourceMaps: RewrittenMutationSourceMap list) (diagnostic: CompilerDiagnostic) : CompilerDiagnosticAttribution =
     let exactPathMatches =
         sourceMaps
-        |> List.filter (fun sourceMap -> diagnosticPathMatchesWithIO io workingDirectory diagnostic.FilePath sourceMap.File)
+        |> List.filter (fun sourceMap -> diagnosticPathMatches io workingDirectory diagnostic.FilePath sourceMap.File)
 
     let candidateFileMaps =
         match exactPathMatches with
@@ -77,6 +74,3 @@ let attributeCompilerDiagnosticWithIO (io: IO) (workingDirectory: string) (sourc
     | matches ->
         let matchedFiles = matches |> List.map _.File |> String.concat ", "
         AmbiguousDiagnostic $"Diagnostic file '{diagnostic.FilePath}' matches multiple rewritten files: {matchedFiles}."
-
-let attributeCompilerDiagnostic (workingDirectory: string) (sourceMaps: RewrittenMutationSourceMap list) (diagnostic: CompilerDiagnostic) : CompilerDiagnosticAttribution =
-    attributeCompilerDiagnosticWithIO system workingDirectory sourceMaps diagnostic

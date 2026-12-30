@@ -86,7 +86,7 @@ let parseArgs (args : string[]) : ParseResult =
     else
         Ok parsedArgs
 
-let validateSettingsWithIO (io: IO) (configPath : string) (cli : ParsedArgs) (config : ConfigDefaults) : Result<ConfigDefaults, MultiError> =
+let validateSettings (io: IO) (configPath : string) (cli : ParsedArgs) (config : ConfigDefaults) : Result<ConfigDefaults, MultiError> =
     let testProject = defaultArg cli.TestProject config.TestProject
     let solutionRoot = defaultArg cli.SolutionRoot config.SolutionRoot
     let invalidPath (error : exn) =
@@ -100,7 +100,7 @@ let validateSettingsWithIO (io: IO) (configPath : string) (cli : ParsedArgs) (co
         try
             let resolvePath fromCommandLine path =
                 if fromCommandLine then io.Path.GetFullPath path
-                else resolvePathRelativeToConfigWithIO io configPath path
+                else resolvePathRelativeToConfig io configPath path
 
             let testProject = resolvePath cli.TestProject.IsSome testProject
             let solutionRoot = resolvePath cli.SolutionRoot.IsSome solutionRoot
@@ -141,11 +141,8 @@ let validateSettingsWithIO (io: IO) (configPath : string) (cli : ParsedArgs) (co
         | :? NotSupportedException as error -> invalidPath error
         | :? PathTooLongException as error -> invalidPath error
 
-let validateSettings (configPath : string) (cli : ParsedArgs) (config : ConfigDefaults) : Result<ConfigDefaults, MultiError> =
-    validateSettingsWithIO system configPath cli config
-
-let loadSettingsWithIO (io: IO) : Result<ConfigDefaults, MultiError> =
-    migrateOldConfigWithIO io |> ignore
+let loadSettings (io: IO) : Result<ConfigDefaults, MultiError> =
+    migrateOldConfig io |> ignore
 
     let cliResult : Result<ParsedArgs, MultiError> =
         match parseArgs (Environment.GetCommandLineArgs()) with
@@ -158,19 +155,16 @@ let loadSettingsWithIO (io: IO) : Result<ConfigDefaults, MultiError> =
     let configResult =
         cliResult
         |> Result.map (fun cli ->
-            let configPath = defaultArg cli.ConfigPath (defaultConfigPathWithIO io)
-            let config = loadConfigWithIO io configPath
+            let configPath = defaultArg cli.ConfigPath (defaultConfigPath io)
+            let config = loadConfig io configPath
             cli, config, configPath
         )
 
     configResult
-    |> Result.bind (fun (cli, config, configPath) -> validateSettingsWithIO io configPath cli config)
-
-let loadSettings () : Result<ConfigDefaults, MultiError> = loadSettingsWithIO system
-
+    |> Result.bind (fun (cli, config, configPath) -> validateSettings io configPath cli config)
 
 /// Check that all resolved paths exist on disk and have the correct extensions.
-let validatePathsWithIO (io: IO) (testProject : string) (solutionRoot : string) (target : FileTarget) : Result<ParsedArgs, MultiError> =
+let validatePaths (io: IO) (testProject : string) (solutionRoot : string) (target : FileTarget) : Result<ParsedArgs, MultiError> =
     let errors =
         [
             if not (testProject.EndsWith(".fsproj", StringComparison.OrdinalIgnoreCase)) then
@@ -202,9 +196,6 @@ let validatePathsWithIO (io: IO) (testProject : string) (solutionRoot : string) 
         }
     else
         Result.Error (ValidationError (String.Join("\n", errors)))
-
-let validatePaths (testProject : string) (solutionRoot : string) (target : FileTarget) : Result<ParsedArgs, MultiError> =
-    validatePathsWithIO system testProject solutionRoot target
 
 let printVersion() =
     let version =

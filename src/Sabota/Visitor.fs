@@ -724,7 +724,7 @@ let findMutationCandidatesWithSource (discoveredUnionCases: DiscoveredUnionCase 
     Mutation list =
     findMutationCandidatesWithSemanticCheck discoveredUnionCases allowedCustomMutations allowedBuiltInCategories file source parsedInput None
 
-let findMutationCandidatesWithIO (io: IO) (allowedCustomMutations: Map<string, MutationDefinition>) (allowedBuiltInCategories: MutationCategory list) (file: string) (parsedInput: ParsedInput) :
+let findMutationCandidates (io: IO) (allowedCustomMutations: Map<string, MutationDefinition>) (allowedBuiltInCategories: MutationCategory list) (file: string) (parsedInput: ParsedInput) :
     Mutation list =
     let source =
         if io.File.Exists file then io.File.ReadAllText file
@@ -732,7 +732,3 @@ let findMutationCandidatesWithIO (io: IO) (allowedCustomMutations: Map<string, M
 
     let discoveredUnionCases = UnionDiscovery.discoverUnionCasesInParsedInput source parsedInput
     findMutationCandidatesWithSource discoveredUnionCases allowedCustomMutations allowedBuiltInCategories file source parsedInput
-
-let findMutationCandidates (allowedCustomMutations: Map<string, MutationDefinition>) (allowedBuiltInCategories: MutationCategory list) (file: string) (parsedInput: ParsedInput) :
-    Mutation list =
-    findMutationCandidatesWithIO system allowedCustomMutations allowedBuiltInCategories file parsedInput

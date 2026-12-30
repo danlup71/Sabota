@@ -10,9 +10,21 @@ open Sabota.Performance
 open Sabota.Files
 open Sabota.Workspace
 open Sabota.WorkspaceTypes
+open Sabota.Progress
+open Sabota.Console
 open Mock
 open TestApp
 open Xunit
+
+let private runMutationAnalysisWithProgress workspace =
+    let progressRegistry = ProgressRegistry()
+    let workspaceId = WorkspaceId(Guid.NewGuid())
+    let stopProgressRenderer = startProgressRenderer progressRegistry
+
+    try
+        runMutationAnalysis Sabota.Types.IO.io progressRegistry workspaceId stopProgressRenderer workspace
+    finally
+        stopProgressRenderer ()
 
 [<Fact>]
 let ``01. equality candidates guard whole comparisons and preserve original behavior for other selectors`` () =
@@ -100,7 +112,7 @@ let ``03. custom batch removes an attributable compiler failure and retries from
           "</Project>"])
     File.WriteAllText(caseFile, "module Product\ntype Choice = | Alpha | Beta | Gamma")
     File.WriteAllText(sourceFile, source)
-    copyDirectoryRecursive solutionRoot workSolutionDir
+    copyDirectoryRecursive Sabota.Types.IO.io solutionRoot workSolutionDir
 
     let candidates =
         [ createCustomCandidate sourceFile source 1 "AlphaToMissing" "Alpha" "Missing"
@@ -114,8 +126,16 @@ let ``03. custom batch removes an attributable compiler failure and retries from
         let result =
             try
                 Console.SetOut(capturedOutput)
-                buildCustomMutationBatchUntilCompiles solutionRoot workFolder workSolutionDir workProjectFile 60 batchFiles (
-                    instrumentCreateTimeCollector ())
+                buildCustomMutationBatchUntilCompiles
+                    Sabota.Types.IO.io
+                    (buildMutationBatch Sabota.Types.IO.io)
+                    solutionRoot
+                    workFolder
+                    workSolutionDir
+                    workProjectFile
+                    60
+                    batchFiles
+                    (instrumentCreateTimeCollector ())
             finally
                 Console.SetOut(originalOutput)
 
@@ -152,7 +172,8 @@ let ``03. custom batch removes an attributable compiler failure and retries from
 [<Fact>]
 let ``04. custom recovery attributes compiler errors on generated match-pattern guards`` () =
     // Arrange
-    let workspace = createCustomRecoveryTestWorkspace ()
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let workspace = createCustomRecoveryTestWorkspace Sabota.Types.IO.io baseDir (Some baseDir)
     let source =
         String.concat Environment.NewLine
             [ "module Use"
@@ -181,6 +202,7 @@ let ``04. custom recovery attributes compiler errors on generated match-pattern 
     let invalidReplacements = Map.ofList [ "Alpha", "Missing.MissingAlpha"; "Beta", "Missing.MissingBeta"; "Gamma", "Missing.MissingGamma" ]
     let candidates =
         TestApp.GenerateCustomMutations
+            Sabota.Types.IO.io
             definitions
             [ Path.Combine(Path.GetDirectoryName workspace.SourceFile, "Choice.fs"); workspace.SourceFile ]
             workspace.SourceFile
@@ -195,8 +217,9 @@ let ``04. custom recovery attributes compiler errors on generated match-pattern 
 
         // Act
         let result =
-            buildCustomMutationBatchUntilCompilesWith
-                buildMutationBatch
+            buildCustomMutationBatchUntilCompiles
+                Sabota.Types.IO.io
+                (buildMutationBatch Sabota.Types.IO.io)
                 workspace.SolutionRoot
                 workspace.WorkFolder
                 workspace.WorkSolutionDir
@@ -225,7 +248,8 @@ let ``04. custom recovery attributes compiler errors on generated match-pattern 
 [<Fact>]
 let ``05. custom alternatives sharing a source range compile in one batch`` () =
     // Arrange
-    let workspace = createCustomRecoveryTestWorkspace ()
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let workspace = createCustomRecoveryTestWorkspace Sabota.Types.IO.io baseDir (Some baseDir)
     let source = workspace.BatchFiles.Head.Source
     let candidates =
         [ createCustomCandidate workspace.SourceFile source 1 "AlphaToBeta" "Alpha" "Beta"
@@ -238,6 +262,8 @@ let ``05. custom alternatives sharing a source range compile in one batch`` () =
         // Act
         let result =
             buildCustomMutationBatchUntilCompiles
+                Sabota.Types.IO.io
+                (buildMutationBatch Sabota.Types.IO.io)
                 workspace.SolutionRoot
                 workspace.WorkFolder
                 workspace.WorkSolutionDir
@@ -261,7 +287,8 @@ let ``05. custom alternatives sharing a source range compile in one batch`` () =
 [<Fact>]
 let ``06. custom alternatives in a match pattern compile as guarded patterns`` () =
     // Arrange
-    let workspace = createCustomRecoveryTestWorkspace ()
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let workspace = createCustomRecoveryTestWorkspace Sabota.Types.IO.io baseDir (Some baseDir)
     let caseFile = Path.Combine(workspace.SolutionRoot, "Choice.fs")
     let workCaseFile = Path.Combine(workspace.WorkSolutionDir, "Choice.fs")
     let source =
@@ -298,7 +325,7 @@ let ``06. custom alternatives in a match pattern compile as guarded patterns`` (
     File.WriteAllText(Path.Combine(workspace.WorkSolutionDir, "Use.fs"), source)
 
     let candidates =
-        TestApp.GenerateCustomMutations definitions [ caseFile; workspace.SourceFile ] workspace.SourceFile categories
+        TestApp.GenerateCustomMutations Sabota.Types.IO.io definitions [ caseFile; workspace.SourceFile ] workspace.SourceFile categories
     let batchFiles = assignActivationIds [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
 
     try
@@ -308,8 +335,9 @@ let ``06. custom alternatives in a match pattern compile as guarded patterns`` (
         let projectFile = Path.Combine(workspace.WorkSolutionDir, "Product.fsproj")
         // Act
         let result =
-            buildCustomMutationBatchUntilCompilesWith
-                buildMutationBatch
+            buildCustomMutationBatchUntilCompiles
+                Sabota.Types.IO.io
+                (buildMutationBatch Sabota.Types.IO.io)
                 workspace.SolutionRoot
                 workspace.WorkFolder
                 workspace.WorkSolutionDir
@@ -339,7 +367,8 @@ let ``06. custom alternatives in a match pattern compile as guarded patterns`` (
 [<Fact>]
 let ``07. custom payload patterns preserve bindings in selected match alternatives`` () =
     // Arrange
-    let workspace = createCustomRecoveryTestWorkspace ()
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let workspace = createCustomRecoveryTestWorkspace Sabota.Types.IO.io baseDir (Some baseDir)
     let caseFile = Path.Combine(workspace.SolutionRoot, "Choice.fs")
     let workCaseFile = Path.Combine(workspace.WorkSolutionDir, "Choice.fs")
     let source =
@@ -378,7 +407,7 @@ let ``07. custom payload patterns preserve bindings in selected match alternativ
     File.WriteAllText(Path.Combine(workspace.WorkSolutionDir, "Use.fs"), source)
 
     let candidates =
-        TestApp.GenerateCustomMutations definitions [ caseFile; workspace.SourceFile ] workspace.SourceFile categories
+        TestApp.GenerateCustomMutations Sabota.Types.IO.io definitions [ caseFile; workspace.SourceFile ] workspace.SourceFile categories
     let batchFiles = assignActivationIds [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
 
     try
@@ -387,8 +416,9 @@ let ``07. custom payload patterns preserve bindings in selected match alternativ
         let projectFile = Path.Combine(workspace.WorkSolutionDir, "Product.fsproj")
         // Act
         let result =
-            buildCustomMutationBatchUntilCompilesWith
-                buildMutationBatch
+            buildCustomMutationBatchUntilCompiles
+                Sabota.Types.IO.io
+                (buildMutationBatch Sabota.Types.IO.io)
                 workspace.SolutionRoot
                 workspace.WorkFolder
                 workspace.WorkSolutionDir
@@ -455,7 +485,8 @@ let ``07. custom payload patterns preserve bindings in selected match alternativ
 [<Fact>]
 let ``08. custom pattern recovery reports replacement cases shadowed by earlier match clauses`` () =
     // Arrange
-    let workspace = createCustomRecoveryTestWorkspace ()
+    let baseDir = TestApp.CreateSimulatedBaseDir()
+    let workspace = createCustomRecoveryTestWorkspace Sabota.Types.IO.io baseDir (Some baseDir)
     let source =
         String.concat Environment.NewLine
             [ "module Use"
@@ -498,7 +529,7 @@ let ``08. custom pattern recovery reports replacement cases shadowed by earlier 
             "<TargetFramework>net10.0</TargetFramework><TreatWarningsAsErrors>true</TreatWarningsAsErrors>"))
 
     let candidates =
-        TestApp.GenerateCustomMutations definitions [ caseFile; workspace.SourceFile ] workspace.SourceFile [ category ]
+        TestApp.GenerateCustomMutations Sabota.Types.IO.io definitions [ caseFile; workspace.SourceFile ] workspace.SourceFile [ category ]
     let batchFiles = assignActivationIds [ { File = workspace.SourceFile; Source = source; Candidates = candidates } ]
 
     try
@@ -508,7 +539,7 @@ let ``08. custom pattern recovery reports replacement cases shadowed by earlier 
         // Act
         let manualMutation = source.Replace("LoginVerificationResult sessionId", "VerifyEmail sessionId")
         File.WriteAllText(workSourceFile, manualMutation)
-        let manualBuild = buildMutationBatch projectFile workspace.WorkSolutionDir 60 (instrumentCreateTimeCollector ())
+        let manualBuild = buildMutationBatch Sabota.Types.IO.io projectFile workspace.WorkSolutionDir 60 (instrumentCreateTimeCollector ())
         // Assert
         Assert.Equal(Some RunnerOutcome.OutcomeBuildFailed, manualBuild.Failure)
         Assert.Contains(manualBuild.Diagnostics, fun diagnostic -> diagnostic.Code = "FS0026")
@@ -516,8 +547,9 @@ let ``08. custom pattern recovery reports replacement cases shadowed by earlier 
         File.WriteAllText(workSourceFile, source)
         // Act
         let result =
-            buildCustomMutationBatchUntilCompilesWith
-                buildMutationBatch
+            buildCustomMutationBatchUntilCompiles
+                Sabota.Types.IO.io
+                (buildMutationBatch Sabota.Types.IO.io)
                 workspace.SolutionRoot
                 workspace.WorkFolder
                 workspace.WorkSolutionDir
@@ -671,7 +703,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
     try
         // Act
         let workspace =
-            match createWorkspace config with
+            match createWorkspace Sabota.Types.IO.io config with
             | Result.Ok workspace -> workspace
             | Result.Error error -> failwith $"Could not prepare the test workspace: {error}"
 
@@ -681,7 +713,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
         let result =
             try
                 Console.SetOut(capturedOutput)
-                runMutationAnalysis workspace
+                runMutationAnalysisWithProgress workspace
             finally
                 Console.SetOut(originalOutput)
 
@@ -701,7 +733,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
         Assert.Contains("Elapsed:", progressOutput)
 
         let relationalWorkspace =
-            match createWorkspace { config with Categories = [ MutationCategory.RelationalBoundary ] } with
+            match createWorkspace Sabota.Types.IO.io { config with Categories = [ MutationCategory.RelationalBoundary ] } with
             | Result.Ok workspace -> workspace
             | Result.Error error -> failwith $"Could not prepare the RelationalBoundary workspace: {error}"
 
@@ -709,7 +741,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
         let relationalResult =
             try
                 Console.SetOut(relationalOutput)
-                runMutationAnalysis relationalWorkspace
+                runMutationAnalysisWithProgress relationalWorkspace
             finally
                 Console.SetOut(originalOutput)
 
@@ -736,7 +768,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
         Assert.Equal(0, relationalBuildCount)
 
         let relationalReversalWorkspace =
-            match createWorkspace { config with Categories = [ MutationCategory.RelationalReversal ] } with
+            match createWorkspace Sabota.Types.IO.io { config with Categories = [ MutationCategory.RelationalReversal ] } with
             | Result.Ok workspace -> workspace
             | Result.Error error -> failwith $"Could not prepare the RelationalReversal workspace: {error}"
 
@@ -744,7 +776,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
         let relationalReversalResult =
             try
                 Console.SetOut(relationalReversalOutput)
-                runMutationAnalysis relationalReversalWorkspace
+                runMutationAnalysisWithProgress relationalReversalWorkspace
             finally
                 Console.SetOut(originalOutput)
 
@@ -771,7 +803,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
         Assert.Equal(0, relationalReversalBuildCount)
 
         let arithmeticWorkspace =
-            match createWorkspace { config with TimeoutSeconds = defaultTestTimeoutSeconds - 1; Categories = [ MutationCategory.Arithmetic ] } with
+            match createWorkspace Sabota.Types.IO.io { config with TimeoutSeconds = defaultTestTimeoutSeconds - 1; Categories = [ MutationCategory.Arithmetic ] } with
             | Result.Ok workspace -> workspace
             | Result.Error error -> failwith $"Could not prepare the Arithmetic workspace: {error}"
 
@@ -779,7 +811,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
         let arithmeticResult =
             try
                 Console.SetOut(arithmeticOutput)
-                runMutationAnalysis arithmeticWorkspace
+                runMutationAnalysisWithProgress arithmeticWorkspace
             finally
                 Console.SetOut(originalOutput)
 
@@ -805,7 +837,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
         Assert.DoesNotContain("\rBuilding rewritten mutation test project:", arithmeticOutput.ToString())
 
         let conditionalWorkspace =
-            match createWorkspace { config with Categories = [ MutationCategory.Conditional ] } with
+            match createWorkspace Sabota.Types.IO.io { config with Categories = [ MutationCategory.Conditional ] } with
             | Result.Ok workspace -> workspace
             | Result.Error error -> failwith $"Could not prepare the Conditional workspace: {error}"
 
@@ -813,7 +845,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
         let conditionalResult =
             try
                 Console.SetOut(conditionalOutput)
-                runMutationAnalysis conditionalWorkspace
+                runMutationAnalysisWithProgress conditionalWorkspace
             finally
                 Console.SetOut(originalOutput)
 
@@ -838,7 +870,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
         Assert.Equal(0, conditionalBuildCount)
 
         let optionWorkspace =
-            match createWorkspace { config with Categories = [ MutationCategory.Option ] } with
+            match createWorkspace Sabota.Types.IO.io { config with Categories = [ MutationCategory.Option ] } with
             | Result.Ok workspace -> workspace
             | Result.Error error -> failwith $"Could not prepare the Option workspace: {error}"
 
@@ -846,7 +878,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
         let optionResult =
             try
                 Console.SetOut(optionOutput)
-                runMutationAnalysis optionWorkspace
+                runMutationAnalysisWithProgress optionWorkspace
             finally
                 Console.SetOut(originalOutput)
 
@@ -866,7 +898,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
         Assert.Equal(0, optionBuildCount)
 
         let returnListWorkspace =
-            match createWorkspace { config with Categories = [ MutationCategory.ReturnListValue ] } with
+            match createWorkspace Sabota.Types.IO.io { config with Categories = [ MutationCategory.ReturnListValue ] } with
             | Result.Ok workspace -> workspace
             | Result.Error error -> failwith $"Could not prepare the ReturnListValue workspace: {error}"
 
@@ -874,7 +906,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
         let returnListResult =
             try
                 Console.SetOut(returnListOutput)
-                runMutationAnalysis returnListWorkspace
+                runMutationAnalysisWithProgress returnListWorkspace
             finally
                 Console.SetOut(originalOutput)
 
@@ -898,7 +930,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
         Assert.Equal(0, returnListBuildCount)
 
         let controlFlowWorkspace =
-            match createWorkspace { config with Categories = [ MutationCategory.ControlFlow ] } with
+            match createWorkspace Sabota.Types.IO.io { config with Categories = [ MutationCategory.ControlFlow ] } with
             | Result.Ok workspace -> workspace
             | Result.Error error -> failwith $"Could not prepare the ControlFlow workspace: {error}"
 
@@ -906,7 +938,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
         let controlFlowResult =
             try
                 Console.SetOut(controlFlowOutput)
-                runMutationAnalysis controlFlowWorkspace
+                runMutationAnalysisWithProgress controlFlowWorkspace
             finally
                 Console.SetOut(originalOutput)
 
@@ -949,7 +981,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
         File.WriteAllText(projectFile, invalidProductProject)
 
         let failingWorkspace =
-            match createWorkspace { config with Categories = [ MutationCategory.ReturnListValue ] } with
+            match createWorkspace Sabota.Types.IO.io { config with Categories = [ MutationCategory.ReturnListValue ] } with
             | Result.Ok workspace -> workspace
             | Result.Error error -> failwith $"Could not prepare the failing test workspace: {error}"
 
@@ -957,7 +989,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
         let failureResult =
             try
                 Console.SetOut(failureOutput)
-                runMutationAnalysis failingWorkspace
+                runMutationAnalysisWithProgress failingWorkspace
             finally
                 Console.SetOut(originalOutput)
 
@@ -971,7 +1003,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
         Assert.Equal(0, failedBuildCount)
 
         let failingControlFlowWorkspace =
-            match createWorkspace { config with Categories = [ MutationCategory.ControlFlow ] } with
+            match createWorkspace Sabota.Types.IO.io { config with Categories = [ MutationCategory.ControlFlow ] } with
             | Result.Ok workspace -> workspace
             | Result.Error error -> failwith $"Could not prepare the failing ControlFlow workspace: {error}"
 
@@ -979,7 +1011,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
         let controlFlowFailureResult =
             try
                 Console.SetOut(controlFlowFailureOutput)
-                runMutationAnalysis failingControlFlowWorkspace
+                runMutationAnalysisWithProgress failingControlFlowWorkspace
             finally
                 Console.SetOut(originalOutput)
 
@@ -1323,7 +1355,7 @@ let ``16. parallel category execution isolates selectors and returns ordered rep
               CustomMutations = Map.empty }
 
         let workspace =
-            match createWorkspace config with
+            match createWorkspace Sabota.Types.IO.io config with
             | Result.Ok workspace -> workspace
             | Result.Error error -> failwith $"Could not prepare the parallel workspace: {error}"
 
@@ -1336,7 +1368,7 @@ let ``16. parallel category execution isolates selectors and returns ordered rep
         let result =
             try
                 Console.SetOut(capturedOutput)
-                Sabota.WorkspaceOrchestrator.runParallelWithIO Sabota.Types.IO.system progressRegistry stopProgressRenderer workspace
+                Sabota.WorkspaceOrchestrator.runParallel Sabota.Types.IO.io progressRegistry stopProgressRenderer workspace
             finally
                 stopProgressRenderer ()
                 Sabota.Console.configureOutput false

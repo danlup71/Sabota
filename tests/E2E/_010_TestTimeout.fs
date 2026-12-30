@@ -82,7 +82,7 @@ let ``05. when a rewritten mutation project fails to build, the batch build retu
 
     try
         // Act
-        let result = buildMutationBatch projectPath baseDir 30 (instrumentCreateTimeCollector ())
+        let result = buildMutationBatch Sabota.Types.IO.io projectPath baseDir 30 (instrumentCreateTimeCollector ())
 
         // Assert
         match result with

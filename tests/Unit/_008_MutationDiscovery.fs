@@ -16,7 +16,7 @@ let ``01. when file contains boolean literals, discovery returns matching candid
     let ioMock = IoMock.Create() |> IoMock.AddFile filePath source
 
     // Act
-    Sabota.Discovery.discoverMutationsForFileWithIO
+    Sabota.Discovery.discoverMutationsForFile
         ioMock.InMemoryFileSystem.IO
         Map.empty
         filePath
@@ -37,7 +37,7 @@ let ``02. when file has no mutatable code, discovery returns empty list`` () =
     let ioMock = IoMock.Create() |> IoMock.AddFile filePath source
 
     // Act
-    Sabota.Discovery.discoverMutationsForFileWithIO
+    Sabota.Discovery.discoverMutationsForFile
         ioMock.InMemoryFileSystem.IO
         Map.empty
         filePath
@@ -59,7 +59,7 @@ let ``03. when file contains multiple mutation types, all are discovered`` () =
     let ioMock = IoMock.Create() |> IoMock.AddFile filePath source
 
     // Act
-    Sabota.Discovery.discoverMutationsForFileWithIO
+    Sabota.Discovery.discoverMutationsForFile
         ioMock.InMemoryFileSystem.IO
         Map.empty
         filePath
@@ -80,7 +80,7 @@ let ``04. when file contains string concatenation, discovery excludes arithmetic
 
     // Act
     let candidates =
-        Sabota.Discovery.discoverMutationsForFileWithIO
+        Sabota.Discovery.discoverMutationsForFile
             ioMock.InMemoryFileSystem.IO
             Map.empty
             filePath
@@ -97,7 +97,7 @@ let ``05. when file contains numeric addition, discovery keeps arithmetic mutati
     let ioMock = IoMock.Create() |> IoMock.AddFile filePath source
 
     // Act
-    Sabota.Discovery.discoverMutationsForFileWithIO
+    Sabota.Discovery.discoverMutationsForFile
         ioMock.InMemoryFileSystem.IO
         Map.empty
         filePath
@@ -115,7 +115,7 @@ let ``06. when file contains generic addition, discovery keeps arithmetic mutati
     let ioMock = IoMock.Create() |> IoMock.AddFile filePath source
 
     // Act
-    Sabota.Discovery.discoverMutationsForFileWithIO
+    Sabota.Discovery.discoverMutationsForFile
         ioMock.InMemoryFileSystem.IO
         Map.empty
         filePath
@@ -158,7 +158,7 @@ let ``08. when discovery is limited to one category, only that category is retur
     let ioMock = IoMock.Create() |> IoMock.AddFile filePath source
 
     // Act
-    Sabota.Discovery.discoverMutationsForFileWithIO
+    Sabota.Discovery.discoverMutationsForFile
         ioMock.InMemoryFileSystem.IO
         Map.empty
         filePath
@@ -177,7 +177,7 @@ let ``09. when discovered candidates are enriched, original and replacement are 
     let ioMock = IoMock.Create() |> IoMock.AddFile filePath source
 
     // Act
-    Sabota.Discovery.discoverMutationsForFileWithIO
+    Sabota.Discovery.discoverMutationsForFile
         ioMock.InMemoryFileSystem.IO
         Map.empty
         filePath
@@ -197,7 +197,7 @@ let ``10. when discovered candidates include file path, it matches the input fil
     let ioMock = IoMock.Create() |> IoMock.AddFile filePath source
 
     // Act
-    Sabota.Discovery.discoverMutationsForFileWithIO
+    Sabota.Discovery.discoverMutationsForFile
         ioMock.InMemoryFileSystem.IO
         Map.empty
         filePath
@@ -221,7 +221,7 @@ let ``11. when multiple files are scanned, summary reports correct file count`` 
         |> IoMock.AddFile file2 "let b = false"
 
     // Act
-    Sabota.Discovery.discoverAllMutationsWithIO
+    Sabota.Discovery.discoverAllMutations
         ioMock.InMemoryFileSystem.IO
         Map.empty
         files
@@ -243,7 +243,7 @@ let ``12. when multiple files are scanned, summary reports correct total mutatio
         |> IoMock.AddFile file2 "let b = false"
 
     // Act
-    Sabota.Discovery.discoverAllMutationsWithIO
+    Sabota.Discovery.discoverAllMutations
         ioMock.InMemoryFileSystem.IO
         Map.empty
         files
@@ -265,7 +265,7 @@ let ``13. when one file has no mutations, summary reflects only the mutations th
         |> IoMock.AddFile file2 "let x = 42"
 
     // Act
-    Sabota.Discovery.discoverAllMutationsWithIO
+    Sabota.Discovery.discoverAllMutations
         ioMock.InMemoryFileSystem.IO
         Map.empty
         files
@@ -288,7 +288,7 @@ let ``14. when all files are empty of mutations, summary reports zero mutations`
         |> IoMock.AddFile file2 "let y = \"hello\""
 
     // Act
-    Sabota.Discovery.discoverAllMutationsWithIO
+    Sabota.Discovery.discoverAllMutations
         ioMock.InMemoryFileSystem.IO
         Map.empty
         files
@@ -312,7 +312,7 @@ let ``15. when files are scanned, per-file entries list each file with its mutat
 
     // Act
     let summary =
-        Sabota.Discovery.discoverAllMutationsWithIO
+        Sabota.Discovery.discoverAllMutations
             ioMock.InMemoryFileSystem.IO
             Map.empty
             files
@@ -336,9 +336,14 @@ let ``15. when files are scanned, per-file entries list each file with its mutat
 let ``16. when empty file list is scanned, summary reports zero files and mutations`` () =
     // Arrange
     let files : string list = []
+    let ioMock = IoMock.Create()
 
     // Act
-    Sabota.Discovery.discoverAllMutations Map.empty files Stub.AllMutationCategories
+    Sabota.Discovery.discoverAllMutations
+        ioMock.InMemoryFileSystem.IO
+        Map.empty
+        files
+        Stub.AllMutationCategories
 
     // Assert
     |> TestApp.Assert_Discovery_TotalFiles 0
@@ -356,7 +361,7 @@ let ``17. when category filter is applied to multiple files, only matching mutat
         |> IoMock.AddFile file1 "let a = true\nlet isEqual x y = x = y"
 
     // Act
-    Sabota.Discovery.discoverAllMutationsWithIO
+    Sabota.Discovery.discoverAllMutations
         ioMock.InMemoryFileSystem.IO
         Map.empty
         files
@@ -382,7 +387,7 @@ let ``18. when file contains complex expressions, all mutation candidates are di
     let ioMock = IoMock.Create() |> IoMock.AddFile filePath source
 
     // Act
-    Sabota.Discovery.discoverMutationsForFileWithIO
+    Sabota.Discovery.discoverMutationsForFile
         ioMock.InMemoryFileSystem.IO
         Map.empty
         filePath
@@ -406,14 +411,14 @@ let ``19. when an enabled custom definition matches source text, the candidate i
 
     // Act
     let candidates =
-        Sabota.Discovery.discoverMutationsForFileWithIO
+        Sabota.Discovery.discoverMutationsForFile
             ioMock.InMemoryFileSystem.IO
             Stub.ConfiguredCustomMutationDefinitions
             filePath
             Stub.AllMutationCategories
     candidates
     |> List.head
-    |> Sabota.Files.applyMutationWithIO ioMock.InMemoryFileSystem.IO
+    |> Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     candidates
@@ -443,14 +448,14 @@ let ``20. when a custom union case appears in code and text, only the syntax exp
 
     // Act
     let candidates =
-        Sabota.Discovery.discoverMutationsForFileWithIO
+        Sabota.Discovery.discoverMutationsForFile
             ioMock.InMemoryFileSystem.IO
             Stub.CustomUnionCaseMutationDefinitions
             filePath
             [ MutationCategory.Custom ]
     candidates
     |> List.head
-    |> Sabota.Files.applyMutationWithIO ioMock.InMemoryFileSystem.IO
+    |> Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     candidates
@@ -470,14 +475,14 @@ let ``21. when a method and a union case share a name, only the union case is mu
 
     // Act
     let candidates =
-        Sabota.Discovery.discoverMutationsForFileWithIO
+        Sabota.Discovery.discoverMutationsForFile
             ioMock.InMemoryFileSystem.IO
             Stub.CustomUnionCaseMethodCollisionMutationDefinitions
             filePath
             [ MutationCategory.Custom ]
     candidates
     |> List.head
-    |> Sabota.Files.applyMutationWithIO ioMock.InMemoryFileSystem.IO
+    |> Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     candidates
@@ -497,14 +502,14 @@ let ``22. when a case label is shared across union types, only the qualified uni
 
     // Act
     let candidates =
-        Sabota.Discovery.discoverMutationsForFileWithIO
+        Sabota.Discovery.discoverMutationsForFile
             ioMock.InMemoryFileSystem.IO
             Stub.CustomDuplicateUnionCaseMutationDefinitions
             filePath
             [ MutationCategory.Custom ]
     candidates
     |> List.head
-    |> Sabota.Files.applyMutationWithIO ioMock.InMemoryFileSystem.IO
+    |> Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     candidates
@@ -524,14 +529,14 @@ let ``23. when a payload-bearing union case is replaced by a compatible case, it
 
     // Act
     let candidates =
-        Sabota.Discovery.discoverMutationsForFileWithIO
+        Sabota.Discovery.discoverMutationsForFile
             ioMock.InMemoryFileSystem.IO
             Stub.CustomPayloadUnionMutationDefinitions
             filePath
             [ MutationCategory.Custom ]
     candidates
     |> List.head
-    |> Sabota.Files.applyMutationWithIO ioMock.InMemoryFileSystem.IO
+    |> Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     candidates
@@ -556,16 +561,16 @@ let ``24. when a generated union mutation is applied at an external use site, tu
 
     // Act
     let summary =
-        Sabota.Discovery.discoverAllMutationsWithIO
+        Sabota.Discovery.discoverAllMutations
             ioMock.InMemoryFileSystem.IO
             Stub.CustomExternalPayloadUnionMutationDefinitions
             files
             [ MutationCategory.Custom ]
     let discoveredUnionCases =
         files
-        |> Sabota.UnionDiscovery.discoverUnionCasesWithIO ioMock.InMemoryFileSystem.IO
+        |> Sabota.UnionDiscovery.discoverUnionCases ioMock.InMemoryFileSystem.IO
     let candidates =
-        Sabota.Discovery.getUnionCasesCandidatesWithIO
+        Sabota.Discovery.getUnionCasesCandidates
             ioMock.InMemoryFileSystem.IO
             Stub.CustomExternalPayloadUnionMutationDefinitions
             discoveredUnionCases
@@ -573,7 +578,7 @@ let ``24. when a generated union mutation is applied at an external use site, tu
             [ MutationCategory.Custom ]
     candidates
     |> List.head
-    |> Sabota.Files.applyMutationWithIO ioMock.InMemoryFileSystem.IO
+    |> Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     Assert.Equal(1, summary.TotalMutations)
@@ -599,13 +604,13 @@ let ``25. when a generated mutation matches a DU declaration, only executable us
 
     // Act
     let candidates =
-        Sabota.Discovery.discoverMutationsForFileWithIO
+        Sabota.Discovery.discoverMutationsForFile
             ioMock.InMemoryFileSystem.IO
             Stub.CustomNoOpUnionMutationDefinitions
             filePath
             [ MutationCategory.Custom ]
     candidates
-    |> List.iter (Sabota.Files.applyMutationWithIO ioMock.InMemoryFileSystem.IO)
+    |> List.iter (Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO)
 
     // Assert
     candidates
@@ -632,7 +637,7 @@ let ``26. when a generated replacement belongs to another union, the original ca
     // Act
     let discoveredUnionCases =
         files
-        |> Sabota.UnionDiscovery.discoverUnionCasesWithIO ioMock.InMemoryFileSystem.IO
+        |> Sabota.UnionDiscovery.discoverUnionCases ioMock.InMemoryFileSystem.IO
     let parsedInput = Sabota.CompilerDiagnostics.parseFile filePath source |> _.ParseTree
     
     Sabota.Visitor.findMutationCandidatesWithSource
@@ -665,7 +670,7 @@ let ``27. when a custom label does not follow the generated convention, a cross-
     // Act
     let discoveredUnionCases =
         files
-        |> Sabota.UnionDiscovery.discoverUnionCasesWithIO ioMock.InMemoryFileSystem.IO
+        |> Sabota.UnionDiscovery.discoverUnionCases ioMock.InMemoryFileSystem.IO
     let parsedInput = Sabota.CompilerDiagnostics.parseFile filePath source |> _.ParseTree
 
     Sabota.Visitor.findMutationCandidatesWithSource
@@ -689,14 +694,14 @@ let ``28. when generated mutation names repeat across modules, the scoped mutati
 
     // Act
     let candidates =
-        Sabota.Discovery.discoverMutationsForFileWithIO
+        Sabota.Discovery.discoverMutationsForFile
             ioMock.InMemoryFileSystem.IO
             Stub.CustomScopedUnionMutationDefinitions
             filePath
             [ MutationCategory.Custom ]
     candidates
     |> List.head
-    |> Sabota.Files.applyMutationWithIO ioMock.InMemoryFileSystem.IO
+    |> Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     candidates
@@ -729,14 +734,14 @@ let ``29. when a custom union case appears in a match pattern, the case label is
 
     // Act
     let candidates =
-        Sabota.Discovery.discoverMutationsForFileWithIO
+        Sabota.Discovery.discoverMutationsForFile
             ioMock.InMemoryFileSystem.IO
             mutations
             filePath
             [ MutationCategory.Custom ]
     candidates
     |> List.head
-    |> Sabota.Files.applyMutationWithIO ioMock.InMemoryFileSystem.IO
+    |> Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     candidates
@@ -770,14 +775,14 @@ let ``30. when a legacy unqualified case name is ambiguous, compatible same-unio
 
     // Act
     let candidates =
-        Sabota.Discovery.discoverMutationsForFileWithIO
+        Sabota.Discovery.discoverMutationsForFile
             ioMock.InMemoryFileSystem.IO
             mutations
             filePath
             [ MutationCategory.Custom ]
     candidates
     |> List.head
-    |> Sabota.Files.applyMutationWithIO ioMock.InMemoryFileSystem.IO
+    |> Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     candidates
@@ -813,14 +818,14 @@ let ``31. when a qualified custom case name is used unqualified, only its module
 
     // Act
     let candidates =
-        Sabota.Discovery.discoverMutationsForFileWithIO
+        Sabota.Discovery.discoverMutationsForFile
             ioMock.InMemoryFileSystem.IO
             mutations
             filePath
             [ MutationCategory.Custom ]
     candidates
     |> List.head
-    |> Sabota.Files.applyMutationWithIO ioMock.InMemoryFileSystem.IO
+    |> Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     candidates
@@ -857,7 +862,7 @@ let ``32. a qualified case from another union is not a custom mutation candidate
     let mutations = Map.ofList [ mutationName, mutationDefinition ]
 
     // Act
-    Sabota.Discovery.discoverMutationsForFileWithIO
+    Sabota.Discovery.discoverMutationsForFile
         ioMock.InMemoryFileSystem.IO
         mutations
         filePath
@@ -889,7 +894,7 @@ let ``33. an ambiguous unqualified case in another union's match is not a custom
     let mutations = Map.ofList [ mutationName, mutationDefinition ]
 
     // Act
-    Sabota.Discovery.discoverMutationsForFileWithIO
+    Sabota.Discovery.discoverMutationsForFile
         ioMock.InMemoryFileSystem.IO
         mutations
         filePath
@@ -922,14 +927,14 @@ let ``34. a qualified custom case replacement is shortened inside an Ok expressi
 
     // Act
     let candidates =
-        Sabota.Discovery.discoverMutationsForFileWithIO
+        Sabota.Discovery.discoverMutationsForFile
             ioMock.InMemoryFileSystem.IO
             mutations
             filePath
             [ MutationCategory.Custom ]
     candidates
     |> List.head
-    |> Sabota.Files.applyMutationWithIO ioMock.InMemoryFileSystem.IO
+    |> Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     candidates
@@ -972,9 +977,9 @@ let ``35. custom candidate resolves its DU identity when configured case names a
     // Act
     let discoveredUnionCases =
         [ filePath ]
-        |> Sabota.UnionDiscovery.discoverUnionCasesWithIO ioMock.InMemoryFileSystem.IO
+        |> Sabota.UnionDiscovery.discoverUnionCases ioMock.InMemoryFileSystem.IO
     let candidates =
-        Sabota.Discovery.getUnionCasesCandidatesWithIO
+        Sabota.Discovery.getUnionCasesCandidates
             ioMock.InMemoryFileSystem.IO
             mutations
             discoveredUnionCases

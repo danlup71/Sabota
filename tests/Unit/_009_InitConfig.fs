@@ -39,12 +39,12 @@ let ``03. when initialization creates a config without discovered unions, all de
     // Act
     []
     |> discoverCustomMutations
-    |> createOrUpdateConfigWithIO io
+    |> createOrUpdateConfig io
     |> TestApp.Assert_ConfigCreated
     |> ignore
 
     // Assert
-    let config = defaultConfigPathWithIO io |> loadConfigWithIO io
+    let config = defaultConfigPath io |> loadConfig io
     Assert.Equal(defaultParallelization, config.Parallelization)
     Assert.Equal(defaultParallelCores, config.Cores)
 
@@ -165,18 +165,18 @@ let ``09. when init discovers a five-case union, only matching payloads are repl
         |> TestApp.ParseCommandLine
         |> parseArgs
         |> TestApp.Assert_ParseResult_IsInit()
-    let files = discoverInitFilesWithIO io parsedArgs
+    let files = discoverInitFiles io parsedArgs
 
     // Act
     files
     |> TestApp.Assert_DiscoveredUnionCases_Equal io Stub.InitDiscoveredUnionCases
     |> discoverCustomMutations
-    |> createOrUpdateConfigWithIO io
+    |> createOrUpdateConfig io
     |> TestApp.Assert_ConfigCreated
     |> ignore
 
     // Assert
-    let configPath = defaultConfigPathWithIO io
+    let configPath = defaultConfigPath io
     configPath
     |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal io Stub.InitDiscoveredUnionMutations
     |> ignore
@@ -197,7 +197,7 @@ let ``10. when init discovers union cases in an existing config, custom mutation
     // Arrange
     let ioMock = IoMock.Create()
     let io = ioMock.InMemoryFileSystem.IO
-    let configPath = defaultConfigPathWithIO io
+    let configPath = defaultConfigPath io
     io.File.WriteAllText configPath Stub.InitExistingConfigJson
     let sourceFile = io.Path.Combine (io.Directory.GetCurrentDirectory()) Stub.TestFsName
     io.File.WriteAllText sourceFile Stub.InitDiscoveredUnionSource
@@ -209,7 +209,7 @@ let ``10. when init discovers union cases in an existing config, custom mutation
     // Act
     discoveredUnionCases
     |> discoverCustomMutations
-    |> createOrUpdateConfigWithIO io
+    |> createOrUpdateConfig io
     |> TestApp.Assert_ConfigNotCreated
     |> ignore
 
@@ -224,13 +224,13 @@ let ``11. when no union cases are available, existing custom mutations are clear
     // Arrange
     let ioMock = IoMock.Create()
     let io = ioMock.InMemoryFileSystem.IO
-    let configPath = defaultConfigPathWithIO io
+    let configPath = defaultConfigPath io
     io.File.WriteAllText configPath Stub.InitExistingConfigJson
 
     // Act
     []
     |> discoverCustomMutations
-    |> createOrUpdateConfigWithIO io
+    |> createOrUpdateConfig io
     |> TestApp.Assert_ConfigNotCreated
     |> ignore
 
@@ -255,12 +255,12 @@ let ``12. when init finds the same case label in different unions, generated mut
     // Act
     discoveredUnionCases
     |> discoverCustomMutations
-    |> createOrUpdateConfigWithIO io
+    |> createOrUpdateConfig io
     |> TestApp.Assert_ConfigCreated
     |> ignore
 
     // Assert
-    defaultConfigPathWithIO io
+    defaultConfigPath io
     |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal io Stub.InitDuplicateCaseUnionMutations
     |> ignore
 
@@ -269,7 +269,7 @@ let ``13. when selected files contain no union cases, existing custom mutations 
     // Arrange
     let ioMock = IoMock.Create()
     let io = ioMock.InMemoryFileSystem.IO
-    let configPath = defaultConfigPathWithIO io
+    let configPath = defaultConfigPath io
     io.File.WriteAllText configPath Stub.InitExistingConfigJson
     let sourceFile = io.Path.Combine (io.Directory.GetCurrentDirectory()) Stub.TestFsName
     io.File.WriteAllText sourceFile "let answer = 42"
@@ -280,7 +280,7 @@ let ``13. when selected files contain no union cases, existing custom mutations 
     // Act
     discoveredUnionCases
     |> discoverCustomMutations
-    |> createOrUpdateConfigWithIO io
+    |> createOrUpdateConfig io
     |> TestApp.Assert_ConfigNotCreated
     |> ignore
 
@@ -304,12 +304,12 @@ let ``14. when init finds same-named unions in different modules, generated muta
     // Act
     discoveredUnionCases
     |> discoverCustomMutations
-    |> createOrUpdateConfigWithIO io
+    |> createOrUpdateConfig io
     |> TestApp.Assert_ConfigCreated
     |> ignore
 
     // Assert
-    defaultConfigPathWithIO io
+    defaultConfigPath io
     |> TestApp.Assert_ConfigFile_CustomMutationValues_Equal io Stub.InitScopedUnionMutations
     |> ignore
 

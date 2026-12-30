@@ -116,7 +116,7 @@ let ``10. when specified files do not exist, validation fails`` () =
     // Arrange
     let ioMock = IoMock.Create()
     // Act
-    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO "C:\\nonexistent\\test.fsproj" "C:\\nonexistent\\solution" (Files ["C:\\nonexistent\\file.fs"])
+    TestApp.Validate ioMock.InMemoryFileSystem.IO "C:\\nonexistent\\test.fsproj" "C:\\nonexistent\\solution" (Files ["C:\\nonexistent\\file.fs"])
     // Assert
     |> TestApp.Assert_ValidateError_Contains "not found"
 
@@ -129,7 +129,7 @@ let ``11. when specified files exist, validation passes`` () =
         |> IoMock.AddDirectory Stub.TestSourceDirectory
         |> IoMock.AddFileToPrj "<Project/>" [| "let x = 1" |]
     // Act
-    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Files [ioMock.File[0]])
+    TestApp.Validate ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Files [ioMock.File[0]])
     // Assert
     |> TestApp.Assert_MinimalRequirementsMet()
 
@@ -142,7 +142,7 @@ let ``12. when a file has wrong extension, validation requires .fs`` () =
         |> IoMock.AddDirectory Stub.TestSourceDirectory
         |> IoMock.AddFileToPrj "<Project/>" [| "let x = 1" |]
     // Act
-    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Files [ioMock.File[0]])
+    TestApp.Validate ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Files [ioMock.File[0]])
     // Assert
     |> TestApp.Assert_ValidateError_Contains ".fs"
 
@@ -155,7 +155,7 @@ let ``13. when test project has wrong extension, validation requires .fsproj`` (
         |> IoMock.AddDirectory Stub.TestSourceDirectory
         |> IoMock.AddFileToPrj "<Project/>" [| "let x = 1" |]
     // Act
-    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Files [ioMock.File[0]])
+    TestApp.Validate ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Files [ioMock.File[0]])
     // Assert
     |> TestApp.Assert_ValidateError_Contains ".fsproj"
 
@@ -168,7 +168,7 @@ let ``14. when specified directory exists, validation passes`` () =
         |> IoMock.AddDirectory Stub.TestSourceDirectory
         |> IoMock.AddFileToPrj "<Project/>" [||]
     // Act
-    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Directories [Stub.TestSourceDirectory])
+    TestApp.Validate ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Directories [Stub.TestSourceDirectory])
     // Assert
     |> TestApp.Assert_MinimalRequirementsMet()
 
@@ -181,7 +181,7 @@ let ``15. when specified directory does not exist, validation fails`` () =
         |> IoMock.AddDirectory Stub.TestSourceDirectory
         |> IoMock.AddFileToPrj "<Project/>" [||]
     // Act
-    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Directories [Stub.NonExistentDirName])
+    TestApp.Validate ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Directories [Stub.NonExistentDirName])
     // Assert
     |> TestApp.Assert_ValidateError_Contains "Directory not found"
 
@@ -239,7 +239,7 @@ let ``20. when specified paths are missing, validation reports them as not found
     // Arrange
     let ioMock = IoMock.Create()
     // Act
-    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO "C:\\no\\test.fsproj" "C:\\no\\solution" (Files ["C:\\no\\file.fs"])
+    TestApp.Validate ioMock.InMemoryFileSystem.IO "C:\\no\\test.fsproj" "C:\\no\\solution" (Files ["C:\\no\\file.fs"])
     // Assert
     |> TestApp.Assert_ValidateError_Contains "not found"
 
@@ -274,7 +274,7 @@ let ``23. when multiple files are specified, all must exist`` () =
         |> IoMock.AddDirectory Stub.TestSourceDirectory
         |> IoMock.AddFileToPrj Stub.TestProjectContent [| ""; "" |]
     // Act
-    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Files (ioMock.File |> Array.toList))
+    TestApp.Validate ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Files (ioMock.File |> Array.toList))
     // Assert
     |> TestApp.Assert_MinimalRequirementsMet()
 
@@ -287,7 +287,7 @@ let ``24. when one file in a list does not exist, validation fails`` () =
         |> IoMock.AddDirectory Stub.TestSourceDirectory
         |> IoMock.AddFileToPrj Stub.TestProjectContent [| "" |]
     // Act
-    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Files [ioMock.File[0]; Stub.NonExistentFsName])
+    TestApp.Validate ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Files [ioMock.File[0]; Stub.NonExistentFsName])
     // Assert
     |> TestApp.Assert_ValidateError_Contains "File not found"
 
@@ -300,7 +300,7 @@ let ``25. when one file in a list has wrong extension, validation fails`` () =
         |> IoMock.AddDirectory Stub.TestSourceDirectory
         |> IoMock.AddFileToPrj Stub.TestProjectContent [| ""; "" |]
     // Act
-    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Files (ioMock.File |> Array.toList))
+    TestApp.Validate ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Files (ioMock.File |> Array.toList))
     // Assert
     |> TestApp.Assert_ValidateError_Contains ".fs"
 
@@ -373,7 +373,7 @@ let ``31. when multiple directories exist, validation passes`` () =
         |> IoMock.AddDirectory Stub.Dir2Name
         |> IoMock.AddFileToPrj Stub.TestProjectContent [||]
     // Act
-    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Directories [Stub.Dir1Name; Stub.Dir2Name])
+    TestApp.Validate ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Directories [Stub.Dir1Name; Stub.Dir2Name])
     // Assert
     |> TestApp.Assert_MinimalRequirementsMet()
 
@@ -387,7 +387,7 @@ let ``32. when one directory in a list does not exist, validation fails`` () =
         |> IoMock.AddDirectory Stub.Dir1Name
         |> IoMock.AddFileToPrj Stub.TestProjectContent [||]
     // Act
-    TestApp.ValidateWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Directories [Stub.Dir1Name; Stub.NonExistentDirName])
+    TestApp.Validate ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestSourceDirectory (Directories [Stub.Dir1Name; Stub.NonExistentDirName])
     // Assert
     |> TestApp.Assert_ValidateError_Contains "Directory not found"
 
@@ -405,7 +405,7 @@ let ``33. when searching a directory tree, .fs files in nested folders are found
     io.File.WriteAllText (io.Path.Combine nestedSubDir "deep.fs") "let x = 1"
     io.File.WriteAllText (io.Path.Combine subDir "readme.txt") "content"
     // Act
-    Sabota.Files.discoverFilesWithIO io (Directories [srcDir])
+    Sabota.Files.discoverFiles io (Directories [srcDir])
     // Assert
     |> TestApp.Assert_FileCount 3
     |> TestApp.Assert_FileNamesContain ["top.fs"; "mid.fs"; "deep.fs"]
@@ -427,7 +427,7 @@ let ``34. when searching multiple directory trees, all .fs files are collected``
     io.File.WriteAllText (io.Path.Combine project2 "core.fs") "let x = 1"
     io.File.WriteAllText (io.Path.Combine project2Library "helper.fs") "let x = 1"
     // Act
-    Sabota.Files.discoverFilesWithIO io (Directories [project1; project2])
+    Sabota.Files.discoverFiles io (Directories [project1; project2])
     // Assert
     |> TestApp.Assert_FileCount 4
     |> TestApp.Assert_FileNamesContain ["main.fs"; "util.fs"; "core.fs"; "helper.fs"]
@@ -484,7 +484,7 @@ let ``38. when -config flag points to a custom config file, that config is loade
         "}"
     ioMock.InMemoryFileSystem.AddFile customConfigPath json
     // Act
-    let config = Sabota.Config.loadConfigWithIO ioMock.InMemoryFileSystem.IO customConfigPath
+    let config = Sabota.Config.loadConfig ioMock.InMemoryFileSystem.IO customConfigPath
     // Assert
     Assert.EndsWith("custom_test.fsproj", config.TestProject)
     Assert.EndsWith("custom_solution", config.SolutionRoot)

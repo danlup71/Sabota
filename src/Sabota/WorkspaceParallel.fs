@@ -156,7 +156,7 @@ let private runCategoryWorkers (io: IO) (progressRegistry: ProgressRegistry) (wo
             try
                 runBuildThenTestStages buildWorkerCount testWorkerCount workItems buildCategory testCategory
             finally
-                categoryFolders |> Array.iter (deleteWorkFolderWithIO io)
+                categoryFolders |> Array.iter (deleteWorkFolder io)
         with error ->
             let completedCollectors = categoryCollectors |> Array.choose id |> Array.toList
             let mergedCollectors = instrumentMergeTimingCollectors completedCollectors
@@ -173,8 +173,8 @@ let private runCategoryWorkers (io: IO) (progressRegistry: ProgressRegistry) (wo
         |> List.sortBy fst
         |> List.collect snd)
 
-let runMutationAnalysisWithIO (io: IO) (progressRegistry: ProgressRegistry) (stopProgressRenderer: unit -> unit) (workspace: Workspace) : Result<RunResult, MultiError> =
-    let analysisRun = beginMutationAnalysisWithIO io workspace
+let runMutationAnalysis (io: IO) (progressRegistry: ProgressRegistry) (stopProgressRenderer: unit -> unit) (workspace: Workspace) : Result<RunResult, MultiError> =
+    let analysisRun = beginMutationAnalysis io workspace
 
     try
         let mutationResults =
@@ -187,11 +187,11 @@ let runMutationAnalysisWithIO (io: IO) (progressRegistry: ProgressRegistry) (sto
                 finally
                     stopProgressRenderer ()
 
-        finishMutationAnalysisWithIO io workspace analysisRun mutationResults
+        finishMutationAnalysis io workspace analysisRun mutationResults
     with _ ->
         try
             stopProgressRenderer ()
         finally
-            deleteWorkFolderWithIO io workspace.Folder
+            deleteWorkFolder io workspace.Folder
 
         reraise ()

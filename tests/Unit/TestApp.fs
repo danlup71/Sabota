@@ -58,7 +58,7 @@ type TestApp =
 
         let skipWhitespace pos =
             let mutable p = pos
-            while p < len && System.Char.IsWhiteSpace line.[p] do
+            while p < len && Char.IsWhiteSpace line[p] do
                 p <- p + 1
             p
 
@@ -66,22 +66,22 @@ type TestApp =
             if pos >= len then
                 (sb.ToString(), pos)
             else
-                match line.[pos] with
+                match line[pos] with
                 | '"' ->
-                    if pos + 1 < len && line.[pos + 1] = '"' then
+                    if pos + 1 < len && line[pos + 1] = '"' then
                         sb.Append('"') |> ignore
                         parseQuoted (pos + 2) sb
                     else
                         (sb.ToString(), pos + 1)  // skip closing quote
                 | _ ->
-                    sb.Append(line.[pos]) |> ignore
+                    sb.Append(line[pos]) |> ignore
                     parseQuoted (pos + 1) sb
 
         let rec parseUnquoted (pos : int) (sb : System.Text.StringBuilder) : string * int =
-            if pos >= len || System.Char.IsWhiteSpace line.[pos] then
+            if pos >= len || Char.IsWhiteSpace line[pos] then
                 (sb.ToString(), pos)
             else
-                sb.Append(line.[pos]) |> ignore
+                sb.Append(line[pos]) |> ignore
                 parseUnquoted (pos + 1) sb
 
         let rec loop pos =
@@ -90,8 +90,8 @@ type TestApp =
                 let pos = skipWhitespace pos
                 if pos >= len then ()
                 else
-                    let (token, nextPos) =
-                        if line.[pos] = '"' then
+                    let token, nextPos =
+                        if line[pos] = '"' then
                             parseQuoted (pos + 1) (System.Text.StringBuilder())
                         else
                             parseUnquoted pos (System.Text.StringBuilder())
@@ -264,7 +264,7 @@ type TestApp =
     /// Returns a function ParsedArgs -> ParsedArgs for pipeline chaining.
     static member Assert_InitDiscoveryFiles_Equal (io : Sabota.Types.IO.IO) (expected : string list) : ParsedArgs -> ParsedArgs =
         fun parsed ->
-            let actual = discoverInitFilesWithIO io parsed
+            let actual = discoverInitFiles io parsed
             Assert.Equal<string list>(List.sort expected, List.sort actual)
             parsed
 
@@ -272,7 +272,7 @@ type TestApp =
     /// Returns a function string list -> DiscoveredUnionCase list for pipeline chaining.
     static member Assert_DiscoveredUnionCases_Equal (io : Sabota.Types.IO.IO) (expected : DiscoveredUnionCase list) : string list -> DiscoveredUnionCase list =
         fun files ->
-            let actual = discoverUnionCasesWithIO io files
+            let actual = discoverUnionCases io files
             Assert.Equal<DiscoveredUnionCase list>(expected, actual)
             actual
 
@@ -361,21 +361,12 @@ type TestApp =
             | Version ->
                 Assert.Fail("Expected Ok, got Version")
 
-    /// Wrapper that calls checkPaths and converts the Result back to ParseResult for test compatibility.
-    /// Returns a function that takes no additional arguments (curried from checkPaths' parameters).
-    static member Validate(testProject : string) (solutionRoot : string) (target : FileTarget) : ParseResult =
-        let result = validatePaths testProject solutionRoot target
-        match result with
-        | Result.Ok v -> Ok v
-        | Result.Error (Sabota.MultiError.ValidationError msg) -> Error msg
-        | Result.Error _ -> Error "Unexpected error"
-
     /// Validate paths through the supplied IO implementation and convert the result for test assertions.
-    static member ValidateWithIO (io : Sabota.Types.IO.IO) (testProject : string) (solutionRoot : string) (target : FileTarget) : ParseResult =
-        let result = validatePathsWithIO io testProject solutionRoot target
+    static member Validate (io : Sabota.Types.IO.IO) (testProject : string) (solutionRoot : string) (target : FileTarget) : ParseResult =
+        let result = validatePaths io testProject solutionRoot target
         match result with
         | Result.Ok v -> Ok v
-        | Result.Error (Sabota.MultiError.ValidationError msg) -> Error msg
+        | Result.Error (ValidationError msg) -> Error msg
         | Result.Error _ -> Error "Unexpected error"
 
     /// Assert that a validate result is an Error containing the expected message substring.
@@ -801,7 +792,7 @@ type TestApp =
               RawText = $"{sourceMap.File}({line},{column}): error FS0001: Test diagnostic." }
 
         let attribution =
-            Sabota.Diagnostic.attributeCompilerDiagnostic Environment.CurrentDirectory [ sourceMap ] diagnostic
+            Sabota.Diagnostic.attributeCompilerDiagnostic Sabota.Types.IO.io Environment.CurrentDirectory [ sourceMap ] diagnostic
 
         Assert.Equal(expectedAttribution, attribution)
 
@@ -992,17 +983,15 @@ type TestApp =
 
     /// Generate the enriched mutation of the requested kind from source text.
     static member GenerateMutation (source : string) (file : string) (mutationKind : MutationKind) : Mutation =
-        source
-        |> TestApp.parseSource
-        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories file
+        let parsedInput = TestApp.parseSource source
+        Sabota.Visitor.findMutationCandidatesWithSource [] Map.empty Stub.AllMutationCategories file source parsedInput
         |> List.find (fun candidate -> candidate.Kind = mutationKind)
         |> Sabota.MuationDefinitions.enrich Map.empty
 
     /// Generate enriched mutations of the requested kinds from source text.
     static member GenerateMutations (source : string) (file : string) (mutationKinds : MutationKind list) : Mutation list =
-        source
-        |> TestApp.parseSource
-        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories file
+        let parsedInput = TestApp.parseSource source
+        Sabota.Visitor.findMutationCandidatesWithSource [] Map.empty Stub.AllMutationCategories file source parsedInput
         |> List.filter (fun candidate -> List.contains candidate.Kind mutationKinds)
         |> List.map (Sabota.MuationDefinitions.enrich Map.empty)
 
@@ -1014,9 +1003,8 @@ type TestApp =
         (operatorText : string)
         : string =
         let candidate =
-            source
-            |> TestApp.parseSource
-            |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs"
+            let parsedInput = TestApp.parseSource source
+            Sabota.Visitor.findMutationCandidatesWithSource [] Map.empty Stub.AllMutationCategories "test.fs" source parsedInput
             |> List.find (fun candidate -> candidate.Kind = BuiltIn kind)
 
         Assert.Equal(operatorText, sourceSlice source candidate.Range)
@@ -1035,13 +1023,14 @@ type TestApp =
 
     /// Generate custom mutations from definitions and union-case source files.
     static member GenerateCustomMutations
+        (io : Sabota.Types.IO.IO)
         (definitions : Map<string, MutationDefinition>)
         (unionCaseFiles : string list)
         (sourceFile : string)
         (allowedCategories : MutationCategory list)
         : Mutation list =
-        let unionCases = Sabota.UnionDiscovery.discoverUnionCases unionCaseFiles
-        Sabota.Discovery.getUnionCasesCandidates definitions unionCases sourceFile allowedCategories
+        let unionCases = discoverUnionCases io unionCaseFiles
+        Sabota.Discovery.getUnionCasesCandidates io definitions unionCases sourceFile allowedCategories
 
     /// Assert that a file's content contains the expected substring.
     /// Returns a function string -> string for pipeline chaining (string is the file path).
@@ -1121,7 +1110,8 @@ type TestApp =
         let baseDir = TestApp.CreateSimulatedBaseDir()
         let filePath = TestApp.CreateFileWithContent(baseDir, "test.fs", source)
         let parsed = TestApp.parseSource source
-        let candidates = Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories filePath parsed
+        let candidates =
+            Sabota.Visitor.findMutationCandidatesWithSource [] Map.empty Stub.AllMutationCategories filePath source parsed
         let candidate = candidates |> List.find (fun c -> c.Kind = BuiltIn kind)
         let enriched = Sabota.MuationDefinitions.enrich Map.empty candidate
         (baseDir, filePath, enriched)
@@ -1197,7 +1187,7 @@ type TestApp =
 
     /// Assert that config loading fails and return the thrown error.
     static member Assert_ConfigLoad_Fails (io : Sabota.Types.IO.IO) (configPath : string) : exn =
-        Assert.Throws<Sabota.ConfigJson.ConfigLoadException>(fun () -> Sabota.Config.loadConfigWithIO io configPath |> ignore)
+        Assert.Throws<Sabota.ConfigJson.ConfigLoadException>(fun () -> Sabota.Config.loadConfig io configPath |> ignore)
 
     /// Assert that a config loading error contains the expected text.
     /// Returns the error for pipeline chaining.
@@ -1313,7 +1303,7 @@ type TestApp =
 
     /// Assert that a ConfigDefaults record has the expected custom mutation definitions.
     /// Returns a function ConfigDefaults -> ConfigDefaults for pipeline chaining.
-    static member Assert_Config_CustomMutations_Equals (expected : Map<string, Sabota.MutationTypes.MutationDefinition>) : ConfigDefaults -> ConfigDefaults =
+    static member Assert_Config_CustomMutations_Equals (expected : Map<string, MutationDefinition>) : ConfigDefaults -> ConfigDefaults =
         fun config ->
             Assert.True((expected = config.CustomMutations), "Custom mutation definitions did not match")
             config
@@ -1516,7 +1506,7 @@ type TestApp =
 
     /// Create a JSON config file with the specified fields and return its path.
     /// Returns the full path to the created config file.
-    static member CreateConfigFile(io : Sabota.Types.IO.IO, baseDir : string, fileName : string, testProject : string, solutionRoot : string, file : string option, directory : string option, categories : (string * bool) list, ?customMutations : (string * bool * Sabota.MutationTypes.MutationDefinition) list, ?timeoutSeconds : int, ?parallelization : bool, ?cores : int) : string =
+    static member CreateConfigFile(io : Sabota.Types.IO.IO, baseDir : string, fileName : string, testProject : string, solutionRoot : string, file : string option, directory : string option, categories : (string * bool) list, ?customMutations : (string * bool * MutationDefinition) list, ?timeoutSeconds : int, ?parallelization : bool, ?cores : int) : string =
         let escape = TestApp.escapeJsonString
         let categoriesJson =
             categories

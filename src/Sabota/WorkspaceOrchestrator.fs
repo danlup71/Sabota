@@ -18,16 +18,16 @@ let executionModeForConfig (config: ConfigDefaults) =
     else
         WorkspaceExecutionMode.Serial
 
-let runSerialWithIO (io: IO) (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (stopProgressRenderer: unit -> unit) (workspace: Workspace) : Result<RunResult, MultiError> =
-    Sabota.Workspace.runMutationAnalysisWithIO io progressRegistry workspaceId stopProgressRenderer workspace
+let runSerial (io: IO) (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (stopProgressRenderer: unit -> unit) (workspace: Workspace) : Result<RunResult, MultiError> =
+    Sabota.Workspace.runMutationAnalysis io progressRegistry workspaceId stopProgressRenderer workspace
 
-let runParallelWithIO (io: IO) (progressRegistry: ProgressRegistry) (stopProgressRenderer: unit -> unit) (workspace: Workspace) : Result<RunResult, MultiError> =
-    Sabota.WorkspaceParallel.runMutationAnalysisWithIO io progressRegistry stopProgressRenderer workspace
+let runParallel (io: IO) (progressRegistry: ProgressRegistry) (stopProgressRenderer: unit -> unit) (workspace: Workspace) : Result<RunResult, MultiError> =
+    Sabota.WorkspaceParallel.runMutationAnalysis io progressRegistry stopProgressRenderer workspace
 
-let runWithIO (io: IO) (progressRegistry: ProgressRegistry) (stopProgressRenderer: unit -> unit) (workspace: Workspace) : Result<RunResult, MultiError> =
+let run (io: IO) (progressRegistry: ProgressRegistry) (stopProgressRenderer: unit -> unit) (workspace: Workspace) : Result<RunResult, MultiError> =
     match executionModeForConfig workspace.Config with
     | WorkspaceExecutionMode.Serial ->
         let workspaceId = WorkspaceId(Guid.NewGuid())
-        runSerialWithIO io progressRegistry workspaceId stopProgressRenderer workspace
+        runSerial io progressRegistry workspaceId stopProgressRenderer workspace
     | WorkspaceExecutionMode.Parallel ->
-        runParallelWithIO io progressRegistry stopProgressRenderer workspace
+        runParallel io progressRegistry stopProgressRenderer workspace

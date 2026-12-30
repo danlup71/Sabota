@@ -17,7 +17,7 @@ let failConfigLoad (message : string) : 'a =
     stdPrint $"%s{message}"
     raise (ConfigLoadException message)
 
-let deserializeConfigurationFileWithIO (io: IO) (path : string) : SabotaConfig =
+let deserializeConfigurationFile (io: IO) (path : string) : SabotaConfig =
     if not (io.File.Exists path) then
         failConfigLoad $"Config file not found at '{path}'. Please run 'sabota init' to create it."
     else
@@ -42,10 +42,7 @@ let deserializeConfigurationFileWithIO (io: IO) (path : string) : SabotaConfig =
         | :? IOException as error ->
             failConfigLoad $"Could not read config file at '{path}': {error.Message}"
 
-let deserializeConfigurationFile (path : string) : SabotaConfig =
-    deserializeConfigurationFileWithIO system path
-
-let updateCustomMutationsWithIO (io: IO) (path : string) (mutations : MutationDefinition list) : unit =
+let updateCustomMutations (io: IO) (path : string) (mutations : MutationDefinition list) : unit =
     let config = JsonNode.Parse(io.File.ReadAllText path).AsObject()
     let customMutations = JsonArray()
     config["customMutations"] <- customMutations
@@ -61,6 +58,3 @@ let updateCustomMutationsWithIO (io: IO) (path : string) (mutations : MutationDe
 
     let options = JsonSerializerOptions(WriteIndented = true)
     io.File.WriteAllText path (JsonSerializer.Serialize(config, options))
-
-let updateCustomMutations (path : string) (mutations : MutationDefinition list) : unit =
-    updateCustomMutationsWithIO system path mutations

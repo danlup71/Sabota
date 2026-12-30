@@ -58,7 +58,7 @@ let ``07. no-build mutation test failures are never classified as build failures
     let projectPath = ioMock.Project
     let classifyOutput output =
         let runProcess _ _ _ _ = ProcessExited(1, output, "")
-        testMutationWithoutBuildWithIO io None runProcess projectPath workingDirectory 30 "SABOTA_CUSTOM" 43 (
+        testMutationWithoutBuild io None runProcess projectPath workingDirectory 30 "SABOTA_CUSTOM" 43 (
             instrumentCreateTimeCollector ())
 
     // Act
@@ -86,7 +86,7 @@ let ``08. VSTest xUnit projects receive the supported RunSettings option`` () =
     // Act
     let runUnexpectedProcess _ _ = failwith "VSTest configuration should not require a process probe."
     let configuration =
-        resolveTestExecutionConfigurationWithIO io runUnexpectedProcess (fun _ -> None) projectPath workingDirectory 30
+        resolveTestExecutionConfiguration io runUnexpectedProcess (fun _ -> None) projectPath workingDirectory 30
 
     // Assert
     configuration
@@ -118,7 +118,7 @@ let ``09. MTP on .NET 11 receives the run-level failed-test limit`` () =
         sdkArguments <- startInfo.Arguments
         ProcessExited(0, "11.0.100", "")
     let configuration =
-        resolveTestExecutionConfigurationWithIO io getSdkVersion (fun _ -> None) projectPath workingDirectory 30
+        resolveTestExecutionConfiguration io getSdkVersion (fun _ -> None) projectPath workingDirectory 30
 
     // Assert
     Assert.Equal("--version", sdkArguments)
@@ -144,16 +144,16 @@ let ``10. unknown or failed test-runner detection disables fail-fast`` () =
     io.File.WriteAllText globalJsonPath """{"test":{"runner":"Microsoft.Testing.Platform"}}"""
     let runTimedOutSdkProbe _ _ = ProcessTimedOut("", "")
     let failedSdkConfiguration =
-        resolveTestExecutionConfigurationWithIO io runTimedOutSdkProbe (fun _ -> None) projectPath workingDirectory 30
+        resolveTestExecutionConfiguration io runTimedOutSdkProbe (fun _ -> None) projectPath workingDirectory 30
 
     io.File.WriteAllText globalJsonPath """{"test":{"runner":"UnknownRunner"}}"""
     let runUnexpectedProcess _ _ = failwith "Unknown runner configuration should not require a process probe."
     let unknownRunnerConfiguration =
-        resolveTestExecutionConfigurationWithIO io runUnexpectedProcess (fun _ -> None) projectPath workingDirectory 30
+        resolveTestExecutionConfiguration io runUnexpectedProcess (fun _ -> None) projectPath workingDirectory 30
 
     io.File.WriteAllText globalJsonPath """{"test":{"runner":"VSTest"}}"""
     let vSTestWithoutXunitAdapter =
-        resolveTestExecutionConfigurationWithIO io runUnexpectedProcess (fun _ -> None) projectPath workingDirectory 30
+        resolveTestExecutionConfiguration io runUnexpectedProcess (fun _ -> None) projectPath workingDirectory 30
 
     io.File.WriteAllText globalJsonPath """{"test":{"runner":"Microsoft.Testing.Platform"}}"""
     io.File.WriteAllText
@@ -161,7 +161,7 @@ let ``10. unknown or failed test-runner detection disables fail-fast`` () =
         """{"libraries":{"Microsoft.Testing.Platform/2.3.0":{"type":"package"}}}"""
     let runSupportedSdkProbe _ _ = ProcessExited(0, "11.0.100", "")
     let unsupportedMtpVersion =
-        resolveTestExecutionConfigurationWithIO io runSupportedSdkProbe (fun _ -> None) projectPath workingDirectory 30
+        resolveTestExecutionConfiguration io runSupportedSdkProbe (fun _ -> None) projectPath workingDirectory 30
 
     // Assert
     failedSdkConfiguration |> TestApp.Assert_Option_Equal None |> ignore
@@ -190,11 +190,11 @@ let ``11. .NET 11 runner override selects MTP and unknown overrides use global j
     let getEnvironmentVariable name =
         if name = "DOTNET_TEST_RUNNER" then Some "Microsoft.Testing.Platform" else None
     let mtpOverride =
-        resolveTestExecutionConfigurationWithIO io runSdkProbe getEnvironmentVariable projectPath workingDirectory 30
+        resolveTestExecutionConfiguration io runSdkProbe getEnvironmentVariable projectPath workingDirectory 30
     let getUnknownOverride name =
         if name = "DOTNET_TEST_RUNNER" then Some "unknown" else None
     let unknownOverride =
-        resolveTestExecutionConfigurationWithIO io runSdkProbe getUnknownOverride projectPath workingDirectory 30
+        resolveTestExecutionConfiguration io runSdkProbe getUnknownOverride projectPath workingDirectory 30
 
     // Assert
     mtpOverride
@@ -223,7 +223,7 @@ let ``12. mutation test command places configured arguments on the correct side 
             arguments <- startInfo.Arguments
             ProcessExited(0, "", "")
 
-        testMutationWithoutBuildWithIO io configuration runProcess projectPath workingDirectory 30 "SABOTA_CUSTOM" 43 (
+        testMutationWithoutBuild io configuration runProcess projectPath workingDirectory 30 "SABOTA_CUSTOM" 43 (
             instrumentCreateTimeCollector ())
         |> ignore
         arguments
@@ -263,7 +263,7 @@ let ``13. worktree global json preserves the configured test runner`` () =
     io.File.WriteAllText sourceGlobalJson globalJson
 
     // Act
-    copyGlobalJsonWithIO io sourceRoot workFolder
+    copyGlobalJson io sourceRoot workFolder
 
     // Assert
     let copiedGlobalJson = io.Path.Combine workFolder Stub.GlobalJsonFileName
@@ -302,7 +302,7 @@ let ``15. configured parallelization selects the matching console mode independe
                 TimeoutSeconds = timeoutSeconds
                 Parallelization = parallelization }
 
-        match createWorkspaceWithIO io config with
+        match createWorkspace io config with
         | Result.Ok _ -> Sabota.Console.printMessage ConsoleColor.Cyan message
         | Result.Error error -> Assert.Fail(sprintf "Workspace creation failed: %A" error)
 

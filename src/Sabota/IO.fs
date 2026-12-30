@@ -35,7 +35,7 @@ type IO =
       Directory: DirectoryOperations
       File: FileOperations }
 
-let system : IO =
+let io: IO =
     { Path =
         { Combine = fun first second -> Path.Combine(first, second)
           ChangeExtension = fun path extension -> Path.ChangeExtension(path, extension)

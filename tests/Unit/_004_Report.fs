@@ -199,7 +199,15 @@ let ``12. full pipeline generates MutationResult with previews`` () =
     """
     // Act
     let parsed = TestApp.parseSource source
-    let candidates = Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories Stub.TestFsName parsed |> List.map (enrich Map.empty)
+    let candidates =
+        Sabota.Visitor.findMutationCandidatesWithSource
+            []
+            Map.empty
+            Stub.AllMutationCategories
+            Stub.TestFsName
+            source
+            parsed
+        |> List.map (enrich Map.empty)
     let candidate = candidates |> List.find (fun c -> c.Kind = BuiltIn BuiltInMutation.TrueToFalse)
     let outcome = { Status = Survived; Interpretation = "Tests did not detect the change." }
 
@@ -312,7 +320,9 @@ let check x =
         0
 """
     let parsed = TestApp.parseSource source
-    let candidates = Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories "test.fs" parsed |> List.map (enrich Map.empty)
+    let candidates =
+        Sabota.Visitor.findMutationCandidatesWithSource [] Map.empty Stub.AllMutationCategories "test.fs" source parsed
+        |> List.map (enrich Map.empty)
 
     // Act
     let conditionToNot = candidates |> List.filter (fun c -> c.Kind = BuiltIn BuiltInMutation.ConditionToNotCondition)
@@ -370,7 +380,7 @@ let ``19. when a mutation times out, the report shows its status and treats it l
 
     // Act
     let reportPath =
-        generateHtmlReportToDirectoryWithIO
+        generateHtmlReportToDirectory
             ioMock.InMemoryFileSystem.IO
             Stub.TestWorkFolder
             results
@@ -397,7 +407,7 @@ let ``20. when a union case mutation is previewed, surrounding parentheses and p
     ioMock.InMemoryFileSystem.AddFile declarationFile Stub.CustomExternalPayloadUnionDeclarationSource
     let discoveredUnionCases =
         [ sourceFile; declarationFile ]
-        |> Sabota.UnionDiscovery.discoverUnionCasesWithIO ioMock.InMemoryFileSystem.IO
+        |> Sabota.UnionDiscovery.discoverUnionCases ioMock.InMemoryFileSystem.IO
     let candidate =
         Sabota.Visitor.findMutationCandidatesWithSource
             discoveredUnionCases
@@ -555,7 +565,7 @@ let ``25. html report groups results by original file and source location`` () =
     let orderedRows = [ "a.fs", 2; "a.fs", 10; "z.fs", 1; "z.fs", 8 ]
 
     // Act
-    generateHtmlReportToDirectoryWithIO
+    generateHtmlReportToDirectory
         ioMock.InMemoryFileSystem.IO
         Stub.TestWorkFolder
         results
@@ -591,7 +601,7 @@ let ``26. custom build failures render original previews and compiler diagnostic
               Interpretation = "Custom mutation failed to compile: Use.fs(1,20): error FS0039: Missing is not defined." }
 
     // Act
-    generateHtmlReportToDirectoryWithIO
+    generateHtmlReportToDirectory
         ioMock.InMemoryFileSystem.IO
         Stub.TestWorkFolder
         [ result ]

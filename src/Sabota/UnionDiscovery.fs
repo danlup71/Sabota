@@ -129,7 +129,7 @@ let unionCaseDeclarationRangesInParsedInput (parsedInput: ParsedInput) : range l
     | ParsedInput.SigFile _ -> []
 
 /// Discover discriminated-union cases declared in the selected F# source files.
-let discoverUnionCasesWithIO (io: IO) (files: string list) : DiscoveredUnionCase list =
+let discoverUnionCases (io: IO) (files: string list) : DiscoveredUnionCase list =
     files
     |> List.filter io.File.Exists
     |> List.collect (fun file ->
@@ -138,6 +138,3 @@ let discoverUnionCasesWithIO (io: IO) (files: string list) : DiscoveredUnionCase
         |> _.ParseTree
         |> discoverUnionCasesInParsedInput source)
     |> List.distinctBy _.Name
-
-let discoverUnionCases (files: string list) : DiscoveredUnionCase list =
-    discoverUnionCasesWithIO system files

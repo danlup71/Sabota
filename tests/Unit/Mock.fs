@@ -180,10 +180,10 @@ let createMutationBatchFile (file: string) (source: string) (allowedBuiltInCateg
         if List.contains MutationCategory.Arithmetic allowedBuiltInCategories then
             let ioMock = IoMock.Create()
             ioMock.InMemoryFileSystem.AddFile file source
-            discoverMutationsForFileWithIO ioMock.InMemoryFileSystem.IO Map.empty file allowedBuiltInCategories
+            discoverMutationsForFile ioMock.InMemoryFileSystem.IO Map.empty file allowedBuiltInCategories
         else
-            TestApp.parseSource source
-            |> Sabota.Visitor.findMutationCandidates Map.empty allowedBuiltInCategories file
+            let parsedInput = TestApp.parseSource source
+            Sabota.Visitor.findMutationCandidatesWithSource [] Map.empty allowedBuiltInCategories file source parsedInput
             |> List.map (enrich Map.empty)
 
     assignActivationIds [ { File = file; Source = source; Candidates = candidates } ]
@@ -265,7 +265,7 @@ type CustomRecoveryBuildCase =
     { ActiveRuntimeIndexes: int list
       Outcome: CustomRecoveryBuildOutcome }
 
-let private createCustomRecoveryTestWorkspaceWithIO
+let createCustomRecoveryTestWorkspace
     (io: Sabota.Types.IO.IO)
     (baseDir: string)
     (baseDirectory: string option)
@@ -289,7 +289,7 @@ let private createCustomRecoveryTestWorkspaceWithIO
           "</Project>"])
     io.File.WriteAllText caseFile "module Product\ntype Choice = | Alpha | Beta | Gamma"
     io.File.WriteAllText sourceFile source
-    copyDirectoryRecursiveWithIO io solutionRoot workSolutionDir
+    copyDirectoryRecursive io solutionRoot workSolutionDir
 
     let candidates =
         [ createCustomCandidate sourceFile source 1 "AlphaToMissing" "Alpha" "MissingAlpha"
@@ -305,15 +305,11 @@ let private createCustomRecoveryTestWorkspaceWithIO
       SourceFile = sourceFile
       BatchFiles = assignActivationIds [ { File = sourceFile; Source = source; Candidates = candidates } ] }
 
-let createCustomRecoveryTestWorkspace () =
-    let baseDir = TestApp.CreateSimulatedBaseDir()
-    createCustomRecoveryTestWorkspaceWithIO Sabota.Types.IO.system baseDir (Some baseDir)
-
 let createInMemoryCustomRecoveryTestWorkspace () =
     let ioMock = IoMock.Create()
     let io = ioMock.InMemoryFileSystem.IO
     let baseDir = io.Path.Combine (io.Path.GetTempPath()) "CustomRecovery"
-    createCustomRecoveryTestWorkspaceWithIO io baseDir None
+    createCustomRecoveryTestWorkspace io baseDir None
 
 let cleanCustomRecoveryTestWorkspace workspace =
     workspace.BaseDirectory |> Option.iter TestApp.CleanSimulatedEnvironment
@@ -396,7 +392,7 @@ let runScriptedSameSiteCustomRecovery (workspace: CustomRecoveryTestWorkspace) =
               { ActiveRuntimeIndexes = [ 3 ]; Outcome = CustomRecoveryBuildSucceeds } ]
 
     let result =
-        buildCustomMutationBatchUntilCompilesWithIO
+        buildCustomMutationBatchUntilCompiles
             workspace.IO
             buildBatch
             workspace.SolutionRoot

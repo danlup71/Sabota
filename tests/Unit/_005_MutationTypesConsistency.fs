@@ -100,9 +100,11 @@ let ``10. when a custom mutation kind matches a definition key, lookup returns i
 let ``11. when a custom candidate has a matching definition key, enrichment applies its definition`` () =
     // Arrange
     let kind = MutationKind.Custom Stub.CustomMutationKindName
-    
-    TestApp.parseSource "let flag = true"
-    |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories Stub.CustomFsName
+    let source = "let flag = true"
+
+    source
+    |> TestApp.parseSource
+    |> Sabota.Visitor.findMutationCandidatesWithSource [] Map.empty Stub.AllMutationCategories Stub.CustomFsName source
     |> List.head
     |> fun candidate -> { candidate with Kind = kind }
 

@@ -131,7 +131,7 @@ let ``10. when copying directory tree, bin and obj are skipped`` () =
               { RelativeDirectory = "src"; FileName = "Module.fs"; Content = "module" } ])
 
     // Act
-    copyDirectoryRecursiveWithIO ioMock.InMemoryFileSystem.IO directoryStructure.SourceDirectory directoryStructure.TargetDirectory
+    copyDirectoryRecursive ioMock.InMemoryFileSystem.IO directoryStructure.SourceDirectory directoryStructure.TargetDirectory
 
     // Assert
     directoryStructure.TargetDirectory
@@ -155,7 +155,7 @@ let ``11. when copying directory tree, debug and release are skipped`` () =
               { RelativeDirectory = "src"; FileName = "Module.fs"; Content = "module" } ])
 
     // Act
-    copyDirectoryRecursiveWithIO ioMock.InMemoryFileSystem.IO directoryStructure.SourceDirectory directoryStructure.TargetDirectory
+    copyDirectoryRecursive ioMock.InMemoryFileSystem.IO directoryStructure.SourceDirectory directoryStructure.TargetDirectory
 
     // Assert
     directoryStructure.TargetDirectory
@@ -179,7 +179,7 @@ let ``12. when copying directory tree, dot-prefixed directories are skipped`` ()
               { RelativeDirectory = "src"; FileName = "Module.fs"; Content = "module" } ])
 
     // Act
-    copyDirectoryRecursiveWithIO ioMock.InMemoryFileSystem.IO directoryStructure.SourceDirectory directoryStructure.TargetDirectory
+    copyDirectoryRecursive ioMock.InMemoryFileSystem.IO directoryStructure.SourceDirectory directoryStructure.TargetDirectory
 
     // Assert
     directoryStructure.TargetDirectory
@@ -202,7 +202,7 @@ let ``13. when copying directory tree, root files are included`` () =
               { RelativeDirectory = ""; FileName = "Module2.fs"; Content = "module2" } ])
 
     // Act
-    copyDirectoryRecursiveWithIO ioMock.InMemoryFileSystem.IO directoryStructure.SourceDirectory directoryStructure.TargetDirectory
+    copyDirectoryRecursive ioMock.InMemoryFileSystem.IO directoryStructure.SourceDirectory directoryStructure.TargetDirectory
 
     // Assert
     directoryStructure.TargetDirectory
@@ -224,7 +224,7 @@ let ``14. when copying directory tree, nested non-excluded directories are inclu
             [ { RelativeDirectory = Path.Combine("src", "sub", "deep"); FileName = "Module.fs"; Content = "deep" } ])
 
     // Act
-    copyDirectoryRecursiveWithIO ioMock.InMemoryFileSystem.IO directoryStructure.SourceDirectory directoryStructure.TargetDirectory
+    copyDirectoryRecursive ioMock.InMemoryFileSystem.IO directoryStructure.SourceDirectory directoryStructure.TargetDirectory
 
     // Assert
     directoryStructure.TargetDirectory
@@ -247,7 +247,7 @@ let ``15. when copying directory tree, sabota and CoverageResults are skipped`` 
               { RelativeDirectory = "CoverageResults"; FileName = "coverage.xml"; Content = "coverage" } ])
 
     // Act
-    copyDirectoryRecursiveWithIO ioMock.InMemoryFileSystem.IO directoryStructure.SourceDirectory directoryStructure.TargetDirectory
+    copyDirectoryRecursive ioMock.InMemoryFileSystem.IO directoryStructure.SourceDirectory directoryStructure.TargetDirectory
 
     // Assert
     directoryStructure.TargetDirectory
@@ -267,7 +267,7 @@ let ``16. when copying a test project, nested subdirectories are included`` () =
         |> IoMock.AddFileToPrj Stub.TestProjectContent [| "module Module" |]
 
     // Act
-    let copiedProject = copyProjectToWorkFolderWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestWorkFolder
+    let copiedProject = copyProjectToWorkFolder ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestWorkFolder
 
     // Assert
     IoMock.Assert_Exist_File copiedProject (Path.Combine("src", "deep", "Module.fs")) ioMock

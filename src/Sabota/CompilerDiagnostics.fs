@@ -23,7 +23,7 @@ let parseFile (file: FilePath) (source: SourceCode) =
     |> Async.RunSynchronously
 
 /// parse again to get the type of the arguments of an operation i.e. to distinguish sum and concatenation 
-let tryTypeCheckSourceForMutationDiscoveryWithIO (io: IO) (file: FilePath) (source: SourceCode) =
+let tryTypeCheckSourceForMutationDiscovery (io: IO) (file: FilePath) (source: SourceCode) =
     try
         let scriptFile = io.Path.ChangeExtension file ".fsx"
         let sourceText = FSharp.Compiler.Text.SourceText.ofString source
@@ -44,9 +44,6 @@ let tryTypeCheckSourceForMutationDiscoveryWithIO (io: IO) (file: FilePath) (sour
     with error ->
         estdPrint $"Unable to type-check %s{file}: %s{error.Message}; arithmetic mutation candidates are excluded."
         None
-
-let tryTypeCheckSourceForMutationDiscovery (file: FilePath) (source: SourceCode) =
-    tryTypeCheckSourceForMutationDiscoveryWithIO system file source
 
 type private CompilerDiagnosticParser =
     static member private TryParseInteger(value: string) =

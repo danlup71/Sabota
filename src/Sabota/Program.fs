@@ -1,4 +1,3 @@
-open System
 open Sabota.Args
 open Sabota.ArgsTypes
 open Sabota.Config
@@ -10,38 +9,34 @@ open Sabota.UnionDiscovery
 open Sabota.Workspace
 open Sabota.WorkspaceOrchestrator
 open Sabota.Types.IO
-open Sabota.WorkspaceTypes
 
-let io = system
-
-// src/Sabota/bin/Debug/net10.0/Sabota.exe -t resources/Test1/Test1.fsproj -p resources/Sample1/Sample1.fsproj -f resources/Sample1/Sample3.fs
 
 let run (progressRegistry: ProgressRegistry) =
-    loadSettingsWithIO io
-    |> Result.bind (createWorkspaceWithIO io)
+    loadSettings io
+    |> Result.bind (createWorkspace io)
     |> Result.bind (fun workspace ->
         let stopProgressRenderer = startProgressRenderer progressRegistry
 
         try
-            runWithIO io progressRegistry stopProgressRenderer workspace
+            Sabota.WorkspaceOrchestrator.run io progressRegistry stopProgressRenderer workspace
         finally
             stopProgressRenderer ())
 
 match parseArgs (System.Environment.GetCommandLineArgs()) with
 | Help ->
-    Sabota.Args.printUsage()
+    printUsage()
     exit 0
 
 | Version ->
-    Sabota.Args.printVersion()
+    printVersion()
     exit 0
 
 | Init args ->
-    let filesToDiscover = discoverInitFilesWithIO io args
-    let discoveredUnionCases = discoverUnionCasesWithIO io filesToDiscover
+    let filesToDiscover = discoverInitFiles io args
+    let discoveredUnionCases = discoverUnionCases io filesToDiscover
     discoveredUnionCases
     |> discoverCustomMutations
-    |> createOrUpdateConfigWithIO io
+    |> createOrUpdateConfig io
     |> ignore
     exit 0
 
@@ -51,11 +46,11 @@ match parseArgs (System.Environment.GetCommandLineArgs()) with
     try
         match run progressRegistry with
         | Result.Ok runResult ->
-            reportResultsWithIO io runResult
+            reportResults io runResult
             exit 0
 
         | Result.Error err ->
-            Sabota.Args.printError err
+            printError err
             exit 1
     with
     | Sabota.ConfigJson.ConfigLoadException _ -> exit 1

@@ -282,7 +282,7 @@ let stripAnsi (s: string) : string =
                 i <- i + 1
         sb.ToString()
         
-let generateHtmlReportToDirectoryWithIO (io: IO) (resultDir: string) (results: MutationResult list) (executionTime: TimeSpan) : string =
+let generateHtmlReportToDirectory (io: IO) (resultDir: string) (results: MutationResult list) (executionTime: TimeSpan) : string =
     io.Directory.Create resultDir
 
     let timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss")
@@ -655,17 +655,11 @@ let generateHtmlReportToDirectoryWithIO (io: IO) (resultDir: string) (results: M
     io.File.WriteAllText filePath html
     io.Path.GetFullPath filePath
 
-let generateHtmlReportToDirectory (resultDir: string) (results: MutationResult list) (executionTime: TimeSpan) : string =
-    generateHtmlReportToDirectoryWithIO system resultDir results executionTime
-
-let generateHtmlReportWithIO (io: IO) (results: MutationResult list) (executionTime: TimeSpan) : string =
-    generateHtmlReportToDirectoryWithIO io "sabota_result" results executionTime
-
-let generateHtmlReport (results: MutationResult list) (executionTime: TimeSpan) : string =
-    generateHtmlReportWithIO system results executionTime
+let generateHtmlReport (io: IO) (results: MutationResult list) (executionTime: TimeSpan) : string =
+    generateHtmlReportToDirectory io "sabota_result" results executionTime
 
 /// Print a colored summary of mutation results and generate the HTML report
-let reportResultsWithIO (io: IO) runResult : unit =
+let reportResults (io: IO) runResult : unit =
     
     let result = runResult.runResult
     let executionTime = runResult.executionTime
@@ -680,10 +674,9 @@ let reportResultsWithIO (io: IO) runResult : unit =
     printColor ConsoleColor.DarkGray $"BUILD FAILED {buildFailed} !"
     printColor ConsoleColor.Yellow $"TIMED OUT {timedOut} !"
 
-    let reportPath = generateHtmlReportWithIO io result executionTime
+    let reportPath = generateHtmlReport io result executionTime
     let forwardPath = reportPath.Replace("\\", "/")
     let linkTarget = $"file:///%s{forwardPath}"
     let clickable = $"\x1b]8;;%s{linkTarget}\x1b\\%s{reportPath}\x1b]8;;\x1b\\"
     printColor ConsoleColor.Cyan $"\nHTML report generated: {clickable}"
 
-let reportResults runResult : unit = reportResultsWithIO system runResult

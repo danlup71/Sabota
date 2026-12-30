@@ -34,7 +34,7 @@ let ``01. when work folder is created, directory exists with run and sabota in p
     let fileSystem = ioMock.InMemoryFileSystem
 
     // Act
-    let workFolder = createWorkFolderWithIO fileSystem.IO
+    let workFolder = createWorkFolder fileSystem.IO
 
     // Assert
     Assert.Contains("run-", workFolder)
@@ -49,7 +49,7 @@ let ``02. when work folder is created, parent sabota directory is created`` () =
     let sabotaDir = fileSystem.IO.Path.Combine (fileSystem.IO.Path.GetTempPath()) "sabota"
 
     // Act
-    let workFolder = createWorkFolderWithIO fileSystem.IO
+    let workFolder = createWorkFolder fileSystem.IO
 
     // Assert
     Assert.True(fileSystem.IO.Directory.Exists sabotaDir)
@@ -66,7 +66,7 @@ let ``03. when project is copied to work folder, source files are present`` () =
                  |> IoMock.AddFileToPrj Stub.TestProjectContent [| "let x = 1" |]
 
     // Act
-    let workProject = copyProjectToWorkFolderWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestWorkFolder
+    let workProject = copyProjectToWorkFolder ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestWorkFolder
 
     // Assert
     IoMock.Assert_Exist_Project workProject ioMock
@@ -83,7 +83,7 @@ let ``04. when project is copied to work folder, file content is preserved`` () 
         |> IoMock.AddFileToPrj Stub.TestProjectContent [| originalContent |]
 
     // Act
-    let workProject = copyProjectToWorkFolderWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestWorkFolder
+    let workProject = copyProjectToWorkFolder ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestWorkFolder
 
     // Assert
     IoMock.Assert_File_Content workProject Stub.SourceFile1Name originalContent ioMock
@@ -93,11 +93,12 @@ let ``04. when project is copied to work folder, file content is preserved`` () 
 [<Fact>]
 let ``05. when source file path is mapped to work folder, filename is preserved`` () =
     // Arrange
+    let io = IoMock.Create().InMemoryFileSystem.IO
     let originalFile = Path.Combine(Stub.TestSourceDirectory, Stub.SourceFile1Name)
     let expectedWorkFile = Path.Combine(Stub.TestWorkFolder, Stub.SourceFile1Name)
 
     // Act
-    let workFile = mapFileToWorkFolder originalFile Stub.TestSourceDirectory Stub.TestWorkFolder
+    let workFile = mapFileToWorkFolder io originalFile Stub.TestSourceDirectory Stub.TestWorkFolder
 
     // Assert
     Assert.Equal(expectedWorkFile, workFile)
@@ -113,7 +114,7 @@ let ``06. when work folder is deleted, directory is removed`` () =
                  |> IoMock.AddFileToPrj Stub.TestProjectContent [| "let value = 1" |]
 
     // Act
-    deleteWorkFolderWithIO ioMock.InMemoryFileSystem.IO Stub.TestSourceDirectory
+    deleteWorkFolder ioMock.InMemoryFileSystem.IO Stub.TestSourceDirectory
 
     // Assert
     IoMock.Assert_Not_Exist_Folder Stub.TestSourceDirectory ioMock
@@ -124,7 +125,7 @@ let ``07. when non-existent path is deleted, no error occurs`` () =
     let ioMock = IoMock.Create()
 
     // Act & Assert - should not throw
-    deleteWorkFolderWithIO ioMock.InMemoryFileSystem.IO Stub.TestWorkFolder
+    deleteWorkFolder ioMock.InMemoryFileSystem.IO Stub.TestWorkFolder
 
 // --- applyMutation tests ---
 
@@ -139,7 +140,7 @@ let ``08. when true to false mutation is applied, file contains false`` () =
     let mutation = TestApp.GenerateMutation source ioMock.File[0] (BuiltIn BuiltInMutation.TrueToFalse)
 
     // Act
-    applyMutationWithIO ioMock.InMemoryFileSystem.IO mutation
+    applyMutation ioMock.InMemoryFileSystem.IO mutation
 
     // Assert
     IoMock.Assert_File_Content ioMock.Project Stub.SourceFile1Name "let flag = false" ioMock
@@ -155,7 +156,7 @@ let ``09. when false to true mutation is applied, file contains true`` () =
     let mutation = TestApp.GenerateMutation source ioMock.File[0] (BuiltIn BuiltInMutation.FalseToTrue)
 
     // Act
-    applyMutationWithIO ioMock.InMemoryFileSystem.IO mutation
+    applyMutation ioMock.InMemoryFileSystem.IO mutation
 
     // Assert
     IoMock.Assert_File_Content ioMock.Project Stub.SourceFile1Name "let flag = true" ioMock
@@ -171,7 +172,7 @@ let ``10. when equality to inequality mutation is applied, operator changes`` ()
     let mutation = TestApp.GenerateMutation source ioMock.File[0] (BuiltIn BuiltInMutation.EqualityToInequality)
 
     // Act
-    applyMutationWithIO ioMock.InMemoryFileSystem.IO mutation
+    applyMutation ioMock.InMemoryFileSystem.IO mutation
 
     // Assert
     IoMock.Assert_File_Content ioMock.Project Stub.SourceFile1Name "let isEqual x y = x <> y" ioMock
@@ -187,7 +188,7 @@ let ``11. when mutation is applied, surrounding code is preserved`` () =
     let mutation = TestApp.GenerateMutation source ioMock.File[0] (BuiltIn BuiltInMutation.TrueToFalse)
 
     // Act
-    applyMutationWithIO ioMock.InMemoryFileSystem.IO mutation
+    applyMutation ioMock.InMemoryFileSystem.IO mutation
 
     // Assert
     IoMock.Assert_File_Content ioMock.Project Stub.SourceFile1Name "module TestModule\nlet a = 1\nlet flag = false\nlet b = 2" ioMock
@@ -206,7 +207,7 @@ let ``12. when multiple files are copied to work folder, each maintains distinct
         |> IoMock.AddFileToPrj Stub.TestProjectContent [| content1; content2 |]
 
     // Act
-    let workProject = copyProjectToWorkFolderWithIO ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestWorkFolder
+    let workProject = copyProjectToWorkFolder ioMock.InMemoryFileSystem.IO ioMock.Project Stub.TestWorkFolder
 
     // Assert
     IoMock.Assert_File_Content workProject Stub.SourceFile1Name content1 ioMock
@@ -228,7 +229,7 @@ let ``14. when candidate is enriched, metadata fields are preserved`` () =
     let candidate =
         "let isEqual x y = x = y"
         |> TestApp.parseSource
-        |> Sabota.Visitor.findMutationCandidates Map.empty Stub.AllMutationCategories Stub.CustomFsName
+        |> Sabota.Visitor.findMutationCandidates (IoMock.Create().InMemoryFileSystem.IO) Map.empty Stub.AllMutationCategories Stub.CustomFsName
         |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.EqualityToInequality)
 
     // Act
@@ -253,7 +254,7 @@ let ``15. when ReturnListValueToEmpty mutation is applied to a list argument, it
     // Act
     ioMock.Mutations
     |> List.head
-    |> applyMutationWithIO ioMock.InMemoryFileSystem.IO
+    |> applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     IoMock.Assert_File_Content_Contains ioMock.Project Stub.TestFsName "returnCollection []" ioMock
@@ -274,7 +275,7 @@ let ``16. when ReturnListValueToEmpty mutation is applied on multiline source, l
     // Act
     ioMock.Mutations
     |> List.head
-    |> applyMutationWithIO ioMock.InMemoryFileSystem.IO
+    |> applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     IoMock.Assert_File_Content_Contains ioMock.Project Stub.TestFsName "returnCollection = []" ioMock
@@ -590,7 +591,7 @@ let ``32. custom batch rejects nested candidate ranges before building`` () =
 
     // Act
     let result =
-        buildCustomMutationBatchUntilCompilesWithIO
+        buildCustomMutationBatchUntilCompiles
             ioMock.InMemoryFileSystem.IO
             (fun _ _ _ _ -> failwith "The compiler must not run when mutation-site ranges overlap.")
             Stub.TestSourceDirectory
@@ -633,7 +634,7 @@ let ``33. custom recovery removes only implicated candidates as later diagnostic
 
     // Act
     let result =
-        buildCustomMutationBatchUntilCompilesWithIO
+        buildCustomMutationBatchUntilCompiles
             workspace.IO
             buildBatch
             workspace.SolutionRoot
@@ -676,7 +677,7 @@ let ``34. custom recovery keeps unrelated candidates with unresolved DU identity
 
     // Act
     let result =
-        buildCustomMutationBatchUntilCompilesWithIO
+        buildCustomMutationBatchUntilCompiles
             workspace.IO
             buildBatch
             workspace.SolutionRoot
@@ -730,7 +731,7 @@ let ``35. custom recovery reports failures from separate sites on the same DU`` 
 
     // Act
     let result =
-        buildCustomMutationBatchUntilCompilesWithIO
+        buildCustomMutationBatchUntilCompiles
             workspace.IO
             buildBatch
             workspace.SolutionRoot
@@ -785,7 +786,7 @@ let ``36. custom recovery triages failures at separate sites even when they shar
 
     // Act
     let result =
-        buildCustomMutationBatchUntilCompilesWithIO
+        buildCustomMutationBatchUntilCompiles
             workspace.IO
             buildBatch
             workspace.SolutionRoot
@@ -838,7 +839,7 @@ let ``37. custom recovery removes every diagnostic-mapped candidate across match
 
     // Act
     let result =
-        buildCustomMutationBatchUntilCompilesWithIO
+        buildCustomMutationBatchUntilCompiles
             workspace.IO
             buildBatch
             workspace.SolutionRoot
@@ -908,7 +909,7 @@ let ``39. custom recovery stops when a compiler diagnostic cannot be mapped`` ()
 
         // Act
         let result =
-            buildCustomMutationBatchUntilCompilesWithIO
+            buildCustomMutationBatchUntilCompiles
                 workspace.IO
                 buildBatch
                 workspace.SolutionRoot
@@ -945,7 +946,7 @@ let ``40. successful initial custom build returns active candidates after one bu
 
     // Act
     let result =
-        buildCustomMutationBatchUntilCompilesWithIO
+        buildCustomMutationBatchUntilCompiles
             workspace.IO
             buildBatch
             workspace.SolutionRoot
@@ -975,7 +976,7 @@ let ``41. custom batch with no candidates skips build and leaves work source unc
 
     // Act
     let result =
-        buildCustomMutationBatchUntilCompilesWithIO
+        buildCustomMutationBatchUntilCompiles
             workspace.IO
             buildBatch
             workspace.SolutionRoot
