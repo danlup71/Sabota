@@ -1,13 +1,11 @@
 ﻿module Sabota.Report
 
 open System
-open System.IO
 open Sabota.FilesTypes
 open Sabota.Console
-open Sabota.KernelFunctions
 open Sabota.MutationCandidates
 open Sabota.MutationTypes
-open Sabota.Types.IO
+open Sabota.Types.IoTypes
 open Sabota.WorkspaceTypes
 
 
@@ -73,7 +71,7 @@ let generatePreviewOriginal (source: string) (range: FSharp.Compiler.Text.Range)
 
 /// Extract the condition after a leading "not" for the mutation preview.
 let stripNotForPreview (text: string) : string =
-    Sabota.MutationExpressions.createConditionRemovingNot text
+    MutationExpressions.createConditionRemovingNot text
 
 /// Generate a code snippet with the mutation highlighted using HTML span tags
 /// The mutated token is wrapped in <span class="mutation-highlight"> for red bold styling in the HTML report
@@ -268,21 +266,21 @@ let stripAnsi (s: string) : string =
         let sb = System.Text.StringBuilder(s.Length)
         let mutable i = 0
         while i < s.Length do
-            if s.[i] = '\u001b' && i + 1 < s.Length && s.[i + 1] = '[' then
+            if s[i] = '\u001b' && i + 1 < s.Length && s[i + 1] = '[' then
                 let mutable j = i + 2
-                while j < s.Length && s.[j] <> 'm' do
+                while j < s.Length && s[j] <> 'm' do
                     j <- j + 1
-                if j < s.Length && s.[j] = 'm' then
+                if j < s.Length && s[j] = 'm' then
                     i <- j + 1
                 else
-                    sb.Append(s.[i]) |> ignore
+                    sb.Append(s[i]) |> ignore
                     i <- i + 1
             else
-                sb.Append(s.[i]) |> ignore
+                sb.Append(s[i]) |> ignore
                 i <- i + 1
         sb.ToString()
         
-let generateHtmlReportToDirectory (io: IO) (resultDir: string) (results: MutationResult list) (executionTime: TimeSpan) : string =
+let generateHtmlReportToDirectory (io: IOS) (resultDir: string) (results: MutationResult list) (executionTime: TimeSpan) : string =
     io.Directory.Create resultDir
 
     let timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss")
@@ -655,11 +653,11 @@ let generateHtmlReportToDirectory (io: IO) (resultDir: string) (results: Mutatio
     io.File.WriteAllText filePath html
     io.Path.GetFullPath filePath
 
-let generateHtmlReport (io: IO) (results: MutationResult list) (executionTime: TimeSpan) : string =
+let generateHtmlReport (io: IOS) (results: MutationResult list) (executionTime: TimeSpan) : string =
     generateHtmlReportToDirectory io "sabota_result" results executionTime
 
 /// Print a colored summary of mutation results and generate the HTML report
-let reportResults (io: IO) runResult : unit =
+let reportResults (io: IOS) runResult : unit =
     
     let result = runResult.runResult
     let executionTime = runResult.executionTime

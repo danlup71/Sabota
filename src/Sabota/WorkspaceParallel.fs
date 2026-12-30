@@ -9,8 +9,8 @@ open Sabota.MultiError
 open Sabota.Performance
 open Sabota.PerformanceTypes
 open Sabota.Progress
-open Sabota.Types.IO
 open Sabota.Types.AliasTypes
+open Sabota.Types.IoTypes
 open Sabota.Workspace
 open Sabota.WorkspaceTypes
 
@@ -115,7 +115,7 @@ let prioritizeByWorkload (workload: 'Item -> Count) (items: 'Item list) =
 let private candidateCount (categoryDiscovery: MutationCategoryDiscovery) : Count =
     categoryDiscovery.Files |> List.sumBy (fun file -> file.Candidates.Length)
 
-let private runCategoryWorkers (io: IO) (progressRegistry: ProgressRegistry) (workspace: Workspace) (analysisRun: MutationAnalysisRun) =
+let private runCategoryWorkers (io: IOS) (progressRegistry: ProgressRegistry) (workspace: Workspace) (analysisRun: MutationAnalysisRun) =
     let categories = analysisRun.Discoveries.CategoryDiscoveries |> List.toArray
     let workerIds = Array.init categories.Length (fun _ -> WorkspaceId(Guid.NewGuid()))
     let categoryCollectors: TimingCollector option array = Array.create categories.Length None
@@ -176,7 +176,7 @@ let private runCategoryWorkers (io: IO) (progressRegistry: ProgressRegistry) (wo
         |> List.sortBy fst
         |> List.collect snd)
 
-let runMutationAnalysis (io: IO) (progressRegistry: ProgressRegistry) (stopProgressRenderer: unit -> unit) (workspace: Workspace) : Result<RunResult, MultiError> =
+let runMutationAnalysis (io: IOS) (progressRegistry: ProgressRegistry) (stopProgressRenderer: unit -> unit) (workspace: Workspace) : Result<RunResult, MultiError> =
     let analysisRun = beginMutationAnalysis io workspace
 
     try

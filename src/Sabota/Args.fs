@@ -9,7 +9,7 @@ open Sabota.KernelFunctions
 open Sabota.MultiError
 open Sabota.MutationTypes
 open Sabota.ArgsTypes
-open Sabota.Types.IO
+open Sabota.Types.IoTypes
 
 let parseArgs (args : string[]) : ParseResult =
     let mutable testProject = None
@@ -86,7 +86,7 @@ let parseArgs (args : string[]) : ParseResult =
     else
         Ok parsedArgs
 
-let validateSettings (io: IO) (configPath : string) (cli : ParsedArgs) (config : ConfigDefaults) : Result<ConfigDefaults, MultiError> =
+let validateSettings (io: IOS) (configPath : string) (cli : ParsedArgs) (config : ConfigDefaults) : Result<ConfigDefaults, MultiError> =
     let testProject = defaultArg cli.TestProject config.TestProject
     let solutionRoot = defaultArg cli.SolutionRoot config.SolutionRoot
     let invalidPath (error : exn) =
@@ -141,7 +141,7 @@ let validateSettings (io: IO) (configPath : string) (cli : ParsedArgs) (config :
         | :? NotSupportedException as error -> invalidPath error
         | :? PathTooLongException as error -> invalidPath error
 
-let loadSettings (io: IO) : Result<ConfigDefaults, MultiError> =
+let loadSettings (io: IOS) : Result<ConfigDefaults, MultiError> =
     migrateOldConfig io |> ignore
 
     let cliResult : Result<ParsedArgs, MultiError> =
@@ -164,7 +164,7 @@ let loadSettings (io: IO) : Result<ConfigDefaults, MultiError> =
     |> Result.bind (fun (cli, config, configPath) -> validateSettings io configPath cli config)
 
 /// Check that all resolved paths exist on disk and have the correct extensions.
-let validatePaths (io: IO) (testProject : string) (solutionRoot : string) (target : FileTarget) : Result<ParsedArgs, MultiError> =
+let validatePaths (io: IOS) (testProject : string) (solutionRoot : string) (target : FileTarget) : Result<ParsedArgs, MultiError> =
     let errors =
         [
             if not (testProject.EndsWith(".fsproj", StringComparison.OrdinalIgnoreCase)) then

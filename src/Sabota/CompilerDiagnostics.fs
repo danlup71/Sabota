@@ -2,12 +2,11 @@ module Sabota.CompilerDiagnostics
 
 open System
 open System.Globalization
-open System.IO
 open FSharp.Compiler.CodeAnalysis
 open Sabota.Console
 open Sabota.Types.AliasTypes
 open Sabota.CompilerDiagnosticsTypes
-open Sabota.Types.IO
+open Sabota.Types.IoTypes
 
 let private checker = FSharpChecker.Create()
 
@@ -23,7 +22,7 @@ let parseFile (file: FilePath) (source: SourceCode) =
     |> Async.RunSynchronously
 
 /// parse again to get the type of the arguments of an operation i.e. to distinguish sum and concatenation 
-let tryTypeCheckSourceForMutationDiscovery (io: IO) (file: FilePath) (source: SourceCode) =
+let tryTypeCheckSourceForMutationDiscovery (io: IOS) (file: FilePath) (source: SourceCode) =
     try
         let scriptFile = io.Path.ChangeExtension file ".fsx"
         let sourceText = FSharp.Compiler.Text.SourceText.ofString source

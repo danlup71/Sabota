@@ -2,40 +2,9 @@ module Sabota.Types.IO
 
 open System.IO
 open System.Xml.Linq
+open Sabota.Types.IoTypes
 
-type PathOperations =
-    { Combine: string -> string -> string
-      ChangeExtension: string -> string -> string
-      GetDirectoryName: string -> string option
-      GetFileName: string -> string
-      GetFullPath: string -> string
-      GetRelativePath: string -> string -> string
-      GetTempPath: unit -> string
-      IsPathRooted: string -> bool }
-
-type DirectoryOperations =
-    { Create: string -> unit
-      Delete: string -> bool -> unit
-      Exists: string -> bool
-      GetCurrentDirectory: unit -> string
-      GetDirectories: string -> string array
-      GetFiles: string -> string -> SearchOption -> string array }
-
-type FileOperations =
-    { Copy: string -> string -> bool -> unit
-      Exists: string -> bool
-      LoadXmlDocument: string -> XDocument
-      Move: string -> string -> unit
-      ReadAllText: string -> string
-      SaveXmlDocument: string -> XDocument -> unit
-      WriteAllText: string -> string -> unit }
-
-type IO =
-    { Path: PathOperations
-      Directory: DirectoryOperations
-      File: FileOperations }
-
-let io: IO =
+let io: IOS =
     { Path =
         { Combine = fun first second -> Path.Combine(first, second)
           ChangeExtension = fun path extension -> Path.ChangeExtension(path, extension)

@@ -6,7 +6,7 @@ open System.Text.Json.Nodes
 open Sabota.ConfigDtoTypes
 open Sabota.Console
 open Sabota.MutationTypes
-open Sabota.Types.IO
+open Sabota.Types.IoTypes
 
 exception ConfigLoadException of string
 
@@ -17,7 +17,7 @@ let failConfigLoad (message : string) : 'a =
     stdPrint $"%s{message}"
     raise (ConfigLoadException message)
 
-let deserializeConfigurationFile (io: IO) (path : string) : SabotaConfig =
+let deserializeConfigurationFile (io: IOS) (path : string) : SabotaConfig =
     if not (io.File.Exists path) then
         failConfigLoad $"Config file not found at '{path}'. Please run 'sabota init' to create it."
     else
@@ -42,7 +42,7 @@ let deserializeConfigurationFile (io: IO) (path : string) : SabotaConfig =
         | :? IOException as error ->
             failConfigLoad $"Could not read config file at '{path}': {error.Message}"
 
-let updateCustomMutations (io: IO) (path : string) (mutations : MutationDefinition list) : unit =
+let updateCustomMutations (io: IOS) (path : string) (mutations : MutationDefinition list) : unit =
     let config = JsonNode.Parse(io.File.ReadAllText path).AsObject()
     let customMutations = JsonArray()
     config["customMutations"] <- customMutations

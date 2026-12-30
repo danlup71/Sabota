@@ -1,7 +1,7 @@
 module Sabota.KernelFunctions
 
 open System
-open Sabota.Types.IO
+open Sabota.Types.IoTypes
 
 let stringToOption (value : string) : string option =
     if String.IsNullOrEmpty value then
@@ -9,7 +9,7 @@ let stringToOption (value : string) : string option =
     else
         Some value
 
-let resolvePathRelativeToConfig (io: IO) (configPath : string) (path : string) : string =
+let resolvePathRelativeToConfig (io: IOS) (configPath : string) (path : string) : string =
     let configDir =
         match io.Path.GetDirectoryName configPath with
         | None -> io.Directory.GetCurrentDirectory()

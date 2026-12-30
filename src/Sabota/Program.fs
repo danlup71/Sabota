@@ -7,7 +7,6 @@ open Sabota.Progress
 open Sabota.Report
 open Sabota.UnionDiscovery
 open Sabota.Workspace
-open Sabota.WorkspaceOrchestrator
 open Sabota.Types.IO
 
 

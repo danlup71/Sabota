@@ -9,16 +9,16 @@ open Sabota.ConfigJson
 open Sabota.Console
 open Sabota.KernelFunctions
 open Sabota.MutationTypes
-open Sabota.Types.IO
+open Sabota.Types.IoTypes
 
 
-let defaultConfigPath (io: IO) = io.Path.Combine (io.Directory.GetCurrentDirectory()) "sabota.json"
+let defaultConfigPath (io: IOS) = io.Path.Combine (io.Directory.GetCurrentDirectory()) "sabota.json"
 
 let oldConfigFileName = "sabota_config.json"
 let newConfigFileName = "sabota.json"
 
 /// Renames the old config file (sabota_config.json) to the new name (sabota.json)
-let migrateOldConfig (io: IO) : bool =
+let migrateOldConfig (io: IOS) : bool =
     let configDir = io.Directory.GetCurrentDirectory()
     let oldPath = io.Path.Combine configDir oldConfigFileName
     let newPath = io.Path.Combine configDir newConfigFileName
@@ -89,7 +89,7 @@ let discoverCustomMutations (discoveredUnionCases: DiscoveredUnionCase list) : M
     |> List.collect (snd >> mutationsForUnionGroup getMutationName)
     |> ensureUniqueDescriptions
 
-let createOrUpdateConfig (io: IO) (discoveredMutations: MutationDefinition list) : bool =
+let createOrUpdateConfig (io: IOS) (discoveredMutations: MutationDefinition list) : bool =
     let configurationFile = defaultConfigPath io
     if io.File.Exists configurationFile then
         updateCustomMutations io configurationFile discoveredMutations
@@ -185,7 +185,7 @@ let private validateAndConvert (configDto : SabotaConfig) : ConfigDefaults =
         CustomMutations = parseCustomMutations configDto.CustomMutations
     }
 
-let loadConfig (io: IO) (configPath : string) : ConfigDefaults =
+let loadConfig (io: IOS) (configPath : string) : ConfigDefaults =
     deserializeConfigurationFile io configPath
     |> validateAndConvert
 

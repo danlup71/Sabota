@@ -4,8 +4,7 @@ open System
 open Sabota.MultiError
 open Sabota.MutationTypes
 open Sabota.Progress
-open Sabota.Types.IO
-open Sabota.Workspace
+open Sabota.Types.IoTypes
 open Sabota.WorkspaceTypes
 
 type WorkspaceExecutionMode =
@@ -18,13 +17,13 @@ let executionModeForConfig (config: ConfigDefaults) =
     else
         WorkspaceExecutionMode.Serial
 
-let runSerial (io: IO) (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (stopProgressRenderer: unit -> unit) (workspace: Workspace) : Result<RunResult, MultiError> =
-    Sabota.Workspace.runMutationAnalysis io progressRegistry workspaceId stopProgressRenderer workspace
+let runSerial (io: IOS) (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (stopProgressRenderer: unit -> unit) (workspace: Workspace) : Result<RunResult, MultiError> =
+    Workspace.runMutationAnalysis io progressRegistry workspaceId stopProgressRenderer workspace
 
-let runParallel (io: IO) (progressRegistry: ProgressRegistry) (stopProgressRenderer: unit -> unit) (workspace: Workspace) : Result<RunResult, MultiError> =
-    Sabota.WorkspaceParallel.runMutationAnalysis io progressRegistry stopProgressRenderer workspace
+let runParallel (io: IOS) (progressRegistry: ProgressRegistry) (stopProgressRenderer: unit -> unit) (workspace: Workspace) : Result<RunResult, MultiError> =
+    WorkspaceParallel.runMutationAnalysis io progressRegistry stopProgressRenderer workspace
 
-let run (io: IO) (progressRegistry: ProgressRegistry) (stopProgressRenderer: unit -> unit) (workspace: Workspace) : Result<RunResult, MultiError> =
+let run (io: IOS) (progressRegistry: ProgressRegistry) (stopProgressRenderer: unit -> unit) (workspace: Workspace) : Result<RunResult, MultiError> =
     match executionModeForConfig workspace.Config with
     | WorkspaceExecutionMode.Serial ->
         let workspaceId = WorkspaceId(Guid.NewGuid())

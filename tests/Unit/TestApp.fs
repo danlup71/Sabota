@@ -263,7 +263,7 @@ type TestApp =
 
     /// Assert that init discovery returns exactly the expected file paths.
     /// Returns a function ParsedArgs -> ParsedArgs for pipeline chaining.
-    static member Assert_InitDiscoveryFiles_Equal (io : Sabota.Types.IO.IO) (expected : string list) : ParsedArgs -> ParsedArgs =
+    static member Assert_InitDiscoveryFiles_Equal (io : Sabota.Types.IoTypes.IOS) (expected : string list) : ParsedArgs -> ParsedArgs =
         fun parsed ->
             let actual = discoverInitFiles io parsed
             Assert.Equal<string list>(List.sort expected, List.sort actual)
@@ -271,7 +271,7 @@ type TestApp =
 
     /// Assert that union discovery returns exactly the expected cases.
     /// Returns a function string list -> DiscoveredUnionCase list for pipeline chaining.
-    static member Assert_DiscoveredUnionCases_Equal (io : Sabota.Types.IO.IO) (expected : DiscoveredUnionCase list) : string list -> DiscoveredUnionCase list =
+    static member Assert_DiscoveredUnionCases_Equal (io : Sabota.Types.IoTypes.IOS) (expected : DiscoveredUnionCase list) : string list -> DiscoveredUnionCase list =
         fun files ->
             let actual = discoverUnionCases io files
             Assert.Equal<DiscoveredUnionCase list>(expected, actual)
@@ -279,7 +279,7 @@ type TestApp =
 
     /// Assert that a config contains the expected custom mutation values and no name property.
     /// Returns a function string -> string for pipeline chaining (string is the config path).
-    static member Assert_ConfigFile_CustomMutationValues_Equal (io : Sabota.Types.IO.IO) (expected : (bool * string * string * string * string) list) : string -> string =
+    static member Assert_ConfigFile_CustomMutationValues_Equal (io : Sabota.Types.IoTypes.IOS) (expected : (bool * string * string * string * string) list) : string -> string =
         fun configPath ->
             use document = JsonDocument.Parse(io.File.ReadAllText configPath)
             let actual =
@@ -298,7 +298,7 @@ type TestApp =
 
     /// Assert that init preserves all config properties other than customMutations.
     /// Returns a function string -> string for pipeline chaining (string is the config path).
-    static member Assert_ConfigFile_OtherProperties_Equal (io : Sabota.Types.IO.IO) (expectedConfig : string) : string -> string =
+    static member Assert_ConfigFile_OtherProperties_Equal (io : Sabota.Types.IoTypes.IOS) (expectedConfig : string) : string -> string =
         fun configPath ->
             let expected = JsonNode.Parse(expectedConfig).AsObject()
             let actual = JsonNode.Parse(io.File.ReadAllText configPath).AsObject()
@@ -363,7 +363,7 @@ type TestApp =
                 Assert.Fail("Expected Ok, got Version")
 
     /// Validate paths through the supplied IO implementation and convert the result for test assertions.
-    static member Validate (io : Sabota.Types.IO.IO) (testProject : string) (solutionRoot : string) (target : FileTarget) : ParseResult =
+    static member Validate (io : Sabota.Types.IoTypes.IOS) (testProject : string) (solutionRoot : string) (target : FileTarget) : ParseResult =
         let result = validatePaths io testProject solutionRoot target
         match result with
         | Result.Ok v -> Ok v
@@ -486,7 +486,7 @@ type TestApp =
     /// Returns the list of absolute file paths created.
     /// Example:
     ///   let files = TestApp.CreateNestedFsFiles(io, baseDir, [("", "top.fs"); ("sub1", "mid.fs"); ("sub1/sub2", "deep.fs")])
-    static member CreateNestedFsFiles(io : Sabota.Types.IO.IO, baseDir : string, entries : (string * string) list) : string list =
+    static member CreateNestedFsFiles(io : Sabota.Types.IoTypes.IOS, baseDir : string, entries : (string * string) list) : string list =
         entries
         |> List.map (fun (subDir, fileName) ->
             let directory =
@@ -1024,7 +1024,7 @@ type TestApp =
 
     /// Generate custom mutations from definitions and union-case source files.
     static member GenerateCustomMutations
-        (io : Sabota.Types.IO.IO)
+        (io : Sabota.Types.IoTypes.IOS)
         (definitions : Map<string, MutationDefinition>)
         (unionCaseFiles : string list)
         (sourceFile : string)
@@ -1119,7 +1119,7 @@ type TestApp =
 
     /// Create an in-memory source directory structure for copy tests.
     static member CreateCopyDirectoryStructure
-        (io : Sabota.Types.IO.IO,
+        (io : Sabota.Types.IoTypes.IOS,
          baseDirectory : string,
          sourceDirectoryName : string,
          targetDirectoryName : string,
@@ -1147,7 +1147,7 @@ type TestApp =
 
     /// Assert the expected directories and files in a copied directory tree.
     static member Assert_CopiedDirectoryStructure
-        (io : Sabota.Types.IO.IO)
+        (io : Sabota.Types.IoTypes.IOS)
         (expected : CopyDirectoryExpectations) : string -> unit =
         fun targetDirectory ->
             expected.ExcludedDirectories
@@ -1187,7 +1187,7 @@ type TestApp =
             actual
 
     /// Assert that config loading fails and return the thrown error.
-    static member Assert_ConfigLoad_Fails (io : Sabota.Types.IO.IO) (configPath : string) : exn =
+    static member Assert_ConfigLoad_Fails (io : Sabota.Types.IoTypes.IOS) (configPath : string) : exn =
         Assert.Throws<Sabota.ConfigJson.ConfigLoadException>(fun () -> Sabota.Config.loadConfig io configPath |> ignore)
 
     /// Assert that a config loading error contains the expected text.
@@ -1507,7 +1507,7 @@ type TestApp =
 
     /// Create a JSON config file with the specified fields and return its path.
     /// Returns the full path to the created config file.
-    static member CreateConfigFile(io : Sabota.Types.IO.IO, baseDir : string, fileName : string, testProject : string, solutionRoot : string, file : string option, directory : string option, categories : (string * bool) list, ?customMutations : (string * bool * MutationDefinition) list, ?timeoutSeconds : int, ?parallelization : bool, ?cores : int) : string =
+    static member CreateConfigFile(io : Sabota.Types.IoTypes.IOS, baseDir : string, fileName : string, testProject : string, solutionRoot : string, file : string option, directory : string option, categories : (string * bool) list, ?customMutations : (string * bool * MutationDefinition) list, ?timeoutSeconds : int, ?parallelization : bool, ?cores : int) : string =
         let escape = TestApp.escapeJsonString
         let categoriesJson =
             categories

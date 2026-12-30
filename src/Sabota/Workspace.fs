@@ -19,7 +19,7 @@ open Sabota.Performance
 open Sabota.PerformanceTypes
 open Sabota.Progress
 open Sabota.Types.AliasTypes
-open Sabota.Types.IO
+open Sabota.Types.IoTypes
 open Sabota.UnionDiscovery
 open Sabota.WorkspaceTypes
 
@@ -68,7 +68,7 @@ let partitionMutationFilesByCategory (discoveries: SourceFileWithDiscoveredCandi
         { Category = category
           Files = files })
 
-let createWorkspace (io: IO) (config:ConfigDefaults) =
+let createWorkspace (io: IOS) (config:ConfigDefaults) =
     let target = deriveFileTarget config
     validatePaths io config.TestProject config.SolutionRoot target
     |> Result.map (fun _ ->
@@ -83,7 +83,7 @@ let private capturedBuildOutput (buildResult: RunnerBatchResult) =
     |> List.filter (String.IsNullOrWhiteSpace >> not)
     |> String.concat Environment.NewLine
 
-let private validateCustomCompilerFailure (io: IO) (workFolder: string) (activeRuntimeIndexes: ActivationId list) (sourceMaps: RewrittenMutationSourceMap list) (buildResult:
+let private validateCustomCompilerFailure (io: IOS) (workFolder: string) (activeRuntimeIndexes: ActivationId list) (sourceMaps: RewrittenMutationSourceMap list) (buildResult:
         RunnerBatchResult) =
     let compilerErrors =
         buildResult.Diagnostics
@@ -139,7 +139,7 @@ let private validateCustomCompilerFailure (io: IO) (workFolder: string) (activeR
             else
                 Result.Ok attributions
 
-let private buildCustomMutationAttemptWith (io: IO) (buildBatch: string -> string -> int -> TimingCollector -> RunnerBatchResult) (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (originalBatchFiles:
+let private buildCustomMutationAttemptWith (io: IOS) (buildBatch: string -> string -> int -> TimingCollector -> RunnerBatchResult) (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (originalBatchFiles:
         SourceFileWithMutationCandidates list) (activeBatchFiles: SourceFileWithMutationCandidates list) (buildReason: string) (collector: TimingCollector) =
     let instrumentSw = instrumentStartTracking()
 
@@ -259,7 +259,7 @@ let private applyCustomMutationBuildFailuresToRecovery
         FailedRuntimeIndexes = progress.FailedRuntimeIndexes @ (failures |> List.map _.RuntimeIndex)
         FailedResults = progress.FailedResults @ newFailedResults }
 
-let rec private recoverCustomMutationBuild (io: IO) (context: CustomMutationBuildContext) (progress: CustomRecoveryProgress) sourceMaps (buildResult:
+let rec private recoverCustomMutationBuild (io: IOS) (context: CustomMutationBuildContext) (progress: CustomRecoveryProgress) sourceMaps (buildResult:
         RunnerBatchResult) : Result<CustomMutationBuildState, string> =
     match buildResult.Failure with
     | None ->
@@ -273,7 +273,7 @@ let rec private recoverCustomMutationBuild (io: IO) (context: CustomMutationBuil
         let output = capturedBuildOutput buildResult
         Result.Error $"Custom mutation batch stopped with outcome {otherOutcome}.{Environment.NewLine}{output}"
 
-and private handleCustomMutationBuildFailure (io: IO) (context: CustomMutationBuildContext) (progress: CustomRecoveryProgress) sourceMaps (buildResult:
+and private handleCustomMutationBuildFailure (io: IOS) (context: CustomMutationBuildContext) (progress: CustomRecoveryProgress) sourceMaps (buildResult:
         RunnerBatchResult) : Result<CustomMutationBuildState, string> =
     match validateCustomCompilerFailure io context.WorkFolder progress.ActiveRuntimeIndexes sourceMaps buildResult with
     | Result.Error error -> Result.Error error
@@ -289,7 +289,7 @@ and private handleCustomMutationBuildFailure (io: IO) (context: CustomMutationBu
             else
                 rebuildCustomMutationBatchAndContinueRecovery io context nextProgress
 
-and private rebuildCustomMutationBatchAndContinueRecovery (io: IO) (context: CustomMutationBuildContext) (progress: CustomRecoveryProgress) : Result<CustomMutationBuildState, string> =
+and private rebuildCustomMutationBatchAndContinueRecovery (io: IOS) (context: CustomMutationBuildContext) (progress: CustomRecoveryProgress) : Result<CustomMutationBuildState, string> =
     let currentBatchFiles = activeCustomMutationBatchFiles context.BatchFiles progress.ActiveRuntimeIndexes
     let excludedRuntimeIndexes =
         context.AllRuntimeIndexes
@@ -300,8 +300,8 @@ and private rebuildCustomMutationBatchAndContinueRecovery (io: IO) (context: Cus
         buildCustomMutationAttemptWith io context.BuildBatch context.SolutionRoot context.WorkFolder context.SolutionDir context.TestProject context.TimeoutSeconds context.BatchFiles currentBatchFiles buildReason context.Collector
     recoverCustomMutationBuild io context progress nextSourceMaps nextBuildResult
 
-let buildCustomMutationBatchUntilCompiles (io: IO) (buildBatch: string -> string -> int -> TimingCollector ->
-                                                               RunnerBatchResult) (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (batchFiles:
+let buildCustomMutationBatchUntilCompiles (io: IOS) (buildBatch: string -> string -> int -> TimingCollector ->
+                                                                     RunnerBatchResult) (solutionRoot: string) (workFolder: string) (solutionDir: string) (testProject: string) (timeoutSeconds: int) (batchFiles:
         SourceFileWithMutationCandidates list) (collector: TimingCollector) : Result<CustomMutationBuildState, string> =
     let indexedCandidates = batchFiles |> List.collect _.Candidates
 
@@ -349,7 +349,7 @@ let internal initializeMutationAnalysisOverallProgress (totalCandidates: Count) 
     { TotalCandidates = totalCandidates
       AnalyzedCandidates = 0 }
 
-let private runTestsForMutationCandidates (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (io: IO) (categoryWorktree: CategoryWorktree) (testExecutionConfiguration: TestExecutionConfiguration option) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (collector: TimingCollector) (progress: MutationAnalysisProgress) (overallProgress: MutationAnalysisOverallProgress) (batchFiles:
+let private runTestsForMutationCandidates (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (io: IOS) (categoryWorktree: CategoryWorktree) (testExecutionConfiguration: TestExecutionConfiguration option) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (collector: TimingCollector) (progress: MutationAnalysisProgress) (overallProgress: MutationAnalysisOverallProgress) (batchFiles:
         SourceFileWithMutationCandidates list) : MutationResult list =
     batchFiles
     |> List.collect (fun batchFile ->
@@ -398,7 +398,7 @@ let assignActivationIds (discoveries: SourceFileWithDiscoveredCandidates list) :
           Source = discovery.Source
           Candidates = candidates })
 
-let private testExecutionConfigurationForWorktree (io: IO) (categoryWorktree: CategoryWorktree) (timeoutSeconds: int) (existingConfiguration: TestExecutionConfigurationState) =
+let private testExecutionConfigurationForWorktree (io: IOS) (categoryWorktree: CategoryWorktree) (timeoutSeconds: int) (existingConfiguration: TestExecutionConfigurationState) =
     match existingConfiguration with
     | Resolved configuration -> configuration, existingConfiguration
     | NotResolved ->
@@ -414,7 +414,7 @@ let private testExecutionConfigurationForWorktree (io: IO) (categoryWorktree: Ca
             printColor ConsoleColor.Yellow "No supported fail-fast option was detected; mutation tests will run normally."
         configuration, Resolved configuration
 
-let internal buildCategoryBatch (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (io: IO) (workspace: Workspace) (collector: TimingCollector) (overallProgress: MutationAnalysisOverallProgress) (categoryDiscovery: MutationCategoryDiscovery) =
+let internal buildCategoryBatch (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (io: IOS) (workspace: Workspace) (collector: TimingCollector) (overallProgress: MutationAnalysisOverallProgress) (categoryDiscovery: MutationCategoryDiscovery) =
     let category = string categoryDiscovery.Category
     let categoryFolder = io.Path.Combine workspace.Folder (categoryWorkspaceFolderName categoryDiscovery.Category)
     let mutationSelector = getMutationSelectorEnvironmentVariableName categoryDiscovery.Category
@@ -480,7 +480,7 @@ let internal buildCategoryBatch (progressRegistry: ProgressRegistry) (workspaceI
               |> initializeMutationAnalysisProgress
           OverallProgress = overallProgress })
 
-let internal runTestsForBuiltCategory (progressRegistry: ProgressRegistry) (io: IO) (workspace: Workspace) (existingTestExecutionConfiguration: TestExecutionConfigurationState) (builtBatch: BuiltCategoryBatch) =
+let internal runTestsForBuiltCategory (progressRegistry: ProgressRegistry) (io: IOS) (workspace: Workspace) (existingTestExecutionConfiguration: TestExecutionConfigurationState) (builtBatch: BuiltCategoryBatch) =
     progressRegistry.Update(builtBatch.WorkspaceId, fun snapshot -> snapshot.With(?isActive = Some true, ?isBuilding = Some false))
 
     let testExecutionConfiguration, configurationState =
@@ -501,7 +501,7 @@ let internal runTestsForBuiltCategory (progressRegistry: ProgressRegistry) (io: 
 
     Result.Ok(List.append builtBatch.BuildFailedResults testResults, configurationState)
 
-let internal runCategoryBatch (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (io: IO) (workspace: Workspace) (collector: TimingCollector) (overallProgress: MutationAnalysisOverallProgress) (categoryDiscovery: MutationCategoryDiscovery) (existingTestExecutionConfiguration: TestExecutionConfigurationState) =
+let internal runCategoryBatch (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (io: IOS) (workspace: Workspace) (collector: TimingCollector) (overallProgress: MutationAnalysisOverallProgress) (categoryDiscovery: MutationCategoryDiscovery) (existingTestExecutionConfiguration: TestExecutionConfigurationState) =
     let categoryFolder = io.Path.Combine workspace.Folder (categoryWorkspaceFolderName categoryDiscovery.Category)
 
     try
@@ -514,12 +514,12 @@ let internal runCategoryBatch (progressRegistry: ProgressRegistry) (workspaceId:
             snapshot.With(?isBuilding = Some false, ?isActive = Some false))
         deleteWorkFolder io categoryFolder
 
-let internal discoverUnionCasesForWorkspace (io: IO) (workspace: Workspace) (files: string list) =
+let internal discoverUnionCasesForWorkspace (io: IOS) (workspace: Workspace) (files: string list) =
     let solutionSourceFiles = discoverFiles io (Directories [ workspace.Config.SolutionRoot ])
     let unionCaseFiles = List.append files solutionSourceFiles |> List.distinct
     discoverUnionCases io unionCaseFiles
 
-let private runCategoryBatches (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (io: IO) (workspace: Workspace) (collector: TimingCollector) (overallProgress: MutationAnalysisOverallProgress) (discoveries: WorkspaceDiscovery) =
+let private runCategoryBatches (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (io: IOS) (workspace: Workspace) (collector: TimingCollector) (overallProgress: MutationAnalysisOverallProgress) (discoveries: WorkspaceDiscovery) =
     let initialResults = Result.Ok([], NotResolved)
     let categoryCollectors = ResizeArray<TimingCollector>()
 
@@ -542,7 +542,7 @@ let private runCategoryBatches (progressRegistry: ProgressRegistry) (workspaceId
 
 
 /// Discover candidates once and retain their original source for mutation rewriting and reporting.
-let internal findDiscoveriesWithInstrumentation (io: IO) config discoveredUnionCases files collector =
+let internal findDiscoveriesWithInstrumentation (io: IOS) config discoveredUnionCases files collector =
     let timer = instrumentStartTracking()
     let discoveries = Discovery.discoverMutationFilesWithUnionCases io config.CustomMutations discoveredUnionCases files config.Categories
     let summary = Discovery.summarizeMutationsFiles files discoveries
@@ -553,7 +553,7 @@ let internal findDiscoveriesWithInstrumentation (io: IO) config discoveredUnionC
         CategoryDiscoveries = categoryDiscoveries
     }
 
-let internal beginMutationAnalysis (io: IO) (workspace: Workspace) =
+let internal beginMutationAnalysis (io: IOS) (workspace: Workspace) =
     configureOutput workspace.Config.Parallelization
     let collector = instrumentCreateTimeCollector ()
     let timer = instrumentStartTracking()
@@ -570,7 +570,7 @@ let internal beginMutationAnalysis (io: IO) (workspace: Workspace) =
       RunStartedAt = runStartedAt
       Discoveries = discoveries }
 
-let internal finishMutationAnalysis (io: IO) (workspace: Workspace) (analysisRun: MutationAnalysisRun) (mutationResults: Result<MutationResult list, MultiError>) =
+let internal finishMutationAnalysis (io: IOS) (workspace: Workspace) (analysisRun: MutationAnalysisRun) (mutationResults: Result<MutationResult list, MultiError>) =
     let overallExecutionTime = instrumentStopAndRecord analysisRun.Collector "overall" analysisRun.Timer
 
     deleteWorkFolder io workspace.Folder
@@ -581,7 +581,7 @@ let internal finishMutationAnalysis (io: IO) (workspace: Workspace) (analysisRun
         { runResult = results
           executionTime = overallExecutionTime })
 
-let runMutationAnalysis (io: IO) (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (stopProgressRenderer: unit -> unit) workspace :Result<RunResult,MultiError> =
+let runMutationAnalysis (io: IOS) (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (stopProgressRenderer: unit -> unit) workspace :Result<RunResult,MultiError> =
     let analysisRun = beginMutationAnalysis io workspace
     let overallProgress = initializeMutationAnalysisOverallProgress analysisRun.Discoveries.Summary.TotalMutations
     progressRegistry.Register(workspaceId, analysisRun.Discoveries.Summary.TotalMutations, analysisRun.RunStartedAt, TimeSpan.Zero)

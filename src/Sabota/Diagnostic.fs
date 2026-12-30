@@ -1,14 +1,12 @@
 module Sabota.Diagnostic
 
 open System
-open System.IO
-open Sabota.CompilerDiagnostics
 open Sabota.CompilerDiagnosticsTypes
 open Sabota.Files
 open Sabota.DiagnosticTypes
-open Sabota.Types.IO
+open Sabota.Types.IoTypes
 
-let diagnosticPathMatches (io: IO) (workingDirectory: string) (diagnosticPath: string) (mappedPath: string) =
+let diagnosticPathMatches (io: IOS) (workingDirectory: string) (diagnosticPath: string) (mappedPath: string) =
     let diagnosticFullPath = normalizePath io workingDirectory diagnosticPath
     let mappedFullPath = normalizePath io workingDirectory mappedPath
     not (String.IsNullOrEmpty diagnosticFullPath)
@@ -31,7 +29,7 @@ let sourceOffsetForDiagnostic (source: string) (line: int) (column: int) =
                 |> Array.sumBy (fun text -> text.Length + 1)
             Some(precedingLength + column)
 
-let attributeCompilerDiagnostic (io: IO) (workingDirectory: string) (sourceMaps: RewrittenMutationSourceMap list) (diagnostic: CompilerDiagnostic) : CompilerDiagnosticAttribution =
+let attributeCompilerDiagnostic (io: IOS) (workingDirectory: string) (sourceMaps: RewrittenMutationSourceMap list) (diagnostic: CompilerDiagnostic) : CompilerDiagnosticAttribution =
     let exactPathMatches =
         sourceMaps
         |> List.filter (fun sourceMap -> diagnosticPathMatches io workingDirectory diagnostic.FilePath sourceMap.File)

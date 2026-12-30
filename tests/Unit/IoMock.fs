@@ -9,7 +9,7 @@ open Sabota.MutationTypes
 open TestApp
 
 type InMemoryFileSystem = {
-    IO : Sabota.Types.IO.IO
+    IO : Sabota.Types.IoTypes.IOS
     AddDirectory : string -> unit
     AddFile : string -> string -> unit
     GetFileContent : string -> string option
@@ -28,7 +28,7 @@ let private createInMemoryFileSystem () : InMemoryFileSystem =
     let mutable files = Map.empty
     let tempDirectory = Path.GetFullPath(Path.GetTempPath())
 
-    let path : Sabota.Types.IO.PathOperations =
+    let path : Sabota.Types.IoTypes.PathOperations =
         { Combine = fun first second -> Path.Combine(first, second)
           ChangeExtension = fun filePath extension -> Path.ChangeExtension(filePath, extension)
           GetDirectoryName = fun filePath -> Path.GetDirectoryName filePath |> Option.ofObj
@@ -57,7 +57,7 @@ let private createInMemoryFileSystem () : InMemoryFileSystem =
 
         addDirectory directory
 
-    let directory : Sabota.Types.IO.DirectoryOperations =
+    let directory : Sabota.Types.IoTypes.DirectoryOperations =
         { Create = addDirectoryAndParents
           Delete = fun deletedDirectory recursive ->
               let hasChildren =
@@ -101,7 +101,7 @@ let private createInMemoryFileSystem () : InMemoryFileSystem =
                   isInRequestedDirectory && matchesPattern (path.GetFileName filePath))
               |> Seq.toArray }
 
-    let file : Sabota.Types.IO.FileOperations =
+    let file : Sabota.Types.IoTypes.FileOperations =
         { Copy = fun source target overwrite ->
               match Map.tryFind source files with
               | None -> raise (FileNotFoundException($"File not found: {source}"))
@@ -117,7 +117,7 @@ let private createInMemoryFileSystem () : InMemoryFileSystem =
           SaveXmlDocument = fun filePath document -> files <- Map.add filePath (document.ToString()) files
           WriteAllText = fun filePath content -> files <- Map.add filePath content files }
 
-    let io : Sabota.Types.IO.IO = { Path = path; Directory = directory; File = file }
+    let io : Sabota.Types.IoTypes.IOS = { Path = path; Directory = directory; File = file }
 
     { IO = io
       AddDirectory = addDirectoryAndParents

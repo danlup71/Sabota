@@ -249,7 +249,7 @@ let createBatchFileWithFakeMutationRanges (file: string) (source: string) (range
 
 type CustomRecoveryTestWorkspace =
     { BaseDirectory: string option
-      IO: Sabota.Types.IO.IO
+      IO: Sabota.Types.IoTypes.IOS
       SolutionRoot: string
       WorkFolder: string
       WorkSolutionDir: string
@@ -266,7 +266,7 @@ type CustomRecoveryBuildCase =
       Outcome: CustomRecoveryBuildOutcome }
 
 let createCustomRecoveryTestWorkspace
-    (io: Sabota.Types.IO.IO)
+    (io: Sabota.Types.IoTypes.IOS)
     (baseDir: string)
     (baseDirectory: string option)
     : CustomRecoveryTestWorkspace =
