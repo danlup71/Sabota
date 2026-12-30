@@ -8,7 +8,7 @@ open Sabota.Infrastructure.Files
 open Sabota.Types.FilesTypes
 open Sabota.Types.MutationTypes
 open Sabota.Model.CompilerDiagnostics
-open Sabota.Workspace
+open Sabota.Execution.Workspace
 open Sabota.Types.WorkspaceTypes
 open TestApp
 open Xunit

@@ -1,4 +1,4 @@
-module Sabota.WorkspaceParallel
+module Sabota.Execution.WorkspaceParallel
 
 open System
 open System.Runtime.ExceptionServices
@@ -14,7 +14,7 @@ open Sabota.Model.Performance
 open Sabota.Model.Progress
 open Sabota.Infrastructure.Files
 
-open Sabota.Workspace
+open Sabota.Execution.Workspace
 
 let maxParallelFor (cores: Count) (categoryCount: Count) : Count =
     let categoryCount = Count.create categoryCount

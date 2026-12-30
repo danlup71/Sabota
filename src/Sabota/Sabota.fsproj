@@ -59,11 +59,10 @@
         <Compile Include="Mutation\MutationExpressions.fs" />
         <Compile Include="Mutation\Mutator.fs" />
         <Compile Include="Report.fs" />
-        <Folder Include="Execution\" />
-        <Compile Include="Diagnostic.fs" />
-        <Compile Include="Workspace.fs" />
-        <Compile Include="WorkspaceParallel.fs" />
-        <Compile Include="WorkspaceOrchestrator.fs" />
+        <Compile Include="Execution\Diagnostic.fs" />
+        <Compile Include="Execution\Workspace.fs" />
+        <Compile Include="Execution\WorkspaceParallel.fs" />
+        <Compile Include="Execution\WorkspaceOrchestrator.fs" />
         <Compile Include="Application\Config.fs" />
         <Compile Include="Application\Args.fs" />
         <Compile Include="Application\Program.fs" />

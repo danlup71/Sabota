@@ -8,7 +8,7 @@ open Sabota.Mutation.Mutator
 open Sabota.Types.MutatorTypes
 open Sabota.Model.Performance
 open Sabota.Infrastructure.Files
-open Sabota.Workspace
+open Sabota.Execution.Workspace
 open Sabota.Types.WorkspaceTypes
 open Sabota.Model.Progress
 open Sabota.Infrastructure.Console
@@ -1347,7 +1347,7 @@ let ``16. parallel category execution isolates selectors and returns ordered rep
                 Console.SetOut(capturedOutput)
                 let analysisExecution =
                     try
-                        Sabota.WorkspaceOrchestrator.run Sabota.Infrastructure.IO.io progressRegistry workspace
+                        Sabota.Execution.WorkspaceOrchestrator.run Sabota.Infrastructure.IO.io progressRegistry workspace
                     finally
                         stopProgressRenderer ()
 

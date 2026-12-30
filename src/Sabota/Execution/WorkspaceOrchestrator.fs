@@ -1,11 +1,11 @@
-module Sabota.WorkspaceOrchestrator
+module Sabota.Execution.WorkspaceOrchestrator
 
 open System
 open Sabota.Types.MutationTypes
 open Sabota.Model.Progress
 open Sabota.Types.IoTypes
 open Sabota.Types.WorkspaceTypes
-open Sabota.Workspace
+open Sabota.Execution.Workspace
 
 let runSerial (io: IOS) (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (workspace: Workspace) : MutationAnalysisExecution =
     runMutationAnalysis io progressRegistry workspaceId workspace

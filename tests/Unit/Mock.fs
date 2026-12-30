@@ -14,7 +14,7 @@ open Sabota.Model.CompilerDiagnostics
 open Sabota.Types.CompilerDiagnosticsTypes
 open Sabota.Infrastructure.Files
 open Sabota.Types.FilesTypes
-open Sabota.Workspace
+open Sabota.Execution.Workspace
 open Xunit
 open TestApp
 

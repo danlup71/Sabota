@@ -1,4 +1,4 @@
-﻿module Sabota.Workspace
+﻿module Sabota.Execution.Workspace
 
 open System
 open System.Diagnostics
@@ -27,7 +27,7 @@ open Sabota.Discovery.UnionDiscovery
 open Sabota.Mutation.Mutator
 
 open Sabota.Report
-open Sabota.Diagnostic
+open Sabota.Execution.Diagnostic
 
 type TestExecutionConfigurationState =
     | NotResolved

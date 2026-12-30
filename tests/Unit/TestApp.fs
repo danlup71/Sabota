@@ -792,7 +792,7 @@ type TestApp =
               RawText = $"{sourceMap.File}({line},{column}): error FS0001: Test diagnostic." }
 
         let attribution =
-            Sabota.Diagnostic.attributeCompilerDiagnostic Sabota.Infrastructure.IO.io Environment.CurrentDirectory [ sourceMap ] diagnostic
+            Sabota.Execution.Diagnostic.attributeCompilerDiagnostic Sabota.Infrastructure.IO.io Environment.CurrentDirectory [ sourceMap ] diagnostic
 
         Assert.Equal(expectedAttribution, attribution)
 
@@ -951,7 +951,7 @@ type TestApp =
 
         let actualActivationIds =
             categoryDiscovery.Files
-            |> Sabota.Workspace.assignActivationIds
+            |> Sabota.Execution.Workspace.assignActivationIds
             |> List.collect _.Candidates
             |> List.map _.ActivationId
 

@@ -1,4 +1,4 @@
-module Sabota.Diagnostic
+module Sabota.Execution.Diagnostic
 
 open System
 open Sabota.Types.CompilerDiagnosticsTypes

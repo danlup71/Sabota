@@ -8,7 +8,7 @@ open Sabota.Infrastructure.Files
 open Sabota.Model.Progress
 open Sabota.Report
 open Sabota.Discovery.UnionDiscovery
-open Sabota.Workspace
+open Sabota.Execution.Workspace
 open Sabota.Infrastructure.IO
 
 
@@ -23,7 +23,7 @@ let run (progressRegistry: ProgressRegistry) =
 
         let analysisExecution =
             try
-                Sabota.WorkspaceOrchestrator.run io progressRegistry workspace
+                Sabota.Execution.WorkspaceOrchestrator.run io progressRegistry workspace
             finally
                 stopProgressRenderer ()
 

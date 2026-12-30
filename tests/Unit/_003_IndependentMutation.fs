@@ -12,7 +12,7 @@ open Sabota.Types.AliasTypes
 open Sabota.Types.MutationTypes
 open Sabota.Types.DiagnosticTypes
 open Sabota.Model.CompilerDiagnostics
-open Sabota.Workspace
+open Sabota.Execution.Workspace
 open Sabota.Types.WorkspaceTypes
 open Xunit
 open Sabota.Types.MutationCandidates
@@ -20,7 +20,7 @@ open Sabota.Mutation.Mutator
 open Sabota.Types.MutatorTypes
 open Sabota.Model.Performance
 open Sabota.Model.Progress
-open Sabota.WorkspaceParallel
+open Sabota.Execution.WorkspaceParallel
 open Sabota.Types.MutationDefinitions
 open Sabota.Infrastructure.Files
 open Sabota.Types.FilesTypes
