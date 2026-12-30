@@ -304,7 +304,7 @@ let ``14. when candidate is enriched, metadata fields are preserved`` () =
     let candidate =
         "let isEqual x y = x = y"
         |> TestApp.parseSource
-        |> Sabota.Visitor.findMutationCandidates (IoMock.Create().InMemoryFileSystem.IO) Map.empty Stub.AllMutationCategories Stub.CustomFsName
+        |> Sabota.Discovery.Visitor.findMutationCandidates (IoMock.Create().InMemoryFileSystem.IO) Map.empty Stub.AllMutationCategories Stub.CustomFsName
         |> List.find (fun candidate -> candidate.Kind = BuiltIn BuiltInMutation.EqualityToInequality)
 
     // Act

@@ -5,7 +5,7 @@ open Sabota.Infrastructure.Console
 open Sabota.Infrastructure.Files
 open Sabota.Model.Progress
 open Sabota.Report
-open Sabota.UnionDiscovery
+open Sabota.Discovery.UnionDiscovery
 open Sabota.Workspace
 open Sabota.Infrastructure.IO
 

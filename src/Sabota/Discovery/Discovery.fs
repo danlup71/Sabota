@@ -1,4 +1,4 @@
-module Sabota.Discovery
+module Sabota.Discovery.Discovery
 
 open Sabota.Types.MutationDefinitions
 open Sabota.Types.MutationCandidates
@@ -10,7 +10,7 @@ open Sabota.Types.VisitorTypes
 
 open Sabota.Infrastructure.Console
 open Sabota.Model
-open Sabota.Visitor
+open Sabota.Discovery.Visitor
 
 
 
@@ -73,7 +73,7 @@ let discoverMutationsForFile (io: IOS) (allowedCustomMutations: Map<string, Muta
     Mutation list =
     let source = io.File.ReadAllText file
     let parseResult = CompilerDiagnostics.parseFile file source
-    let discoveredUnionCases = UnionDiscovery.discoverUnionCasesInParsedInput source parseResult.ParseTree
+    let discoveredUnionCases = Sabota.Discovery.UnionDiscovery.discoverUnionCasesInParsedInput source parseResult.ParseTree
 
     (discoverMutationFileFromParsedInput io
         allowedCustomMutations
@@ -122,7 +122,7 @@ let discoverAllMutations (io: IOS) (allowedCustomMutations: Map<string, Mutation
 
     let discoveredUnionCases =
         parsedFiles
-        |> List.collect (fun (_, source, parsedInput) -> UnionDiscovery.discoverUnionCasesInParsedInput source parsedInput)
+        |> List.collect (fun (_, source, parsedInput) -> Sabota.Discovery.UnionDiscovery.discoverUnionCasesInParsedInput source parsedInput)
         |> List.distinctBy _.Name
 
     let discoveries =

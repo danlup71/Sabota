@@ -216,7 +216,7 @@ let GenerateMutationList source (mutationKind: MutationKind) (ioMock: IoMockObje
         source
         |> TestApp.parseSource
         |> fun parsedInput ->
-            Sabota.Visitor.findMutationCandidatesWithSource
+            Sabota.Discovery.Visitor.findMutationCandidatesWithSource
                 []
                 Map.empty
                 Stub.AllMutationCategories

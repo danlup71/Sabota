@@ -2,11 +2,11 @@
 
 open System
 open Sabota.Types.FilesTypes
-open Sabota.Infrastructure.Console
 open Sabota.Types.MutationCandidates
 open Sabota.Types.MutationTypes
 open Sabota.Types.IoTypes
 open Sabota.Types.WorkspaceTypes
+open Sabota.Infrastructure.Console
 
 
 let mutationOutcomeFromRunnerOutcome (survivorInterpretation: string) (testOutcome: RunnerOutcome) : MutationOutcome =

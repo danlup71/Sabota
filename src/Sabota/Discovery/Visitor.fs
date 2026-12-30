@@ -1,16 +1,17 @@
-﻿module Sabota.Visitor
+﻿module Sabota.Discovery.Visitor
 
 open FSharp.Compiler.Syntax
 open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.Symbols
 open FSharp.Compiler.Text
 
-open Sabota.Infrastructure.Console
 open Sabota.Types.MutationCandidates
 open Sabota.Types.MutationTypes
-open Sabota.Model.SyntaxOperator
 open Sabota.Types.IoTypes
 open Sabota.Types.VisitorTypes
+
+open Sabota.Model.SyntaxOperator
+open Sabota.Infrastructure.Console
 
 // TODO danlup after prototyping refactor out with a proper algorithm. On top of that is getting worst after unionDiscovery
 // for DU custom mutation support is missing the real AST checked-symbol filtering so at the end of this we need a proper refactor no question

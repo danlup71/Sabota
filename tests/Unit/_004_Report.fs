@@ -200,7 +200,7 @@ let ``12. full pipeline generates MutationResult with previews`` () =
     // Act
     let parsed = TestApp.parseSource source
     let candidates =
-        Sabota.Visitor.findMutationCandidatesWithSource
+        Sabota.Discovery.Visitor.findMutationCandidatesWithSource
             []
             Map.empty
             Stub.AllMutationCategories
@@ -321,7 +321,7 @@ let check x =
 """
     let parsed = TestApp.parseSource source
     let candidates =
-        Sabota.Visitor.findMutationCandidatesWithSource [] Map.empty Stub.AllMutationCategories "test.fs" source parsed
+        Sabota.Discovery.Visitor.findMutationCandidatesWithSource [] Map.empty Stub.AllMutationCategories "test.fs" source parsed
         |> List.map (enrich Map.empty)
 
     // Act
@@ -407,9 +407,9 @@ let ``20. when a union case mutation is previewed, surrounding parentheses and p
     ioMock.InMemoryFileSystem.AddFile declarationFile Stub.CustomExternalPayloadUnionDeclarationSource
     let discoveredUnionCases =
         [ sourceFile; declarationFile ]
-        |> Sabota.UnionDiscovery.discoverUnionCases ioMock.InMemoryFileSystem.IO
+        |> Sabota.Discovery.UnionDiscovery.discoverUnionCases ioMock.InMemoryFileSystem.IO
     let candidate =
-        Sabota.Visitor.findMutationCandidatesWithSource
+        Sabota.Discovery.Visitor.findMutationCandidatesWithSource
             discoveredUnionCases
             Stub.CustomExternalPayloadUnionMutationDefinitions
             [ MutationCategory.Custom ]

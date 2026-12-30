@@ -8,7 +8,7 @@ open Sabota.Types.MutationDefinitions
 open Sabota.Types.MutationCandidates
 open Sabota.Types.MutationTypes
 open Sabota.Types.WorkspaceTypes
-open Sabota.Discovery
+open Sabota.Discovery.Discovery
 open Sabota.Types.MutatorTypes
 open Sabota.Model.CompilerDiagnostics
 open Sabota.Types.CompilerDiagnosticsTypes
@@ -182,7 +182,7 @@ let createMutationBatchFile (file: string) (source: string) (allowedBuiltInCateg
             discoverMutationsForFile ioMock.InMemoryFileSystem.IO Map.empty file allowedBuiltInCategories
         else
             let parsedInput = TestApp.parseSource source
-            Sabota.Visitor.findMutationCandidatesWithSource [] Map.empty allowedBuiltInCategories file source parsedInput
+            Sabota.Discovery.Visitor.findMutationCandidatesWithSource [] Map.empty allowedBuiltInCategories file source parsedInput
             |> List.map (enrich Map.empty)
 
     assignActivationIds [ { File = file; Source = source; Candidates = candidates } ]

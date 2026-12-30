@@ -20,7 +20,7 @@ open Sabota.Types.PerformanceTypes
 open Sabota.Model.Progress
 open Sabota.Types.AliasTypes
 open Sabota.Types.IoTypes
-open Sabota.UnionDiscovery
+open Sabota.Discovery.UnionDiscovery
 open Sabota.Types.WorkspaceTypes
 
 type TestExecutionConfigurationState =
@@ -201,7 +201,7 @@ let private createCustomMutationBuildFailureResult (context: CustomMutationBuild
         batchFile.Candidates
         |> List.tryPick (fun indexed ->
             if indexed.ActivationId = failure.RuntimeIndex then
-                Some(Report.createMutationResult indexed.Candidate batchFile.Source outcome)
+                Some(Sabota.Report.createMutationResult indexed.Candidate batchFile.Source outcome)
             else
                 None))
 
@@ -371,8 +371,8 @@ let private runTestsForMutationCandidates (progressRegistry: ProgressRegistry) (
                     collector
 
             progressRegistry.RecordCandidateOutcome(workspaceId, testOutcome)
-            let outcome = Report.mutationOutcomeFromRunnerOutcome candidate.SurvivorInterpretation testOutcome
-            Report.createMutationResult candidate batchFile.Source outcome))
+            let outcome = Sabota.Report.mutationOutcomeFromRunnerOutcome candidate.SurvivorInterpretation testOutcome
+            Sabota.Report.createMutationResult candidate batchFile.Source outcome))
 
 /// Assign one-based activation IDs in file discovery order and candidate source order.
 let assignActivationIds (discoveries: SourceFileWithDiscoveredCandidates list) : SourceFileWithMutationCandidates list =
@@ -534,8 +534,8 @@ let private runCategoryBatches (progressRegistry: ProgressRegistry) (workspaceId
 /// Discover candidates once and retain their original source for mutation rewriting and reporting.
 let findDiscoveriesWithInstrumentation (io: IOS) config discoveredUnionCases files collector =
     let timer = instrumentStartTracking()
-    let discoveries = Discovery.discoverMutationFilesWithUnionCases io config.CustomMutations discoveredUnionCases files config.Categories
-    let summary = Discovery.summarizeMutationsFiles files discoveries
+    let discoveries = Sabota.Discovery.Discovery.discoverMutationFilesWithUnionCases io config.CustomMutations discoveredUnionCases files config.Categories
+    let summary = Sabota.Discovery.Discovery.summarizeMutationsFiles files discoveries
     let categoryDiscoveries = partitionMutationFilesByCategory discoveries
     instrumentStopAndRecord collector "mutation discovery" timer |> ignore
     {

@@ -1,4 +1,4 @@
-module Sabota.UnionDiscovery
+module Sabota.Discovery.UnionDiscovery
 
 open System.Text.RegularExpressions
 open FSharp.Compiler.Syntax

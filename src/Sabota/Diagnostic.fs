@@ -6,13 +6,13 @@ open Sabota.Types.DiagnosticTypes
 open Sabota.Types.IoTypes
 open Sabota.Infrastructure.Files
 
-let diagnosticPathMatches (io: IOS) (workingDirectory: string) (diagnosticPath: string) (mappedPath: string) =
+let private diagnosticPathMatches (io: IOS) (workingDirectory: string) (diagnosticPath: string) (mappedPath: string) =
     let diagnosticFullPath = normalizePath io workingDirectory diagnosticPath
     let mappedFullPath = normalizePath io workingDirectory mappedPath
     not (String.IsNullOrEmpty diagnosticFullPath)
     && String.Equals(diagnosticFullPath, mappedFullPath, StringComparison.OrdinalIgnoreCase)
 
-let sourceOffsetForDiagnostic (source: string) (line: int) (column: int) =
+let private sourceOffsetForDiagnostic (source: string) (line: int) (column: int) =
     let lines = source.Split('\n')
     if line < 1 || line > lines.Length then
         None

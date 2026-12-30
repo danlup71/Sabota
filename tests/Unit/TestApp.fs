@@ -15,7 +15,7 @@ open Sabota.Types.MutationTypes
 open Sabota.Types.MutationCandidates
 open Sabota.Infrastructure.Files
 open Sabota.Types.FilesTypes
-open Sabota.UnionDiscovery
+open Sabota.Discovery.UnionDiscovery
 open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.Text
 open FSharp.Compiler.Syntax
@@ -985,14 +985,14 @@ type TestApp =
     /// Generate the enriched mutation of the requested kind from source text.
     static member GenerateMutation (source : string) (file : string) (mutationKind : MutationKind) : Mutation =
         let parsedInput = TestApp.parseSource source
-        Sabota.Visitor.findMutationCandidatesWithSource [] Map.empty Stub.AllMutationCategories file source parsedInput
+        Sabota.Discovery.Visitor.findMutationCandidatesWithSource [] Map.empty Stub.AllMutationCategories file source parsedInput
         |> List.find (fun candidate -> candidate.Kind = mutationKind)
         |> Sabota.Types.MutationDefinitions.enrich Map.empty
 
     /// Generate enriched mutations of the requested kinds from source text.
     static member GenerateMutations (source : string) (file : string) (mutationKinds : MutationKind list) : Mutation list =
         let parsedInput = TestApp.parseSource source
-        Sabota.Visitor.findMutationCandidatesWithSource [] Map.empty Stub.AllMutationCategories file source parsedInput
+        Sabota.Discovery.Visitor.findMutationCandidatesWithSource [] Map.empty Stub.AllMutationCategories file source parsedInput
         |> List.filter (fun candidate -> List.contains candidate.Kind mutationKinds)
         |> List.map (Sabota.Types.MutationDefinitions.enrich Map.empty)
 
@@ -1005,7 +1005,7 @@ type TestApp =
         : string =
         let candidate =
             let parsedInput = TestApp.parseSource source
-            Sabota.Visitor.findMutationCandidatesWithSource [] Map.empty Stub.AllMutationCategories "test.fs" source parsedInput
+            Sabota.Discovery.Visitor.findMutationCandidatesWithSource [] Map.empty Stub.AllMutationCategories "test.fs" source parsedInput
             |> List.find (fun candidate -> candidate.Kind = BuiltIn kind)
 
         Assert.Equal(operatorText, sourceSlice source candidate.Range)
@@ -1031,7 +1031,7 @@ type TestApp =
         (allowedCategories : MutationCategory list)
         : Mutation list =
         let unionCases = discoverUnionCases io unionCaseFiles
-        Sabota.Discovery.getUnionCasesCandidates io definitions unionCases sourceFile allowedCategories
+        Sabota.Discovery.Discovery.getUnionCasesCandidates io definitions unionCases sourceFile allowedCategories
 
     /// Assert that a file's content contains the expected substring.
     /// Returns a function string -> string for pipeline chaining (string is the file path).
@@ -1112,7 +1112,7 @@ type TestApp =
         let filePath = TestApp.CreateFileWithContent(baseDir, "test.fs", source)
         let parsed = TestApp.parseSource source
         let candidates =
-            Sabota.Visitor.findMutationCandidatesWithSource [] Map.empty Stub.AllMutationCategories filePath source parsed
+            Sabota.Discovery.Visitor.findMutationCandidatesWithSource [] Map.empty Stub.AllMutationCategories filePath source parsed
         let candidate = candidates |> List.find (fun c -> c.Kind = BuiltIn kind)
         let enriched = Sabota.Types.MutationDefinitions.enrich Map.empty candidate
         (baseDir, filePath, enriched)

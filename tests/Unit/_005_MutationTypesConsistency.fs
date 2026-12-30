@@ -104,7 +104,7 @@ let ``11. when a custom candidate has a matching definition key, enrichment appl
 
     source
     |> TestApp.parseSource
-    |> Sabota.Visitor.findMutationCandidatesWithSource [] Map.empty Stub.AllMutationCategories Stub.CustomFsName source
+    |> Sabota.Discovery.Visitor.findMutationCandidatesWithSource [] Map.empty Stub.AllMutationCategories Stub.CustomFsName source
     |> List.head
     |> fun candidate -> { candidate with Kind = kind }
 
