@@ -9,19 +9,19 @@ open Sabota.Types.AliasTypes
 type FileMutationSummary =
     {
         File: FileSystemPath
-        MutationCount: int
+        MutationCount: Count
     }
 
 type CategoryMutationSummary =
     {
         Category: MutationCategory
-        Count: int
+        Count: Count
     }
 
 type DiscoverySummary =
     {
-        TotalFiles: int
-        TotalMutations: int
+        TotalFiles: Count
+        TotalMutations: Count
         Files: FileMutationSummary list
         Categories: CategoryMutationSummary list
     }

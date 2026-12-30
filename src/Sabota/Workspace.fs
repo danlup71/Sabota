@@ -340,12 +340,12 @@ let internal categoryWorkspaceFolderName category =
     let categoryName = environmentVariableName.Substring("SABOTA_".Length)
     $"category-{categoryName}"
 
-let private initializeMutationAnalysisProgress totalTests =
+let private initializeMutationAnalysisProgress (totalTests: Count) =
     { TotalTests = totalTests
       TestsCompleted = 0
       TotalTestTime = TimeSpan.Zero }
 
-let internal initializeMutationAnalysisOverallProgress totalCandidates =
+let internal initializeMutationAnalysisOverallProgress (totalCandidates: Count) =
     { TotalCandidates = totalCandidates
       AnalyzedCandidates = 0 }
 
@@ -362,11 +362,11 @@ let private runTestsForMutationCandidates (progressRegistry: ProgressRegistry) (
                 | Custom name -> name
 
             progressRegistry.Update(workspaceId, fun snapshot ->
-                { snapshot with
-                    Category = getCategory candidate.Kind |> string
-                    IsBuilding = false
-                    CurrentFile = batchFile.File
-                    CurrentMutation = mutationName })
+                snapshot.With(
+                    ?category = Some(getCategory candidate.Kind |> string),
+                    ?isBuilding = Some false,
+                    ?currentFile = Some batchFile.File,
+                    ?currentMutation = Some mutationName))
 
             let testSw = instrumentStartTracking()
             let testOutcome =
@@ -420,12 +420,12 @@ let internal buildCategoryBatch (progressRegistry: ProgressRegistry) (workspaceI
     let mutationSelector = getMutationSelectorEnvironmentVariableName categoryDiscovery.Category
 
     progressRegistry.Update(workspaceId, fun snapshot ->
-        { snapshot with
-            Category = category
-            IsBuilding = true
-            IsActive = true
-            CurrentFile = ""
-            CurrentMutation = "" })
+        snapshot.With(
+            ?category = Some category,
+            ?isBuilding = Some true,
+            ?isActive = Some true,
+            ?currentFile = Some "",
+            ?currentMutation = Some ""))
 
     let categoryWorktree = prepareCategoryWorktree io workspace categoryFolder
     let batchFiles = assignActivationIds categoryDiscovery.Files
@@ -456,7 +456,7 @@ let internal buildCategoryBatch (progressRegistry: ProgressRegistry) (workspaceI
                 Result.Error (GenericError $"Mutation rewrite build failed for category '{categoryDiscovery.Category}' ({buildOutcome}); no candidate tests were run for this category.{Environment.NewLine}{output}")
             | None -> Result.Ok(batchFiles, [])
 
-    progressRegistry.Update(workspaceId, fun snapshot -> { snapshot with IsBuilding = false; IsActive = false })
+    progressRegistry.Update(workspaceId, fun snapshot -> snapshot.With(?isBuilding = Some false, ?isActive = Some false))
 
     buildResult
     |> Result.map (fun (activeBatchFiles, buildFailedResults) ->
@@ -474,11 +474,14 @@ let internal buildCategoryBatch (progressRegistry: ProgressRegistry) (workspaceI
           ActiveBatchFiles = activeBatchFiles
           BuildFailedResults = buildFailedResults
           Collector = collector
-          Progress = initializeMutationAnalysisProgress (activeBatchFiles |> List.sumBy (fun batchFile -> batchFile.Candidates.Length))
+          Progress =
+              activeBatchFiles
+              |> List.sumBy (fun batchFile -> batchFile.Candidates.Length)
+              |> initializeMutationAnalysisProgress
           OverallProgress = overallProgress })
 
 let internal runTestsForBuiltCategory (progressRegistry: ProgressRegistry) (io: IO) (workspace: Workspace) (existingTestExecutionConfiguration: TestExecutionConfigurationState) (builtBatch: BuiltCategoryBatch) =
-    progressRegistry.Update(builtBatch.WorkspaceId, fun snapshot -> { snapshot with IsActive = true; IsBuilding = false })
+    progressRegistry.Update(builtBatch.WorkspaceId, fun snapshot -> snapshot.With(?isActive = Some true, ?isBuilding = Some false))
 
     let testExecutionConfiguration, configurationState =
         testExecutionConfigurationForWorktree io builtBatch.CategoryWorktree workspace.Config.TimeoutSeconds existingTestExecutionConfiguration
@@ -508,9 +511,7 @@ let internal runCategoryBatch (progressRegistry: ProgressRegistry) (workspaceId:
             runTestsForBuiltCategory progressRegistry io workspace existingTestExecutionConfiguration builtBatch
     finally
         progressRegistry.Update(workspaceId, fun snapshot ->
-            { snapshot with
-                IsBuilding = false
-                IsActive = false })
+            snapshot.With(?isBuilding = Some false, ?isActive = Some false))
         deleteWorkFolder io categoryFolder
 
 let internal discoverUnionCasesForWorkspace (io: IO) (workspace: Workspace) (files: string list) =

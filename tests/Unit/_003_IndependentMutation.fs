@@ -7,6 +7,7 @@ open System.IO
 open System.Threading
 open System.Threading.Tasks
 open FSharp.Compiler.Text
+open Sabota.Types.AliasTypes
 open Sabota.MutationTypes
 open Sabota.DiagnosticTypes
 open Sabota.Discovery
@@ -1136,11 +1137,11 @@ let ``45. console overwrite output renders the five-line progress display`` () =
     let workspaceId = WorkspaceId(Guid.NewGuid())
     registry.Register(workspaceId, 5, DateTimeOffset.UtcNow, TimeSpan.Zero)
     registry.Update(workspaceId, fun snapshot ->
-        { snapshot with
-            Category = "Initial"
-            CurrentFile = "Initial.fs"
-            CurrentMutation = "InitialMutation"
-            IsBuilding = true })
+        snapshot.With(
+            ?category = Some "Initial",
+            ?currentFile = Some "Initial.fs",
+            ?currentMutation = Some "InitialMutation",
+            ?isBuilding = Some true))
     let mutable stopProgressRenderer: unit -> unit = ignore
 
     try
@@ -1150,10 +1151,10 @@ let ``45. console overwrite output renders the five-line progress display`` () =
         Sabota.Console.writeBuilding ConsoleColor.Cyan "compiling mutation batch"
         registry.RecordBuildFailedMutations(workspaceId, 1)
         registry.Update(workspaceId, fun snapshot ->
-            { snapshot with
-                Category = "Arithmetic"
-                CurrentFile = "Use.fs"
-                CurrentMutation = "PlusToMinus" })
+            snapshot.With(
+                ?category = Some "Arithmetic",
+                ?currentFile = Some "Use.fs",
+                ?currentMutation = Some "PlusToMinus"))
         registry.RecordCandidateOutcome(workspaceId, RunnerOutcome.OutcomeTestsFailed)
         registry.RecordCandidateOutcome(workspaceId, RunnerOutcome.OutcomeTestsPassed)
         registry.RecordCandidateOutcome(workspaceId, RunnerOutcome.OutcomeTestsTimedOut)
@@ -1204,20 +1205,20 @@ let ``46. progress registry keeps workspace snapshots distinct`` () =
 
     // Act
     registry.Update(firstWorkspace, fun snapshot ->
-        { snapshot with
-            Category = "Arithmetic"
-            CurrentFile = "Arithmetic.fs"
-            CurrentMutation = "PlusToMinus"
-            CompletedCandidates = 2
-            OutcomeCounts = { snapshot.OutcomeCounts with Killed = 2 } })
+        snapshot.With(
+            ?category = Some "Arithmetic",
+            ?currentFile = Some "Arithmetic.fs",
+            ?currentMutation = Some "PlusToMinus",
+            ?completedCandidates = Some 2,
+            ?outcomeCounts = Some { snapshot.OutcomeCounts with Killed = 2 }))
 
     registry.Update(secondWorkspace, fun snapshot ->
-        { snapshot with
-            Category = "ControlFlow"
-            CurrentFile = "ControlFlow.fs"
-            CurrentMutation = "AndToOr"
-            CompletedCandidates = 1
-            OutcomeCounts = { snapshot.OutcomeCounts with Survived = 1 } })
+        snapshot.With(
+            ?category = Some "ControlFlow",
+            ?currentFile = Some "ControlFlow.fs",
+            ?currentMutation = Some "AndToOr",
+            ?completedCandidates = Some 1,
+            ?outcomeCounts = Some { snapshot.OutcomeCounts with Survived = 1 }))
 
     registry.MarkCompleted(firstWorkspace)
     let snapshots = registry.ReadSnapshots()
@@ -1254,17 +1255,20 @@ let ``47. concurrent progress updates and reads preserve consistent snapshots`` 
 
     let writers =
         [| for worker in 0 .. workerCount - 1 ->
-               Task.Run(Action(fun () ->
-                   startTogether.Wait()
+               Task.Run(
+                   Action(fun () ->
+                       startTogether.Wait()
 
-                   for updateNumber in 1 .. updatesPerWorker do
-                       let marker = $"{worker}-{updateNumber}"
+                       for updateNumber in 1 .. updatesPerWorker do
+                           let marker = $"{worker}-{updateNumber}"
 
-                       registry.Update(workspaceId, fun snapshot ->
-                           { snapshot with
-                               Category = marker
-                               CurrentMutation = marker
-                               CompletedCandidates = snapshot.CompletedCandidates + 1 }))) |]
+                           registry.Update(workspaceId, fun snapshot ->
+                               let completedCandidates = snapshot.CompletedCandidates + 1
+
+                               snapshot.With(
+                                   ?category = Some marker,
+                                   ?currentMutation = Some marker,
+                                   ?completedCandidates = Some completedCandidates)))) |]
 
     let reader =
         Task.Run(Action(fun () ->
@@ -1317,10 +1321,10 @@ let ``49. console progress renderer displays changed progress after startup`` ()
     let workspaceId = WorkspaceId(Guid.NewGuid())
     registry.Register(workspaceId, 2, DateTimeOffset.UtcNow.AddSeconds(5.0), TimeSpan.Zero)
     registry.Update(workspaceId, fun snapshot ->
-        { snapshot with
-            Category = "Initial"
-            CurrentFile = "Initial.fs"
-            CurrentMutation = "InitialMutation" })
+        snapshot.With(
+            ?category = Some "Initial",
+            ?currentFile = Some "Initial.fs",
+            ?currentMutation = Some "InitialMutation"))
 
     let mutable stopProgressRenderer: unit -> unit = ignore
     let mutable updatedProgressWasRendered = false
@@ -1331,7 +1335,7 @@ let ``49. console progress renderer displays changed progress after startup`` ()
         Sabota.Console.configureOutput true
         stopProgressRenderer <- Sabota.Console.startProgressRenderer registry
 
-        registry.Update(workspaceId, fun snapshot -> { snapshot with Category = "Updated" })
+        registry.Update(workspaceId, fun snapshot -> snapshot.With(?category = Some "Updated"))
         updatedProgressWasRendered <-
             capturedOutput.WaitUntil(
                 (fun output -> output.Contains("Processing: Updated - Initial.fs", StringComparison.Ordinal)),
@@ -1357,11 +1361,11 @@ let ``50. console progress renderer keeps ETA stable until candidate progress ch
     let workspaceId = WorkspaceId(Guid.NewGuid())
     registry.Register(workspaceId, 5, DateTimeOffset.UtcNow, TimeSpan.FromSeconds 3600.0)
     registry.Update(workspaceId, fun snapshot ->
-        { snapshot with
-            Category = "Stable"
-            CurrentFile = "Stable.fs"
-            CurrentMutation = "StableMutation"
-            CompletedCandidates = 1 })
+        snapshot.With(
+            ?category = Some "Stable",
+            ?currentFile = Some "Stable.fs",
+            ?currentMutation = Some "StableMutation",
+            ?completedCandidates = Some 1))
 
     let mutable stopProgressRenderer: unit -> unit = ignore
     let mutable repeatedEtaWasRendered = false
@@ -1381,10 +1385,10 @@ let ``50. console progress renderer keeps ETA stable until candidate progress ch
         outputBeforeProgressChange <- capturedOutput.Snapshot()
 
         registry.Update(workspaceId, fun snapshot ->
-            { snapshot with
-                Category = "Updated"
-                CurrentMutation = "UpdatedMutation"
-                CompletedCandidates = 2 })
+            snapshot.With(
+                ?category = Some "Updated",
+                ?currentMutation = Some "UpdatedMutation",
+                ?completedCandidates = Some 2))
         updatedProgressWasRendered <-
             capturedOutput.WaitUntil(
                 (fun output -> output.Contains("Processing: Updated - Stable.fs", StringComparison.Ordinal)),
@@ -1460,9 +1464,7 @@ let ``52. console aggregates category progress and shows the latest active categ
     registry.RecordCandidateOutcome(controlFlowId, RunnerOutcome.OutcomeTestsPassed)
     registry.RecordCandidateOutcome(controlFlowId, RunnerOutcome.OutcomeTestsTimedOut)
     registry.Update(controlFlowId, fun snapshot ->
-        { snapshot with
-            CurrentFile = "Latest.fs"
-            CurrentMutation = "LatestMutation" })
+        snapshot.With(?currentFile = Some "Latest.fs", ?currentMutation = Some "LatestMutation"))
 
     let mutable stopProgressRenderer: unit -> unit = ignore
 
@@ -1705,4 +1707,54 @@ let ``60. category builds and tests prioritize larger workloads while keeping ti
 
     Assert.Equal<string list>(expectedEvents, events |> Seq.toList)
     Assert.Equal<Result<(string * int) list, string>>(Result.Ok prioritizedCategories, result)
+
+[<Fact>]
+let ``61. Count allows zero and rejects negative values`` () =
+    // Arrange
+    let registry = ProgressRegistry()
+    let emptyWorkspace = WorkspaceId(Guid.NewGuid())
+    let runStartedAt = DateTimeOffset.UtcNow
+
+    // Act
+    registry.Register(emptyWorkspace, 0, runStartedAt, TimeSpan.Zero)
+    let error = Assert.Throws<ArgumentException>(fun () -> Count.create -1 |> ignore)
+
+    // Assert
+    Assert.Equal(0, registry.ReadSnapshot(emptyWorkspace).Value.TotalCandidates)
+    Assert.Contains("Count cannot be negative.", error.Message)
+
+[<Fact>]
+let ``62. progress snapshot constructor rejects invalid state`` () =
+    let workspaceId = WorkspaceId(Guid.NewGuid())
+    let emptyCounts = WorkspaceProgressOutcomeCounts.empty()
+    let createSnapshot totalCandidates completedCandidates outcomeCounts elapsedBeforeStart =
+        WorkspaceProgressSnapshot(
+            workspaceId = workspaceId,
+            category = "",
+            isBuilding = false,
+            isActive = false,
+            currentFile = "",
+            currentMutation = "",
+            completedCandidates = completedCandidates,
+            totalCandidates = totalCandidates,
+            outcomeCounts = outcomeCounts,
+            runStartedAt = DateTimeOffset.UtcNow,
+            elapsedBeforeStart = elapsedBeforeStart,
+            lastUpdatedAt = DateTimeOffset.MinValue,
+            isComplete = false)
+
+    Assert.Throws<ArgumentException>(fun () -> createSnapshot -1 0 emptyCounts TimeSpan.Zero |> ignore) |> ignore
+    Assert.Throws<ArgumentException>(fun () -> createSnapshot 1 -1 emptyCounts TimeSpan.Zero |> ignore) |> ignore
+    Assert.Throws<ArgumentException>(fun () -> createSnapshot 1 2 emptyCounts TimeSpan.Zero |> ignore) |> ignore
+
+    [ { emptyCounts with BuildFailed = -1 }
+      { emptyCounts with Killed = -1 }
+      { emptyCounts with Survived = -1 }
+      { emptyCounts with TimedOut = -1 } ]
+    |> List.iter (fun outcomeCounts ->
+        Assert.Throws<ArgumentException>(fun () -> createSnapshot 0 0 outcomeCounts TimeSpan.Zero |> ignore)
+        |> ignore)
+
+    Assert.Throws<ArgumentException>(fun () -> createSnapshot 0 0 emptyCounts (TimeSpan.FromTicks -1L) |> ignore)
+    |> ignore
 

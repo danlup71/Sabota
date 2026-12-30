@@ -55,40 +55,103 @@ type CategoryWorktree =
       TestProject: FileSystemPath }
 
 type internal MutationAnalysisProgress =
-    { TotalTests: int
-      mutable TestsCompleted: int
+    { TotalTests: Count
+      mutable TestsCompleted: Count
       mutable TotalTestTime: TimeSpan }
 
 type internal MutationAnalysisOverallProgress =
-    { TotalCandidates: int
-      mutable AnalyzedCandidates: int }
+    { TotalCandidates: Count
+      mutable AnalyzedCandidates: Count }
 
 type WorkspaceId = WorkspaceId of Guid
 
 type WorkspaceProgressOutcomeCounts =
-    { BuildFailed: int
-      Killed: int
-      Survived: int
-      TimedOut: int }
+    { BuildFailed: Count
+      Killed: Count
+      Survived: Count
+      TimedOut: Count }
+
+    static member empty() =
+        { BuildFailed = 0
+          Killed = 0
+          Survived = 0
+          TimedOut = 0 }
 
 type WorkspaceProgressTotals =
-    { CompletedCandidates: int
-      TotalCandidates: int }
+    { CompletedCandidates: Count
+      TotalCandidates: Count }
 
-type WorkspaceProgressSnapshot =
-    { WorkspaceId: WorkspaceId
-      Category: CategoryName
-      IsBuilding: bool
-      IsActive: bool
-      CurrentFile: FileSystemPath
-      CurrentMutation: string
-      CompletedCandidates: int
-      TotalCandidates: int
-      OutcomeCounts: WorkspaceProgressOutcomeCounts
-      RunStartedAt: DateTimeOffset
-      ElapsedBeforeStart: TimeSpan
-      LastUpdatedAt: DateTimeOffset
-      IsComplete: bool }
+type WorkspaceProgressSnapshot
+    (workspaceId: WorkspaceId,
+     category: CategoryName,
+     isBuilding: bool,
+     isActive: bool,
+     currentFile: FileSystemPath,
+     currentMutation: string,
+     completedCandidates: Count,
+     totalCandidates: Count,
+     outcomeCounts: WorkspaceProgressOutcomeCounts,
+     runStartedAt: DateTimeOffset,
+     elapsedBeforeStart: TimeSpan,
+     lastUpdatedAt: DateTimeOffset,
+     isComplete: bool) =
+
+    do
+        let totalCandidates = Count.create totalCandidates
+        let completedCandidates = Count.create completedCandidates
+
+        if completedCandidates > totalCandidates then
+            invalidArg "completedCandidates" "Completed candidates must be between zero and the total candidate count."
+
+        Count.create outcomeCounts.BuildFailed |> ignore
+        Count.create outcomeCounts.Killed |> ignore
+        Count.create outcomeCounts.Survived |> ignore
+        Count.create outcomeCounts.TimedOut |> ignore
+
+        if elapsedBeforeStart < TimeSpan.Zero then
+            invalidArg "elapsedBeforeStart" "Elapsed time before progress tracking cannot be negative."
+
+    member _.WorkspaceId = workspaceId
+    member _.Category = category
+    member _.IsBuilding = isBuilding
+    member _.IsActive = isActive
+    member _.CurrentFile = currentFile
+    member _.CurrentMutation = currentMutation
+    member _.CompletedCandidates = completedCandidates
+    member _.TotalCandidates = totalCandidates
+    member _.OutcomeCounts = outcomeCounts
+    member _.RunStartedAt = runStartedAt
+    member _.ElapsedBeforeStart = elapsedBeforeStart
+    member _.LastUpdatedAt = lastUpdatedAt
+    member _.IsComplete = isComplete
+
+    member this.With
+        (?category: CategoryName,
+         ?isBuilding: bool,
+         ?isActive: bool,
+         ?currentFile: FileSystemPath,
+         ?currentMutation: string,
+         ?completedCandidates: Count,
+         ?totalCandidates: Count,
+         ?outcomeCounts: WorkspaceProgressOutcomeCounts,
+         ?runStartedAt: DateTimeOffset,
+         ?elapsedBeforeStart: TimeSpan,
+         ?lastUpdatedAt: DateTimeOffset,
+         ?isComplete: bool) =
+        WorkspaceProgressSnapshot(
+            workspaceId,
+            defaultArg category this.Category,
+            defaultArg isBuilding this.IsBuilding,
+            defaultArg isActive this.IsActive,
+            defaultArg currentFile this.CurrentFile,
+            defaultArg currentMutation this.CurrentMutation,
+            defaultArg completedCandidates this.CompletedCandidates,
+            defaultArg totalCandidates this.TotalCandidates,
+            defaultArg outcomeCounts this.OutcomeCounts,
+            defaultArg runStartedAt this.RunStartedAt,
+            defaultArg elapsedBeforeStart this.ElapsedBeforeStart,
+            defaultArg lastUpdatedAt this.LastUpdatedAt,
+            defaultArg isComplete this.IsComplete)
     
 type internal WorkspaceDiscovery =
     { Summary: DiscoverySummary

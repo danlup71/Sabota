@@ -8,6 +8,7 @@ open Sabota.KernelFunctions
 open Sabota.MutationTypes
 open Sabota.PerformanceTypes
 open Sabota.Progress
+open Sabota.Types.AliasTypes
 open Sabota.VisitorTypes
 open Sabota.WorkspaceTypes
 
@@ -30,7 +31,7 @@ let instrumentStopAndRecord (collector : TimingCollector) (phase : string) (sw :
     sw.Elapsed
 
 /// Group entries by phase and compute count, total, and average
-let private groupByPhase (entries : TimingEntry list) : (string * int * TimeSpan * TimeSpan) list =
+let private groupByPhase (entries : TimingEntry list) : (string * Count * TimeSpan * TimeSpan) list =
     entries
     |> Seq.groupBy (fun e -> e.Phase)
     |> Seq.map (fun (phase, group) ->

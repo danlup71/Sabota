@@ -1,6 +1,7 @@
 module Tests._008_MutationDiscovery
 
 open System
+open Sabota.Types.AliasTypes
 open Sabota.MutationTypes
 open Xunit
 open Sabota.MutationCandidates

@@ -10,15 +10,15 @@ open Sabota.Performance
 open Sabota.PerformanceTypes
 open Sabota.Progress
 open Sabota.Types.IO
+open Sabota.Types.AliasTypes
 open Sabota.Workspace
 open Sabota.WorkspaceTypes
 
-let maxParallelFor (cores: int) (categoryCount: int) =
+let maxParallelFor (cores: Count) (categoryCount: Count) : Count =
+    let categoryCount = Count.create categoryCount
+
     if cores < 1 then
         invalidArg "cores" "Configured core count must be at least one."
-
-    if categoryCount < 0 then
-        invalidArg "categoryCount" "Category count cannot be negative."
 
     if categoryCount = 0 then
         0
@@ -29,7 +29,8 @@ let private rethrow<'T> (error: exn) : 'T =
     ExceptionDispatchInfo.Capture(error).Throw()
     Unchecked.defaultof<'T>
 
-let runBoundedWork (maxParallel: int) (workItems: 'Item list) (execute: 'Item -> Result<'Result, 'Error>) =
+let runBoundedWork (maxParallel: Count) (workItems: 'Item list) (execute: 'Item -> Result<'Result, 'Error>) =
+    let maxParallel = Count.create maxParallel
     let items = List.toArray workItems
 
     if items.Length > 0 && maxParallel < 1 then
@@ -96,20 +97,22 @@ let runBoundedWork (maxParallel: int) (workItems: 'Item list) (execute: 'Item ->
             |> Array.toList
             |> Result.Ok
 
-let runBuildThenTestStages (buildParallelism: int) (testParallelism: int) (categories: 'Category list) (buildCategory: 'Category -> Result<'BuiltCategory, 'Error>) (testCategory: 'BuiltCategory -> Result<'TestResult, 'Error>) =
+let runBuildThenTestStages (buildParallelism: Count) (testParallelism: Count) (categories: 'Category list) (buildCategory: 'Category -> Result<'BuiltCategory, 'Error>) (testCategory: 'BuiltCategory -> Result<'TestResult, 'Error>) =
     match runBoundedWork buildParallelism categories buildCategory with
     | Result.Error error -> Result.Error error
     | Result.Ok builtCategories -> runBoundedWork testParallelism builtCategories testCategory
 
-let prioritizeByWorkload (workload: 'Item -> int) (items: 'Item list) =
+let prioritizeByWorkload (workload: 'Item -> Count) (items: 'Item list) =
+    let workloadCount item = workload item |> Count.create
+
     items
     |> List.mapi (fun index item -> index, item)
     |> List.sortWith (fun (leftIndex, leftItem) (rightIndex, rightItem) ->
-        let workloadOrder = compare (workload rightItem) (workload leftItem)
+        let workloadOrder = compare (workloadCount rightItem) (workloadCount leftItem)
         if workloadOrder = 0 then compare leftIndex rightIndex else workloadOrder)
     |> List.map snd
 
-let private candidateCount (categoryDiscovery: MutationCategoryDiscovery) =
+let private candidateCount (categoryDiscovery: MutationCategoryDiscovery) : Count =
     categoryDiscovery.Files |> List.sumBy (fun file -> file.Candidates.Length)
 
 let private runCategoryWorkers (io: IO) (progressRegistry: ProgressRegistry) (workspace: Workspace) (analysisRun: MutationAnalysisRun) =

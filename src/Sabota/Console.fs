@@ -4,6 +4,7 @@ open System
 open System.Threading
 open Sabota.FilesTypes
 open Sabota.KernelFunctions
+open Sabota.Types.AliasTypes
 open Sabota.Progress
 open Sabota.WorkspaceTypes
 
@@ -15,8 +16,8 @@ let mutable private lastRenderedProgressLines: string list option = None
 let mutable private previousCursorVisibility: bool option = None
 
 type private EtaEstimate =
-    { CompletedCandidates: int
-      TotalCandidates: int
+    { CompletedCandidates: Count
+      TotalCandidates: Count
       RunStartedAt: DateTimeOffset
       ElapsedBeforeStart: TimeSpan
       Value: string }
@@ -174,13 +175,16 @@ let private etaForSnapshot (snapshot: WorkspaceProgressSnapshot) (elapsed: TimeS
         estimate.Value
     | _ ->
         let eta =
-            if snapshot.CompletedCandidates <= 0 then
+            if snapshot.CompletedCandidates = 0 then
                 "calculating"
             elif snapshot.CompletedCandidates >= snapshot.TotalCandidates then
                 "complete"
             else
                 let remaining = snapshot.TotalCandidates - snapshot.CompletedCandidates
-                let remainingSeconds = elapsed.TotalSeconds / double snapshot.CompletedCandidates * double remaining
+                let remainingSeconds =
+                    elapsed.TotalSeconds
+                    / double snapshot.CompletedCandidates
+                    * double remaining
                 formatSecondsToTime remainingSeconds
 
         lastEtaEstimate <-
@@ -197,12 +201,16 @@ let private elapsedAndEta (snapshot: WorkspaceProgressSnapshot) =
     let elapsed = snapshot.ElapsedBeforeStart + (DateTimeOffset.UtcNow - snapshot.RunStartedAt)
     elapsed, etaForSnapshot snapshot elapsed
 
-let private progressBarSegments (current: int) (total: int) =
+let private progressBarSegments (current: Count) (total: Count) =
     let targetLineWidth = int (Math.Round(double (maximumOverwriteLineLength ()) * 0.7))
     let surroundingTextWidth = (liveProgressLabel "Progress:" + "[").Length + "] 100%".Length
     let width = max 1 (targetLineWidth - surroundingTextWidth)
     let progress = if total > 0 then min total (max 0 current) else 0
-    let filled = if total > 0 then int (Math.Round(double progress / double total * double width)) else 0
+    let filled =
+        if total > 0 then
+            int (Math.Round(double progress / double total * double width))
+        else
+            0
     let count = $"{progress}/{total}"
     let labelStart = max 0 ((width - count.Length) / 2)
 
@@ -216,13 +224,18 @@ let private progressBarSegments (current: int) (total: int) =
     )
     |> Array.toList
 
-let private progressBar (current: int) (total: int) =
+let private progressBar (current: Count) (total: Count) =
     progressBarSegments current total
     |> List.map snd
     |> String.concat ""
 
 let private writeProgressBar (snapshot: WorkspaceProgressSnapshot) =
-    let progress = if snapshot.TotalCandidates > 0 then min snapshot.TotalCandidates snapshot.CompletedCandidates else 0
+    let progress =
+        if snapshot.TotalCandidates > 0 then
+            min snapshot.TotalCandidates snapshot.CompletedCandidates
+        else
+            0
+
     let percentage =
         if snapshot.TotalCandidates > 0 then
             int (Math.Round(double progress / double snapshot.TotalCandidates * 100.0))
@@ -278,8 +291,18 @@ let private writeLiveProgressLine (snapshot: WorkspaceProgressSnapshot) (index: 
         Console.Write line
 
 let private liveProgressLines (snapshot: WorkspaceProgressSnapshot) =
-    let progress = if snapshot.TotalCandidates > 0 then min snapshot.TotalCandidates snapshot.CompletedCandidates else 0
-    let percentage = if snapshot.TotalCandidates > 0 then int (Math.Round(double progress / double snapshot.TotalCandidates * 100.0)) else 0
+    let progress =
+        if snapshot.TotalCandidates > 0 then
+            min snapshot.TotalCandidates snapshot.CompletedCandidates
+        else
+            0
+
+    let percentage =
+        if snapshot.TotalCandidates > 0 then
+            int (Math.Round(double progress / double snapshot.TotalCandidates * 100.0))
+        else
+            0
+
     let elapsed, eta = elapsedAndEta snapshot
     let mutation = if snapshot.IsBuilding then "building" else snapshot.CurrentMutation
 
@@ -295,11 +318,13 @@ let private aggregateProgressSnapshots (snapshots: WorkspaceProgressSnapshot lis
     match snapshots with
     | [] -> None
     | _ ->
-        let activeSnapshots = snapshots |> List.filter (fun snapshot -> snapshot.IsActive)
+        let activeSnapshots =
+            snapshots
+            |> List.filter (fun (snapshot: WorkspaceProgressSnapshot) -> snapshot.IsActive)
         let detailSnapshot =
             match activeSnapshots with
-            | [] -> List.maxBy (fun snapshot -> snapshot.LastUpdatedAt) snapshots
-            | active -> List.maxBy (fun snapshot -> snapshot.LastUpdatedAt) active
+            | [] -> List.maxBy (fun (snapshot: WorkspaceProgressSnapshot) -> snapshot.LastUpdatedAt) snapshots
+            | active -> List.maxBy (fun (snapshot: WorkspaceProgressSnapshot) -> snapshot.LastUpdatedAt) active
         let runTiming: WorkspaceProgressSnapshot = List.minBy (fun (snapshot: WorkspaceProgressSnapshot) -> snapshot.RunStartedAt) snapshots
         let latestUpdate: WorkspaceProgressSnapshot = List.maxBy (fun (snapshot: WorkspaceProgressSnapshot) -> snapshot.LastUpdatedAt) snapshots
         let outcomeCounts =
@@ -309,21 +334,23 @@ let private aggregateProgressSnapshots (snapshots: WorkspaceProgressSnapshot lis
                   Killed = total.Killed + snapshot.OutcomeCounts.Killed
                   Survived = total.Survived + snapshot.OutcomeCounts.Survived
                   TimedOut = total.TimedOut + snapshot.OutcomeCounts.TimedOut })
-                { BuildFailed = 0
-                  Killed = 0
-                  Survived = 0
-                  TimedOut = 0 }
+                (WorkspaceProgressOutcomeCounts.empty())
 
-        Some
-            { detailSnapshot with
-                WorkspaceId = WorkspaceId Guid.Empty
-                CompletedCandidates = snapshots |> List.sumBy (fun snapshot -> snapshot.CompletedCandidates)
-                TotalCandidates = snapshots |> List.sumBy (fun snapshot -> snapshot.TotalCandidates)
-                OutcomeCounts = outcomeCounts
-                RunStartedAt = runTiming.RunStartedAt
-                ElapsedBeforeStart = runTiming.ElapsedBeforeStart
-                LastUpdatedAt = latestUpdate.LastUpdatedAt
-                IsComplete = snapshots |> List.forall (fun snapshot -> snapshot.IsComplete) }
+        Some(
+            WorkspaceProgressSnapshot(
+                workspaceId = WorkspaceId Guid.Empty,
+                category = detailSnapshot.Category,
+                isBuilding = detailSnapshot.IsBuilding,
+                isActive = detailSnapshot.IsActive,
+                currentFile = detailSnapshot.CurrentFile,
+                currentMutation = detailSnapshot.CurrentMutation,
+                completedCandidates = (snapshots |> List.sumBy (fun snapshot -> snapshot.CompletedCandidates)),
+                totalCandidates = (snapshots |> List.sumBy (fun snapshot -> snapshot.TotalCandidates)),
+                outcomeCounts = outcomeCounts,
+                runStartedAt = runTiming.RunStartedAt,
+                elapsedBeforeStart = runTiming.ElapsedBeforeStart,
+                lastUpdatedAt = latestUpdate.LastUpdatedAt,
+                isComplete = (snapshots |> List.forall (fun snapshot -> snapshot.IsComplete))))
 
 let private renderProgressSnapshot (snapshot: WorkspaceProgressSnapshot) =
     lock consoleSyncRoot (fun () ->
