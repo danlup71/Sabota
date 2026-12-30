@@ -419,7 +419,7 @@ let ``19. when an enabled custom definition matches source text, the candidate i
             Stub.AllMutationCategories
     candidates
     |> List.head
-    |> Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO
+    |> Sabota.Infrastructure.Files.applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     candidates
@@ -456,7 +456,7 @@ let ``20. when a custom union case appears in code and text, only the syntax exp
             [ MutationCategory.Custom ]
     candidates
     |> List.head
-    |> Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO
+    |> Sabota.Infrastructure.Files.applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     candidates
@@ -483,7 +483,7 @@ let ``21. when a method and a union case share a name, only the union case is mu
             [ MutationCategory.Custom ]
     candidates
     |> List.head
-    |> Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO
+    |> Sabota.Infrastructure.Files.applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     candidates
@@ -510,7 +510,7 @@ let ``22. when a case label is shared across union types, only the qualified uni
             [ MutationCategory.Custom ]
     candidates
     |> List.head
-    |> Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO
+    |> Sabota.Infrastructure.Files.applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     candidates
@@ -537,7 +537,7 @@ let ``23. when a payload-bearing union case is replaced by a compatible case, it
             [ MutationCategory.Custom ]
     candidates
     |> List.head
-    |> Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO
+    |> Sabota.Infrastructure.Files.applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     candidates
@@ -579,7 +579,7 @@ let ``24. when a generated union mutation is applied at an external use site, tu
             [ MutationCategory.Custom ]
     candidates
     |> List.head
-    |> Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO
+    |> Sabota.Infrastructure.Files.applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     Assert.Equal(1, summary.TotalMutations)
@@ -611,7 +611,7 @@ let ``25. when a generated mutation matches a DU declaration, only executable us
             filePath
             [ MutationCategory.Custom ]
     candidates
-    |> List.iter (Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO)
+    |> List.iter (Sabota.Infrastructure.Files.applyMutation ioMock.InMemoryFileSystem.IO)
 
     // Assert
     candidates
@@ -702,7 +702,7 @@ let ``28. when generated mutation names repeat across modules, the scoped mutati
             [ MutationCategory.Custom ]
     candidates
     |> List.head
-    |> Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO
+    |> Sabota.Infrastructure.Files.applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     candidates
@@ -742,7 +742,7 @@ let ``29. when a custom union case appears in a match pattern, the case label is
             [ MutationCategory.Custom ]
     candidates
     |> List.head
-    |> Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO
+    |> Sabota.Infrastructure.Files.applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     candidates
@@ -783,7 +783,7 @@ let ``30. when a legacy unqualified case name is ambiguous, compatible same-unio
             [ MutationCategory.Custom ]
     candidates
     |> List.head
-    |> Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO
+    |> Sabota.Infrastructure.Files.applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     candidates
@@ -826,7 +826,7 @@ let ``31. when a qualified custom case name is used unqualified, only its module
             [ MutationCategory.Custom ]
     candidates
     |> List.head
-    |> Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO
+    |> Sabota.Infrastructure.Files.applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     candidates
@@ -935,7 +935,7 @@ let ``34. a qualified custom case replacement is shortened inside an Ok expressi
             [ MutationCategory.Custom ]
     candidates
     |> List.head
-    |> Sabota.Files.applyMutation ioMock.InMemoryFileSystem.IO
+    |> Sabota.Infrastructure.Files.applyMutation ioMock.InMemoryFileSystem.IO
 
     // Assert
     candidates

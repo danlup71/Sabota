@@ -2,7 +2,7 @@ open Sabota.Args
 open Sabota.Types.ArgsTypes
 open Sabota.Config
 open Sabota.Infrastructure.Console
-open Sabota.Files
+open Sabota.Infrastructure.Files
 open Sabota.Model.Progress
 open Sabota.Report
 open Sabota.UnionDiscovery

@@ -4,7 +4,7 @@ module Tests._010_TestTimeout
 open System
 open System.Diagnostics
 open System.IO
-open Sabota.Files
+open Sabota.Infrastructure.Files
 open Sabota.Types.FilesTypes
 open Sabota.Types.MutationTypes
 open Sabota.Model.CompilerDiagnostics

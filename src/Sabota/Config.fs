@@ -3,13 +3,13 @@ module Sabota.Config
 open System
 open System.Collections.Generic
 open System.IO
-open Sabota.Infrastructure.ConfigDto
 open Sabota.Types.ConfigDtoTypes
-open Sabota.Infrastructure.ConfigJson
-open Sabota.Infrastructure.Console
-open Sabota.Model.KernelFunctions
 open Sabota.Types.MutationTypes
 open Sabota.Types.IoTypes
+open Sabota.Model.KernelFunctions
+open Sabota.Infrastructure.ConfigDto
+open Sabota.Infrastructure.ConfigJson
+open Sabota.Infrastructure.Console
 
 
 let defaultConfigPath (io: IOS) = io.Path.Combine (io.Directory.GetCurrentDirectory()) "sabota.json"

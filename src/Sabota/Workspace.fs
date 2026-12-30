@@ -9,7 +9,7 @@ open Sabota.Diagnostic
 open Sabota.Types.DiagnosticTypes
 open Sabota.Infrastructure.Console
 open Sabota.Model.KernelFunctions
-open Sabota.Files
+open Sabota.Infrastructure.Files
 open Sabota.Types.FilesTypes
 open Sabota.Types.MultiError
 open Sabota.Types.MutationTypes

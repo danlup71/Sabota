@@ -2,7 +2,7 @@ module Sabota.Diagnostic
 
 open System
 open Sabota.Types.CompilerDiagnosticsTypes
-open Sabota.Files
+open Sabota.Infrastructure.Files
 open Sabota.Types.DiagnosticTypes
 open Sabota.Types.IoTypes
 

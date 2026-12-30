@@ -3,7 +3,7 @@ module Tests.E2E._010_TestTimeout
 open System
 open System.Diagnostics
 open System.IO
-open Sabota.Files
+open Sabota.Infrastructure.Files
 open Sabota.Types.FilesTypes
 open Sabota.Performance
 open Sabota.Types.WorkspaceTypes

@@ -3,9 +3,9 @@ module Sabota.UnionDiscovery
 open System.Text.RegularExpressions
 open FSharp.Compiler.Syntax
 open FSharp.Compiler.Text
-open Sabota.Model
 open Sabota.Types.MutationTypes
 open Sabota.Types.IoTypes
+open Sabota.Model
 
 let private getTextForRange (source: string) (r: range) =
     let lines = source.Split('\n')

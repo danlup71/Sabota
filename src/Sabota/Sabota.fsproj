@@ -49,9 +49,8 @@
         <Compile Include="Infrastructure\IO.fs" />
         <Compile Include="Infrastructure\ConfigDto.fs" />
         <Compile Include="Infrastructure\ConfigJson.fs" />
-        <Compile Include="Config.fs" />
+        <Compile Include="Infrastructure\Files.fs" />
         <Compile Include="Performance.fs" />
-        <Compile Include="Files.fs" />
         <Compile Include="UnionDiscovery.fs" />
         <Compile Include="SyntaxOperator.fs" />
         <Compile Include="Visitor.fs" />
@@ -60,6 +59,7 @@
         <Compile Include="Mutator.fs" />
         <Compile Include="Diagnostic.fs" />
         <Compile Include="Report.fs" />
+        <Compile Include="Config.fs" />
         <Compile Include="Args.fs" />
         <Compile Include="Workspace.fs" />
         <Compile Include="WorkspaceParallel.fs" />

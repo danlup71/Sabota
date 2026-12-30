@@ -4,7 +4,7 @@ open System.Text.Json.Nodes
 open Xunit
 open Sabota.Args
 open Sabota.Config
-open Sabota.Files
+open Sabota.Infrastructure.Files
 open Sabota.Types.MutationTypes
 open TestApp
 

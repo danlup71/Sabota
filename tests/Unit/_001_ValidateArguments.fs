@@ -405,7 +405,7 @@ let ``33. when searching a directory tree, .fs files in nested folders are found
     io.File.WriteAllText (io.Path.Combine nestedSubDir "deep.fs") "let x = 1"
     io.File.WriteAllText (io.Path.Combine subDir "readme.txt") "content"
     // Act
-    Sabota.Files.discoverFiles io (Directories [srcDir])
+    Sabota.Infrastructure.Files.discoverFiles io (Directories [srcDir])
     // Assert
     |> TestApp.Assert_FileCount 3
     |> TestApp.Assert_FileNamesContain ["top.fs"; "mid.fs"; "deep.fs"]
@@ -427,7 +427,7 @@ let ``34. when searching multiple directory trees, all .fs files are collected``
     io.File.WriteAllText (io.Path.Combine project2 "core.fs") "let x = 1"
     io.File.WriteAllText (io.Path.Combine project2Library "helper.fs") "let x = 1"
     // Act
-    Sabota.Files.discoverFiles io (Directories [project1; project2])
+    Sabota.Infrastructure.Files.discoverFiles io (Directories [project1; project2])
     // Assert
     |> TestApp.Assert_FileCount 4
     |> TestApp.Assert_FileNamesContain ["main.fs"; "util.fs"; "core.fs"; "helper.fs"]

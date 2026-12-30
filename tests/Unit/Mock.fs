@@ -12,7 +12,7 @@ open Sabota.Discovery
 open Sabota.Types.MutatorTypes
 open Sabota.Model.CompilerDiagnostics
 open Sabota.Types.CompilerDiagnosticsTypes
-open Sabota.Files
+open Sabota.Infrastructure.Files
 open Sabota.Types.FilesTypes
 open Sabota.Workspace
 open Xunit

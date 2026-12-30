@@ -22,7 +22,7 @@ open Sabota.Performance
 open Sabota.Model.Progress
 open Sabota.WorkspaceParallel
 open Sabota.Types.MutationDefinitions
-open Sabota.Files
+open Sabota.Infrastructure.Files
 open Sabota.Types.FilesTypes
 open Sabota.Types.CompilerDiagnosticsTypes
 open TestApp

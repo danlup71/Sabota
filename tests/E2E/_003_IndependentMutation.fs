@@ -7,7 +7,7 @@ open Sabota.Types.MutationTypes
 open Sabota.Mutator
 open Sabota.Types.MutatorTypes
 open Sabota.Performance
-open Sabota.Files
+open Sabota.Infrastructure.Files
 open Sabota.Workspace
 open Sabota.Types.WorkspaceTypes
 open Sabota.Model.Progress

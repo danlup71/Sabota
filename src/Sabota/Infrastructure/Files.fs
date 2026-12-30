@@ -1,4 +1,4 @@
-module Sabota.Files
+module Sabota.Infrastructure.Files
 
 open System
 open System.Diagnostics
@@ -16,9 +16,10 @@ open Sabota.Types.IoTypes
 open Sabota.Types.WorkspaceTypes
 
 open Sabota.Model.KernelFunctions
+open Sabota.Model.CompilerDiagnostics
+
 open Sabota.Infrastructure.Console
 
-open Sabota.Model.CompilerDiagnostics
 
 let outputBuildError = false
 

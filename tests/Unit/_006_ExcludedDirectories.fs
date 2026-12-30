@@ -2,7 +2,7 @@ module Tests._006_ExcludedDirectories
 
 open System.IO
 open Xunit
-open Sabota.Files
+open Sabota.Infrastructure.Files
 open TestApp
 
 // --- Tests for production isExcludedFile logic ---

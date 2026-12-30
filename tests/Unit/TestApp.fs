@@ -13,7 +13,7 @@ open Sabota.Types.ArgsTypes
 open Sabota.Types.MultiError
 open Sabota.Types.MutationTypes
 open Sabota.Types.MutationCandidates
-open Sabota.Files
+open Sabota.Infrastructure.Files
 open Sabota.Types.FilesTypes
 open Sabota.UnionDiscovery
 open FSharp.Compiler.CodeAnalysis
