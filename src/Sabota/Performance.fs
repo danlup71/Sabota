@@ -46,7 +46,7 @@ let private groupByPhase (entries : TimingEntry list) : (string * Count * TimeSp
 /// Format a TimeSpan as a human-readable string
 let private formatTime (ts : TimeSpan) : string =
     if ts.TotalSeconds >= 1.0 then
-        formatSecondsToTime ts.TotalSeconds
+        humanizeSeconds ts.TotalSeconds
     else
         $"%.0f{ts.TotalMilliseconds}ms"
 
@@ -125,9 +125,9 @@ let internal instrumentPrintProgress (progressRegistry: ProgressRegistry) (works
           OverallProgress = overallProgressForDisplay
           SourceLine = line
           Outcome = outcome
-          Last = formatSecondsToTime lastSeconds
-          Average = formatSecondsToTime avgSeconds
-          Eta = formatSecondsToTime etaSeconds }
+          Last = humanizeSeconds lastSeconds
+          Average = humanizeSeconds avgSeconds
+          Eta = humanizeSeconds etaSeconds }
 
 let internal instrumentStartTracking() =
     Stopwatch.StartNew()

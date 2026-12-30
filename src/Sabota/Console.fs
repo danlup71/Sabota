@@ -185,7 +185,8 @@ let private etaForSnapshot (snapshot: WorkspaceProgressSnapshot) (elapsed: TimeS
                     elapsed.TotalSeconds
                     / double snapshot.CompletedCandidates
                     * double remaining
-                formatSecondsToTime remainingSeconds
+
+                humanizeSeconds remainingSeconds
 
         lastEtaEstimate <-
             Some

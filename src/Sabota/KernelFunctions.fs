@@ -1,7 +1,6 @@
 module Sabota.KernelFunctions
 
 open System
-open Sabota.Types.IoTypes
 
 let stringToOption (value : string) : string option =
     if String.IsNullOrEmpty value then
@@ -9,31 +8,7 @@ let stringToOption (value : string) : string option =
     else
         Some value
 
-let resolvePathRelativeToConfig (io: IOS) (configPath : string) (path : string) : string =
-    let configDir =
-        match io.Path.GetDirectoryName configPath with
-        | None -> io.Directory.GetCurrentDirectory()
-        | Some dir -> dir
-    path.Split(',')
-    |> Array.map _.Trim()
-    |> Array.map (fun p ->
-        // If the path contains a rooted path (e.g., "-d C:\path"), extract it
-        let separators : char array = [|' '; '\t'|]
-        let parts = p.Split(separators, StringSplitOptions.RemoveEmptyEntries)
-        let rootedPart =
-            parts
-            |> Array.tryFind (fun (part : string) -> io.Path.IsPathRooted part)
-        match rootedPart with
-        | Some rooted -> io.Path.GetFullPath rooted
-        | None ->
-            if io.Path.IsPathRooted p then
-                io.Path.GetFullPath p
-            else
-                io.Path.GetFullPath (io.Path.Combine configDir p)
-    )
-    |> String.concat ","
-
-let formatSecondsToTime (totalSeconds : double) : string =
+let humanizeSeconds (totalSeconds : double) : string =
     let secs = int64 totalSeconds
     let h = secs / 3600L
     let m = (secs % 3600L) / 60L

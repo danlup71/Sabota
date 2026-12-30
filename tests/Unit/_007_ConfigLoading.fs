@@ -216,7 +216,7 @@ let ``09. when config contains a relative path, it is resolved against config di
         |> ioMock.InMemoryFileSystem.IO.Path.GetFullPath
 
     // Act
-    Sabota.KernelFunctions.resolvePathRelativeToConfig ioMock.InMemoryFileSystem.IO configPath relativePath
+    Sabota.Args.resolvePathRelativeToConfig ioMock.InMemoryFileSystem.IO configPath relativePath
 
     // Assert
     |> TestApp.Assert_Path_IsAbsolute
@@ -235,7 +235,7 @@ let ``10. when config contains an absolute path, it is normalized`` () =
     let expectedPath = ioMock.InMemoryFileSystem.IO.Path.GetFullPath absolutePath
 
     // Act
-    Sabota.KernelFunctions.resolvePathRelativeToConfig ioMock.InMemoryFileSystem.IO configPath absolutePath
+    Sabota.Args.resolvePathRelativeToConfig ioMock.InMemoryFileSystem.IO configPath absolutePath
 
     // Assert
     |> TestApp.Assert_Path_IsAbsolute

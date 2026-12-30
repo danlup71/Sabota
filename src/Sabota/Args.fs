@@ -11,6 +11,30 @@ open Sabota.MutationTypes
 open Sabota.ArgsTypes
 open Sabota.Types.IoTypes
 
+let resolvePathRelativeToConfig (io: IOS) (configPath : string) (path : string) : string =
+    let configDir =
+        match io.Path.GetDirectoryName configPath with
+        | None -> io.Directory.GetCurrentDirectory()
+        | Some dir -> dir
+    path.Split(',')
+    |> Array.map _.Trim()
+    |> Array.map (fun p ->
+        // If the path contains a rooted path (e.g., "-d C:\path"), extract it
+        let separators : char array = [|' '; '\t'|]
+        let parts = p.Split(separators, StringSplitOptions.RemoveEmptyEntries)
+        let rootedPart =
+            parts
+            |> Array.tryFind (fun (part : string) -> io.Path.IsPathRooted part)
+        match rootedPart with
+        | Some rooted -> io.Path.GetFullPath rooted
+        | None ->
+            if io.Path.IsPathRooted p then
+                io.Path.GetFullPath p
+            else
+                io.Path.GetFullPath (io.Path.Combine configDir p)
+    )
+    |> String.concat ","
+
 let parseArgs (args : string[]) : ParseResult =
     let mutable testProject = None
     let mutable solutionRoot = None
