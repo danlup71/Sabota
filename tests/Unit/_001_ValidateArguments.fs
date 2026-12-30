@@ -1,6 +1,6 @@
 module Tests._001_ValidateArguments
 
-open Sabota.MutationTypes
+open Sabota.Types.MutationTypes
 open Xunit
 open Sabota.Args
 open TestApp

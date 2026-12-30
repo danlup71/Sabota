@@ -1,9 +1,9 @@
-module Sabota.VisitorTypes
+module Sabota.Types.VisitorTypes
 
 open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.Text
-open Sabota.MutationCandidates
-open Sabota.MutationTypes
+open Sabota.Types.MutationCandidates
+open Sabota.Types.MutationTypes
 open Sabota.Types.AliasTypes
 
 type FileMutationSummary =

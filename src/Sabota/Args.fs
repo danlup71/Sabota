@@ -4,11 +4,11 @@ open System
 open System.IO
 open Sabota.Config
 open Sabota.ConfigDto
-open Sabota.Console
-open Sabota.KernelFunctions
-open Sabota.MultiError
-open Sabota.MutationTypes
-open Sabota.ArgsTypes
+open Sabota.Infrastructure.Console
+open Sabota.Model.KernelFunctions
+open Sabota.Types.MultiError
+open Sabota.Types.MutationTypes
+open Sabota.Types.ArgsTypes
 open Sabota.Types.AliasTypes
 open Sabota.Types.IoTypes
 

@@ -1,12 +1,12 @@
 ﻿module Sabota.Report
 
 open System
-open Sabota.FilesTypes
-open Sabota.Console
-open Sabota.MutationCandidates
-open Sabota.MutationTypes
+open Sabota.Types.FilesTypes
+open Sabota.Infrastructure.Console
+open Sabota.Types.MutationCandidates
+open Sabota.Types.MutationTypes
 open Sabota.Types.IoTypes
-open Sabota.WorkspaceTypes
+open Sabota.Types.WorkspaceTypes
 
 
 let mutationOutcomeFromRunnerOutcome (survivorInterpretation: string) (testOutcome: RunnerOutcome) : MutationOutcome =

@@ -1,4 +1,4 @@
-module Sabota.Types.IO
+module Sabota.Infrastructure.IO
 
 open System.IO
 open System.Xml.Linq

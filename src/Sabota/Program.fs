@@ -1,13 +1,13 @@
 open Sabota.Args
-open Sabota.ArgsTypes
+open Sabota.Types.ArgsTypes
 open Sabota.Config
-open Sabota.Console
+open Sabota.Infrastructure.Console
 open Sabota.Files
-open Sabota.Progress
+open Sabota.Model.Progress
 open Sabota.Report
 open Sabota.UnionDiscovery
 open Sabota.Workspace
-open Sabota.Types.IO
+open Sabota.Infrastructure.IO
 
 
 let run (progressRegistry: ProgressRegistry) =

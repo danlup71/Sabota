@@ -5,12 +5,12 @@ open System
 open System.Diagnostics
 open System.IO
 open Sabota.Files
-open Sabota.FilesTypes
-open Sabota.MutationTypes
+open Sabota.Types.FilesTypes
+open Sabota.Types.MutationTypes
 open Sabota.Performance
 open Sabota.Workspace
 open Sabota.WorkspaceOrchestrator
-open Sabota.WorkspaceTypes
+open Sabota.Types.WorkspaceTypes
 open TestApp
 open Xunit
 
@@ -304,7 +304,7 @@ let ``15. configured parallelization selects the matching console mode independe
                 Parallelization = parallelization }
 
         match createWorkspace io config with
-        | Result.Ok _ -> Sabota.Console.printMessage ConsoleColor.Cyan message
+        | Result.Ok _ -> Sabota.Infrastructure.Console.printMessage ConsoleColor.Cyan message
         | Result.Error error -> Assert.Fail(sprintf "Workspace creation failed: %A" error)
 
     // Act
@@ -313,7 +313,7 @@ let ``15. configured parallelization selects the matching console mode independe
         createWorkspaceAndPrintMode false 120 "Serial console output"
         createWorkspaceAndPrintMode true 1 "Parallel dashboard output"
     finally
-        Sabota.Console.configureOutput false
+        Sabota.Infrastructure.Console.configureOutput false
         Console.SetOut originalOutput
 
     // Assert

@@ -1,6 +1,6 @@
-module Sabota.ArgsTypes
+module Sabota.Types.ArgsTypes
 
-open Sabota.MutationTypes
+open Sabota.Types.MutationTypes
 open Sabota.Types.AliasTypes
 
 type ParsedArgs = {

@@ -1,4 +1,4 @@
-﻿module Sabota.MultiError
+﻿module Sabota.Types.MultiError
 
 type MultiError =
     | GenericError of string

@@ -1,10 +1,10 @@
 ﻿module Sabota.Mutator
 
 open System
-open Sabota.MutationCandidates
-open Sabota.MutationTypes
-open Sabota.DiagnosticTypes
-open Sabota.MutatorTypes
+open Sabota.Types.MutationCandidates
+open Sabota.Types.MutationTypes
+open Sabota.Types.DiagnosticTypes
+open Sabota.Types.MutatorTypes
 open Sabota.Types.AliasTypes
 
 let private sourceOffset (source: SourceCode) (line: int) (column: int) : int =

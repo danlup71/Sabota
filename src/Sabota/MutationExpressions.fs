@@ -1,9 +1,9 @@
 module Sabota.MutationExpressions
 
 open System
-open Sabota.MutationCandidates
-open Sabota.MutationTypes
-open Sabota.MutatorTypes
+open Sabota.Types.MutationCandidates
+open Sabota.Types.MutationTypes
+open Sabota.Types.MutatorTypes
 open Sabota.Types.AliasTypes
 
 let createConditionRemovingNot (text: CodeFragment) =

@@ -1,7 +1,7 @@
 module Tests._005_MutationTypesConsistency
 
-open Sabota.MutationTypes
-open Sabota.MuationDefinitions
+open Sabota.Types.MutationTypes
+open Sabota.Types.MutationDefinitions
 open Sabota.Report
 open Xunit
 open TestApp

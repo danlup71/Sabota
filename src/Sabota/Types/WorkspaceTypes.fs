@@ -1,9 +1,9 @@
-module Sabota.WorkspaceTypes
+module Sabota.Types.WorkspaceTypes
 
 open System
-open Sabota.MutatorTypes
-open Sabota.MutationTypes
-open Sabota.VisitorTypes
+open Sabota.Types.MutatorTypes
+open Sabota.Types.MutationTypes
+open Sabota.Types.VisitorTypes
 open Sabota.Types.AliasTypes
 
 type Workspace =

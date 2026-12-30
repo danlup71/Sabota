@@ -1,4 +1,4 @@
-module Sabota.DiagnosticTypes
+module Sabota.Types.DiagnosticTypes
 
 open Sabota.Types.AliasTypes
 

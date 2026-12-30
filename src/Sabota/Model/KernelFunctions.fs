@@ -1,4 +1,4 @@
-module Sabota.KernelFunctions
+module Sabota.Model.KernelFunctions
 
 open System
 

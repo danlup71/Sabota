@@ -9,22 +9,22 @@ open System.Threading
 open System.Threading.Tasks
 open FSharp.Compiler.Text
 open Sabota.Types.AliasTypes
-open Sabota.MutationTypes
-open Sabota.DiagnosticTypes
+open Sabota.Types.MutationTypes
+open Sabota.Types.DiagnosticTypes
 open Sabota.Discovery
 open Sabota.Workspace
-open Sabota.WorkspaceTypes
+open Sabota.Types.WorkspaceTypes
 open Xunit
-open Sabota.MutationCandidates
+open Sabota.Types.MutationCandidates
 open Sabota.Mutator
-open Sabota.MutatorTypes
+open Sabota.Types.MutatorTypes
 open Sabota.Performance
-open Sabota.Progress
+open Sabota.Model.Progress
 open Sabota.WorkspaceParallel
-open Sabota.MuationDefinitions
+open Sabota.Types.MutationDefinitions
 open Sabota.Files
-open Sabota.FilesTypes
-open Sabota.CompilerDiagnosticsTypes
+open Sabota.Types.FilesTypes
+open Sabota.Types.CompilerDiagnosticsTypes
 open TestApp
 open Mock
 
@@ -1121,14 +1121,14 @@ let ``44. console status messages are suppressed in overwrite mode and appended 
     // Act
     try
         Console.SetOut(capturedOutput)
-        Sabota.Console.configureOutput true
-        Sabota.Console.printMessage ConsoleColor.Cyan "Long setup message"
-        Sabota.Console.printMessage ConsoleColor.Cyan "Short"
-        Sabota.Console.finishOutputLine ()
-        Sabota.Console.configureOutput false
-        Sabota.Console.printMessage ConsoleColor.Cyan "Append"
+        Sabota.Infrastructure.Console.configureOutput true
+        Sabota.Infrastructure.Console.printMessage ConsoleColor.Cyan "Long setup message"
+        Sabota.Infrastructure.Console.printMessage ConsoleColor.Cyan "Short"
+        Sabota.Infrastructure.Console.finishOutputLine ()
+        Sabota.Infrastructure.Console.configureOutput false
+        Sabota.Infrastructure.Console.printMessage ConsoleColor.Cyan "Append"
     finally
-        Sabota.Console.configureOutput false
+        Sabota.Infrastructure.Console.configureOutput false
         Console.SetOut(originalOutput)
 
     // Assert
@@ -1151,9 +1151,9 @@ let ``45. console overwrite output renders the five-line progress display`` () =
 
     try
         Console.SetOut(capturedOutput)
-        Sabota.Console.configureOutput true
-        stopProgressRenderer <- Sabota.Console.startProgressRenderer registry
-        Sabota.Console.writeBuilding ConsoleColor.Cyan "compiling mutation batch"
+        Sabota.Infrastructure.Console.configureOutput true
+        stopProgressRenderer <- Sabota.Infrastructure.Console.startProgressRenderer registry
+        Sabota.Infrastructure.Console.writeBuilding ConsoleColor.Cyan "compiling mutation batch"
         registry.RecordBuildFailedMutations(workspaceId, 1)
         registry.Update(workspaceId, fun snapshot ->
             snapshot.With(
@@ -1166,12 +1166,12 @@ let ``45. console overwrite output renders the five-line progress display`` () =
         registry.RecordCandidateOutcome(workspaceId, RunnerOutcome.OutcomeBuildTimedOut)
         Thread.Sleep(1100)
         stopProgressRenderer ()
-        Sabota.Console.printColor ConsoleColor.Cyan "Final report"
-        Sabota.Console.configureOutput false
-        Sabota.Console.writeBuilding ConsoleColor.Cyan "visible build message"
+        Sabota.Infrastructure.Console.printColor ConsoleColor.Cyan "Final report"
+        Sabota.Infrastructure.Console.configureOutput false
+        Sabota.Infrastructure.Console.writeBuilding ConsoleColor.Cyan "visible build message"
     finally
         stopProgressRenderer ()
-        Sabota.Console.configureOutput false
+        Sabota.Infrastructure.Console.configureOutput false
         Console.SetOut(originalOutput)
 
     let output = capturedOutput.ToString()
@@ -1337,8 +1337,8 @@ let ``49. console progress renderer displays changed progress after startup`` ()
     // Act
     try
         Console.SetOut(capturedOutput)
-        Sabota.Console.configureOutput true
-        stopProgressRenderer <- Sabota.Console.startProgressRenderer registry
+        Sabota.Infrastructure.Console.configureOutput true
+        stopProgressRenderer <- Sabota.Infrastructure.Console.startProgressRenderer registry
 
         registry.Update(workspaceId, fun snapshot -> snapshot.With(?category = Some "Updated"))
         updatedProgressWasRendered <-
@@ -1346,10 +1346,10 @@ let ``49. console progress renderer displays changed progress after startup`` ()
                 (fun output -> output.Contains("Processing: Updated - Initial.fs", StringComparison.Ordinal)),
                 TimeSpan.FromSeconds 5.0)
         stopProgressRenderer ()
-        Sabota.Console.configureOutput false
+        Sabota.Infrastructure.Console.configureOutput false
     finally
         stopProgressRenderer ()
-        Sabota.Console.configureOutput false
+        Sabota.Infrastructure.Console.configureOutput false
         Console.SetOut(originalOutput)
 
     // Assert
@@ -1380,8 +1380,8 @@ let ``50. console progress renderer keeps ETA stable until candidate progress ch
     // Act
     try
         Console.SetOut(capturedOutput)
-        Sabota.Console.configureOutput true
-        stopProgressRenderer <- Sabota.Console.startProgressRenderer registry
+        Sabota.Infrastructure.Console.configureOutput true
+        stopProgressRenderer <- Sabota.Infrastructure.Console.startProgressRenderer registry
 
         repeatedEtaWasRendered <-
             capturedOutput.WaitUntil(
@@ -1399,10 +1399,10 @@ let ``50. console progress renderer keeps ETA stable until candidate progress ch
                 (fun output -> output.Contains("Processing: Updated - Stable.fs", StringComparison.Ordinal)),
                 TimeSpan.FromSeconds 5.0)
         stopProgressRenderer ()
-        Sabota.Console.configureOutput false
+        Sabota.Infrastructure.Console.configureOutput false
     finally
         stopProgressRenderer ()
-        Sabota.Console.configureOutput false
+        Sabota.Infrastructure.Console.configureOutput false
         Console.SetOut(originalOutput)
 
     // Assert
@@ -1476,13 +1476,13 @@ let ``52. console aggregates category progress and shows the latest active categ
     // Act
     try
         Console.SetOut(capturedOutput)
-        Sabota.Console.configureOutput true
-        stopProgressRenderer <- Sabota.Console.startProgressRenderer registry
+        Sabota.Infrastructure.Console.configureOutput true
+        stopProgressRenderer <- Sabota.Infrastructure.Console.startProgressRenderer registry
         stopProgressRenderer ()
-        Sabota.Console.configureOutput false
+        Sabota.Infrastructure.Console.configureOutput false
     finally
         stopProgressRenderer ()
-        Sabota.Console.configureOutput false
+        Sabota.Infrastructure.Console.configureOutput false
         Console.SetOut(originalOutput)
 
     // Assert

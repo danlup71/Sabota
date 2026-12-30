@@ -1,10 +1,10 @@
-module Sabota.Progress
+module Sabota.Model.Progress
 
 open System
 open System.Collections.Generic
-open Sabota.FilesTypes
+open Sabota.Types.FilesTypes
 open Sabota.Types.AliasTypes
-open Sabota.WorkspaceTypes
+open Sabota.Types.WorkspaceTypes
 
 let private incrementOutcomeCount (outcome: RunnerOutcome) (counts: WorkspaceProgressOutcomeCounts) =
     match outcome with

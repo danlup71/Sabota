@@ -4,20 +4,20 @@ open System
 open System.Diagnostics
 open System.IO
 open System.Xml.Linq
-open Sabota.ArgsTypes
+open Sabota.Types.ArgsTypes
 open Sabota.CompilerDiagnostics
-open Sabota.CompilerDiagnosticsTypes
-open Sabota.MutationCandidates
-open Sabota.MutatorTypes
-open Sabota.MutationTypes
+open Sabota.Types.CompilerDiagnosticsTypes
+open Sabota.Types.MutationCandidates
+open Sabota.Types.MutatorTypes
+open Sabota.Types.MutationTypes
 open Sabota.Performance
-open Sabota.FilesTypes
-open Sabota.Console
-open Sabota.KernelFunctions
-open Sabota.PerformanceTypes
+open Sabota.Types.FilesTypes
+open Sabota.Infrastructure.Console
+open Sabota.Model.KernelFunctions
+open Sabota.Types.PerformanceTypes
 open Sabota.Types.AliasTypes
 open Sabota.Types.IoTypes
-open Sabota.WorkspaceTypes
+open Sabota.Types.WorkspaceTypes
 
 let outputBuildError = false
 

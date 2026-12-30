@@ -1,12 +1,12 @@
 module Tests._004_Report
 
 open System
-open Sabota.WorkspaceTypes
+open Sabota.Types.WorkspaceTypes
 open Xunit
 open FSharp.Compiler.Text
-open Sabota.MutationTypes
-open Sabota.MutationCandidates
-open Sabota.MuationDefinitions
+open Sabota.Types.MutationTypes
+open Sabota.Types.MutationCandidates
+open Sabota.Types.MutationDefinitions
 open Sabota.Report
 open TestApp
 

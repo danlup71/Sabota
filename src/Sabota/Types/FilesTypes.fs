@@ -1,6 +1,6 @@
-module Sabota.FilesTypes
+module Sabota.Types.FilesTypes
 
-open Sabota.CompilerDiagnosticsTypes
+open Sabota.Types.CompilerDiagnosticsTypes
 
 type RunnerOutcome =
     | OutcomeTestsPassed

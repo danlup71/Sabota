@@ -1,8 +1,8 @@
 module Tests._002_DiscoverMutation
 
-open Sabota.MutationTypes
+open Sabota.Types.MutationTypes
 open Xunit
-open Sabota.MutationCandidates
+open Sabota.Types.MutationCandidates
 open TestApp
 
 let private io = IoMock.Create().InMemoryFileSystem.IO

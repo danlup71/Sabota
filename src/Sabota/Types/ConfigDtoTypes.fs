@@ -1,4 +1,4 @@
-module Sabota.ConfigDtoTypes
+module Sabota.Types.ConfigDtoTypes
 
 open System
 open System.Collections.Generic

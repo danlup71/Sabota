@@ -2,15 +2,15 @@ module Sabota.Performance
 
 open System
 open System.Diagnostics
-open Sabota.FilesTypes
-open Sabota.Console
-open Sabota.KernelFunctions
-open Sabota.MutationTypes
-open Sabota.PerformanceTypes
-open Sabota.Progress
+open Sabota.Types.FilesTypes
+open Sabota.Infrastructure.Console
+open Sabota.Model.KernelFunctions
+open Sabota.Types.MutationTypes
+open Sabota.Types.PerformanceTypes
+open Sabota.Model.Progress
 open Sabota.Types.AliasTypes
-open Sabota.VisitorTypes
-open Sabota.WorkspaceTypes
+open Sabota.Types.VisitorTypes
+open Sabota.Types.WorkspaceTypes
 
 
 /// Create a new empty timing collector

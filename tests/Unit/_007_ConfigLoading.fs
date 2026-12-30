@@ -2,7 +2,7 @@ module Tests._007_ConfigLoading
 
 open System.IO
 open Xunit
-open Sabota.MutationTypes
+open Sabota.Types.MutationTypes
 open TestApp
 
 [<Fact>]

@@ -1,6 +1,6 @@
-﻿module Sabota.MutationCandidates
+﻿module Sabota.Types.MutationCandidates
 
-open Sabota.MutationTypes
+open Sabota.Types.MutationTypes
 open Sabota.Types.AliasTypes
 
 

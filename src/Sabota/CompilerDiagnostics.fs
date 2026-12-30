@@ -3,9 +3,9 @@ module Sabota.CompilerDiagnostics
 open System
 open System.Globalization
 open FSharp.Compiler.CodeAnalysis
-open Sabota.Console
+open Sabota.Infrastructure.Console
 open Sabota.Types.AliasTypes
-open Sabota.CompilerDiagnosticsTypes
+open Sabota.Types.CompilerDiagnosticsTypes
 open Sabota.Types.IoTypes
 
 let private checker = FSharpChecker.Create()

@@ -1,10 +1,10 @@
 module Stub
 
 open System.IO
-open Sabota.MutationTypes
-open Sabota.MuationDefinitions
+open Sabota.Types.MutationTypes
+open Sabota.Types.MutationDefinitions
 
-let noCliOverrides : Sabota.ArgsTypes.ParsedArgs =
+let noCliOverrides : Sabota.Types.ArgsTypes.ParsedArgs =
     { TestProject = None
       SolutionRoot = None
       Target = None

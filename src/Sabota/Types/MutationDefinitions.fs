@@ -1,7 +1,7 @@
-﻿module Sabota.MuationDefinitions
+﻿module Sabota.Types.MutationDefinitions
 
-open Sabota.MutationCandidates
-open Sabota.MutationTypes
+open Sabota.Types.MutationCandidates
+open Sabota.Types.MutationTypes
 
 let private getBuiltInDefinition = function
     | BuiltInMutation.EqualityToInequality ->

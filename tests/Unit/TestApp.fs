@@ -5,16 +5,16 @@ open System.IO
 open System.Text.Json
 open System.Text.Json.Nodes
 open Sabota.Types.AliasTypes
-open Sabota.VisitorTypes
-open Sabota.WorkspaceTypes
+open Sabota.Types.VisitorTypes
+open Sabota.Types.WorkspaceTypes
 open Xunit
 open Sabota.Args
-open Sabota.ArgsTypes
-open Sabota.MultiError
-open Sabota.MutationTypes
-open Sabota.MutationCandidates
+open Sabota.Types.ArgsTypes
+open Sabota.Types.MultiError
+open Sabota.Types.MutationTypes
+open Sabota.Types.MutationCandidates
 open Sabota.Files
-open Sabota.FilesTypes
+open Sabota.Types.FilesTypes
 open Sabota.UnionDiscovery
 open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.Text
@@ -588,7 +588,7 @@ type TestApp =
     /// Returns a function MutationKind -> MutationKind for pipeline chaining.
     static member Assert_CustomMutationDefinition_Unregistered (customDefinitions : Map<string, MutationDefinition>) : MutationKind -> MutationKind =
         fun kind ->
-            let error = Assert.Throws<ArgumentException>(fun () -> Sabota.MuationDefinitions.getDefinition customDefinitions kind |> ignore)
+            let error = Assert.Throws<ArgumentException>(fun () -> Sabota.Types.MutationDefinitions.getDefinition customDefinitions kind |> ignore)
             Assert.Contains("does not have a registered definition", error.Message)
             kind
 
@@ -761,27 +761,27 @@ type TestApp =
         result
 
     /// Verify that rewritten candidate locations have the expected activation IDs.
-    static member Assert_ActivationIds (expected : int list) (rewrittenFile : Sabota.DiagnosticTypes.RewrittenSourceWithLocations) : unit =
+    static member Assert_ActivationIds (expected : int list) (rewrittenFile : Sabota.Types.DiagnosticTypes.RewrittenSourceWithLocations) : unit =
         Assert.Equal<int list>(expected, rewrittenFile.CandidateLocations |> List.map _.ActivationId)
 
     /// Assert the attribution of a diagnostic at a rewritten candidate location.
     static member Assert_Diagnostic_Attribution
-        (expectedAttribution : Sabota.CompilerDiagnosticsTypes.CompilerDiagnosticAttribution)
-        (sourceMap : Sabota.DiagnosticTypes.RewrittenMutationSourceMap)
-        (location : Sabota.DiagnosticTypes.RewrittenCandidateLocation)
+        (expectedAttribution : Sabota.Types.CompilerDiagnosticsTypes.CompilerDiagnosticAttribution)
+        (sourceMap : Sabota.Types.DiagnosticTypes.RewrittenMutationSourceMap)
+        (location : Sabota.Types.DiagnosticTypes.RewrittenCandidateLocation)
         : unit =
         TestApp.Assert_Diagnostic_At_Offset expectedAttribution sourceMap location.StartOffset
 
     /// Assert the attribution of a diagnostic at an offset in rewritten source.
     static member Assert_Diagnostic_At_Offset
-        (expectedAttribution : Sabota.CompilerDiagnosticsTypes.CompilerDiagnosticAttribution)
-        (sourceMap : Sabota.DiagnosticTypes.RewrittenMutationSourceMap)
+        (expectedAttribution : Sabota.Types.CompilerDiagnosticsTypes.CompilerDiagnosticAttribution)
+        (sourceMap : Sabota.Types.DiagnosticTypes.RewrittenMutationSourceMap)
         (sourceOffset : int)
         : unit =
         let prefix = sourceMap.RewrittenSource.Source.Substring(0, sourceOffset)
         let line = prefix |> Seq.filter ((=) '\n') |> Seq.length |> (+) 1
         let column = sourceOffset - prefix.LastIndexOf('\n')
-        let diagnostic : Sabota.CompilerDiagnosticsTypes.CompilerDiagnostic =
+        let diagnostic : Sabota.Types.CompilerDiagnosticsTypes.CompilerDiagnostic =
             { FilePath = sourceMap.File
               StartLine = line
               StartColumn = column
@@ -793,14 +793,14 @@ type TestApp =
               RawText = $"{sourceMap.File}({line},{column}): error FS0001: Test diagnostic." }
 
         let attribution =
-            Sabota.Diagnostic.attributeCompilerDiagnostic Sabota.Types.IO.io Environment.CurrentDirectory [ sourceMap ] diagnostic
+            Sabota.Diagnostic.attributeCompilerDiagnostic Sabota.Infrastructure.IO.io Environment.CurrentDirectory [ sourceMap ] diagnostic
 
         Assert.Equal(expectedAttribution, attribution)
 
     /// Assert that a diagnostic at a candidate location is ambiguous with an additional runtime index.
     static member Assert_Ambiguous_Diagnostic_Attribution
-        (sourceMap : Sabota.DiagnosticTypes.RewrittenMutationSourceMap)
-        (location : Sabota.DiagnosticTypes.RewrittenCandidateLocation)
+        (sourceMap : Sabota.Types.DiagnosticTypes.RewrittenMutationSourceMap)
+        (location : Sabota.Types.DiagnosticTypes.RewrittenCandidateLocation)
         (additionalActivationId : int)
         : unit =
         let ambiguousSourceMap =
@@ -812,26 +812,26 @@ type TestApp =
                             :: [ { location with ActivationId = additionalActivationId } ] } }
 
         TestApp.Assert_Diagnostic_Attribution
-            (Sabota.CompilerDiagnosticsTypes.AmbiguousDiagnostic
+            (Sabota.Types.CompilerDiagnosticsTypes.AmbiguousDiagnostic
                 $"Diagnostic location overlaps runtime indexes {location.ActivationId}, {additionalActivationId}.")
             ambiguousSourceMap
             location
 
     /// Assert that a diagnostic at a rewritten candidate location is attributed to that candidate.
     static member Assert_Diagnostic
-        (sourceMap : Sabota.DiagnosticTypes.RewrittenMutationSourceMap)
-        (location : Sabota.DiagnosticTypes.RewrittenCandidateLocation)
+        (sourceMap : Sabota.Types.DiagnosticTypes.RewrittenMutationSourceMap)
+        (location : Sabota.Types.DiagnosticTypes.RewrittenCandidateLocation)
         : unit =
         TestApp.Assert_Diagnostic_Attribution
-            (Sabota.CompilerDiagnosticsTypes.AttributedToCandidate location.ActivationId)
+            (Sabota.Types.CompilerDiagnosticsTypes.AttributedToCandidate location.ActivationId)
             sourceMap
             location
 
     /// Assert that a rewritten candidate location's generated expression contains the expected text.
     static member Assert_locationExpression
-        (location : Sabota.DiagnosticTypes.RewrittenCandidateLocation)
+        (location : Sabota.Types.DiagnosticTypes.RewrittenCandidateLocation)
         (expected : string)
-        (rewrittenFile : Sabota.DiagnosticTypes.RewrittenSourceWithLocations)
+        (rewrittenFile : Sabota.Types.DiagnosticTypes.RewrittenSourceWithLocations)
         : unit =
         let generatedExpression = location.GetGeneratedExpression rewrittenFile.Source
         Assert.Contains(expected, generatedExpression)
@@ -987,14 +987,14 @@ type TestApp =
         let parsedInput = TestApp.parseSource source
         Sabota.Visitor.findMutationCandidatesWithSource [] Map.empty Stub.AllMutationCategories file source parsedInput
         |> List.find (fun candidate -> candidate.Kind = mutationKind)
-        |> Sabota.MuationDefinitions.enrich Map.empty
+        |> Sabota.Types.MutationDefinitions.enrich Map.empty
 
     /// Generate enriched mutations of the requested kinds from source text.
     static member GenerateMutations (source : string) (file : string) (mutationKinds : MutationKind list) : Mutation list =
         let parsedInput = TestApp.parseSource source
         Sabota.Visitor.findMutationCandidatesWithSource [] Map.empty Stub.AllMutationCategories file source parsedInput
         |> List.filter (fun candidate -> List.contains candidate.Kind mutationKinds)
-        |> List.map (Sabota.MuationDefinitions.enrich Map.empty)
+        |> List.map (Sabota.Types.MutationDefinitions.enrich Map.empty)
 
     /// Assert that an equality candidate reports only its operator while retaining its full comparison mutation-site span.
     static member Assert_EqualitySpans
@@ -1114,7 +1114,7 @@ type TestApp =
         let candidates =
             Sabota.Visitor.findMutationCandidatesWithSource [] Map.empty Stub.AllMutationCategories filePath source parsed
         let candidate = candidates |> List.find (fun c -> c.Kind = BuiltIn kind)
-        let enriched = Sabota.MuationDefinitions.enrich Map.empty candidate
+        let enriched = Sabota.Types.MutationDefinitions.enrich Map.empty candidate
         (baseDir, filePath, enriched)
 
     /// Create an in-memory source directory structure for copy tests.

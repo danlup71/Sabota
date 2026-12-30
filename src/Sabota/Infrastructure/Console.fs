@@ -1,12 +1,12 @@
-module Sabota.Console
+module Sabota.Infrastructure.Console
 
 open System
 open System.Threading
-open Sabota.FilesTypes
-open Sabota.KernelFunctions
+open Sabota.Types.FilesTypes
+open Sabota.Model.KernelFunctions
 open Sabota.Types.AliasTypes
-open Sabota.Progress
-open Sabota.WorkspaceTypes
+open Sabota.Model.Progress
+open Sabota.Types.WorkspaceTypes
 
 let private consoleSyncRoot = obj ()
 let mutable private overwriteOutput = false

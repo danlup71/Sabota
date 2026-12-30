@@ -1,4 +1,4 @@
-module Sabota.PerformanceTypes
+module Sabota.Types.PerformanceTypes
 
 open System
 

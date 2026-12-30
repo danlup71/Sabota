@@ -2,9 +2,8 @@ module Sabota.ConfigDto
 
 open System.Collections.Generic
 open System.Text.Json
-open Sabota.Console
-open Sabota.MutationTypes
-open Sabota.ConfigDtoTypes
+open Sabota.Infrastructure.Console
+open Sabota.Types.MutationTypes
 
 let stringToCategory: Map<string, MutationCategory> =
     Map.ofList [

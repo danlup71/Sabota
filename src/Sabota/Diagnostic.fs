@@ -1,9 +1,9 @@
 module Sabota.Diagnostic
 
 open System
-open Sabota.CompilerDiagnosticsTypes
+open Sabota.Types.CompilerDiagnosticsTypes
 open Sabota.Files
-open Sabota.DiagnosticTypes
+open Sabota.Types.DiagnosticTypes
 open Sabota.Types.IoTypes
 
 let diagnosticPathMatches (io: IOS) (workingDirectory: string) (diagnosticPath: string) (mappedPath: string) =

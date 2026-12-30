@@ -1,6 +1,6 @@
-module Sabota.MutatorTypes
+module Sabota.Types.MutatorTypes
 
-open Sabota.MutationCandidates
+open Sabota.Types.MutationCandidates
 open Sabota.Types.AliasTypes
 
 type SourceFileWithDiscoveredCandidates =

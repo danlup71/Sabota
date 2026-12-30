@@ -2,9 +2,9 @@ module Tests._008_MutationDiscovery
 
 open System
 open Sabota.Types.AliasTypes
-open Sabota.MutationTypes
+open Sabota.Types.MutationTypes
 open Xunit
-open Sabota.MutationCandidates
+open Sabota.Types.MutationCandidates
 open TestApp
 
 // --- discoverMutationsForFile tests ---

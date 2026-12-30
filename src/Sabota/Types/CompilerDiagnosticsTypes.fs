@@ -1,4 +1,4 @@
-module Sabota.CompilerDiagnosticsTypes
+module Sabota.Types.CompilerDiagnosticsTypes
 
 open Sabota.Types.AliasTypes
 

@@ -1,4 +1,4 @@
-﻿module Sabota.MutationTypes
+﻿module Sabota.Types.MutationTypes
 
 open Sabota.Types.AliasTypes
 

@@ -4,9 +4,9 @@ open System
 open System.Diagnostics
 open System.IO
 open Sabota.Files
-open Sabota.FilesTypes
+open Sabota.Types.FilesTypes
 open Sabota.Performance
-open Sabota.WorkspaceTypes
+open Sabota.Types.WorkspaceTypes
 open TestApp
 open Xunit
 
@@ -82,7 +82,7 @@ let ``05. when a rewritten mutation project fails to build, the batch build retu
 
     try
         // Act
-        let result = buildMutationBatch Sabota.Types.IO.io projectPath baseDir 30 (instrumentCreateTimeCollector ())
+        let result = buildMutationBatch Sabota.Infrastructure.IO.io projectPath baseDir 30 (instrumentCreateTimeCollector ())
 
         // Assert
         match result with

@@ -1,13 +1,13 @@
 module Sabota.Discovery
 
-open Sabota.MuationDefinitions
-open Sabota.MutationCandidates
-open Sabota.MutationTypes
-open Sabota.MutatorTypes
+open Sabota.Types.MutationDefinitions
+open Sabota.Types.MutationCandidates
+open Sabota.Types.MutationTypes
+open Sabota.Types.MutatorTypes
 open Sabota.Types.AliasTypes
 open Sabota.Types.IoTypes
 open Sabota.Visitor
-open Sabota.VisitorTypes
+open Sabota.Types.VisitorTypes
 
 let private discoverMutationFileFromParsedInput (io: IOS) (allowedCustomMutations: Map<string, MutationDefinition>)
                                                 (discoveredUnionCases: DiscoveredUnionCase list)

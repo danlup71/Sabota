@@ -1,11 +1,11 @@
 module Sabota.WorkspaceOrchestrator
 
 open System
-open Sabota.MultiError
-open Sabota.MutationTypes
-open Sabota.Progress
+open Sabota.Types.MultiError
+open Sabota.Types.MutationTypes
+open Sabota.Model.Progress
 open Sabota.Types.IoTypes
-open Sabota.WorkspaceTypes
+open Sabota.Types.WorkspaceTypes
 
 type WorkspaceExecutionMode =
     | Serial

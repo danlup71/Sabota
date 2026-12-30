@@ -3,9 +3,9 @@ module Sabota.ConfigJson
 open System.IO
 open System.Text.Json
 open System.Text.Json.Nodes
-open Sabota.ConfigDtoTypes
-open Sabota.Console
-open Sabota.MutationTypes
+open Sabota.Types.ConfigDtoTypes
+open Sabota.Infrastructure.Console
+open Sabota.Types.MutationTypes
 open Sabota.Types.IoTypes
 
 exception ConfigLoadException of string

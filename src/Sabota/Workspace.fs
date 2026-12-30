@@ -3,25 +3,25 @@
 open System
 open System.Diagnostics
 open Sabota.Args
-open Sabota.CompilerDiagnosticsTypes
-open Sabota.CustomMutationBuildTypes
+open Sabota.Types.CompilerDiagnosticsTypes
+open Sabota.Types.CustomMutationBuildTypes
 open Sabota.Diagnostic
-open Sabota.DiagnosticTypes
-open Sabota.Console
-open Sabota.KernelFunctions
+open Sabota.Types.DiagnosticTypes
+open Sabota.Infrastructure.Console
+open Sabota.Model.KernelFunctions
 open Sabota.Files
-open Sabota.FilesTypes
-open Sabota.MultiError
-open Sabota.MutationTypes
+open Sabota.Types.FilesTypes
+open Sabota.Types.MultiError
+open Sabota.Types.MutationTypes
 open Sabota.Mutator
-open Sabota.MutatorTypes
+open Sabota.Types.MutatorTypes
 open Sabota.Performance
-open Sabota.PerformanceTypes
-open Sabota.Progress
+open Sabota.Types.PerformanceTypes
+open Sabota.Model.Progress
 open Sabota.Types.AliasTypes
 open Sabota.Types.IoTypes
 open Sabota.UnionDiscovery
-open Sabota.WorkspaceTypes
+open Sabota.Types.WorkspaceTypes
 
 type TestExecutionConfigurationState =
     | NotResolved

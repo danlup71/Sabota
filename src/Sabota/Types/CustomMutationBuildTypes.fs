@@ -1,9 +1,9 @@
-module Sabota.CustomMutationBuildTypes
+module Sabota.Types.CustomMutationBuildTypes
 
-open Sabota.FilesTypes
-open Sabota.WorkspaceTypes
-open Sabota.MutatorTypes
-open Sabota.PerformanceTypes
+open Sabota.Types.FilesTypes
+open Sabota.Types.WorkspaceTypes
+open Sabota.Types.MutatorTypes
+open Sabota.Types.PerformanceTypes
 open Sabota.Types.AliasTypes
 
 type CustomMutationBuildState =

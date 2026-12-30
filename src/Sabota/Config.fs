@@ -4,11 +4,11 @@ open System
 open System.Collections.Generic
 open System.IO
 open Sabota.ConfigDto
-open Sabota.ConfigDtoTypes
+open Sabota.Types.ConfigDtoTypes
 open Sabota.ConfigJson
-open Sabota.Console
-open Sabota.KernelFunctions
-open Sabota.MutationTypes
+open Sabota.Infrastructure.Console
+open Sabota.Model.KernelFunctions
+open Sabota.Types.MutationTypes
 open Sabota.Types.IoTypes
 
 

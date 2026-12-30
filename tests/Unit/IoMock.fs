@@ -4,8 +4,8 @@ open System
 open System.IO
 open System.Xml.Linq
 open Xunit
-open Sabota.MutationCandidates
-open Sabota.MutationTypes
+open Sabota.Types.MutationCandidates
+open Sabota.Types.MutationTypes
 open TestApp
 
 type InMemoryFileSystem = {
@@ -224,5 +224,5 @@ let GenerateMutationList source (mutationKind: MutationKind) (ioMock: IoMockObje
                 source
                 parsedInput
         |> List.filter (fun candidate -> candidate.Kind = mutationKind)
-        |> List.map (Sabota.MuationDefinitions.enrich Map.empty)
+        |> List.map (Sabota.Types.MutationDefinitions.enrich Map.empty)
     ioMock

@@ -3,7 +3,7 @@ module Sabota.UnionDiscovery
 open System.Text.RegularExpressions
 open FSharp.Compiler.Syntax
 open FSharp.Compiler.Text
-open Sabota.MutationTypes
+open Sabota.Types.MutationTypes
 open Sabota.Types.IoTypes
 
 let private getTextForRange (source: string) (r: range) =
