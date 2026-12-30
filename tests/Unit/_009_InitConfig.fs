@@ -2,8 +2,8 @@ module Tests._009_InitConfig
 
 open System.Text.Json.Nodes
 open Xunit
-open Sabota.Args
-open Sabota.Config
+open Sabota.Application.Args
+open Sabota.Application.Config
 open Sabota.Infrastructure.Files
 open Sabota.Types.MutationTypes
 open TestApp

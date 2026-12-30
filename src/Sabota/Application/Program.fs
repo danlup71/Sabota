@@ -1,6 +1,8 @@
-open Sabota.Args
+module Sabota.Application.Program
+
+open Sabota.Application.Args
 open Sabota.Types.ArgsTypes
-open Sabota.Config
+open Sabota.Application.Config
 open Sabota.Infrastructure.Console
 open Sabota.Infrastructure.Files
 open Sabota.Model.Progress

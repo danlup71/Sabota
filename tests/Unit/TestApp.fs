@@ -7,7 +7,7 @@ open System.Text.Json.Nodes
 open Sabota.Types.VisitorTypes
 open Sabota.Types.WorkspaceTypes
 open Xunit
-open Sabota.Args
+open Sabota.Application.Args
 open Sabota.Types.ArgsTypes
 open Sabota.Types.MultiError
 open Sabota.Types.MutationTypes
@@ -1187,7 +1187,7 @@ type TestApp =
 
     /// Assert that config loading fails and return the thrown error.
     static member Assert_ConfigLoad_Fails (io : Sabota.Types.IoTypes.IOS) (configPath : string) : exn =
-        Assert.Throws<Sabota.Infrastructure.ConfigJson.ConfigLoadException>(fun () -> Sabota.Config.loadConfig io configPath |> ignore)
+        Assert.Throws<Sabota.Infrastructure.ConfigJson.ConfigLoadException>(fun () -> Sabota.Application.Config.loadConfig io configPath |> ignore)
 
     /// Assert that a config loading error contains the expected text.
     /// Returns the error for pipeline chaining.

@@ -2,7 +2,7 @@ module Tests._001_ValidateArguments
 
 open Sabota.Types.MutationTypes
 open Xunit
-open Sabota.Args
+open Sabota.Application.Args
 open TestApp
 
 [<Fact>]
@@ -484,7 +484,7 @@ let ``38. when -config flag points to a custom config file, that config is loade
         "}"
     ioMock.InMemoryFileSystem.AddFile customConfigPath json
     // Act
-    let config = Sabota.Config.loadConfig ioMock.InMemoryFileSystem.IO customConfigPath
+    let config = Sabota.Application.Config.loadConfig ioMock.InMemoryFileSystem.IO customConfigPath
     // Assert
     Assert.EndsWith("custom_test.fsproj", config.TestProject)
     Assert.EndsWith("custom_solution", config.SolutionRoot)

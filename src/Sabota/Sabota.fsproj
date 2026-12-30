@@ -64,10 +64,9 @@
         <Compile Include="Workspace.fs" />
         <Compile Include="WorkspaceParallel.fs" />
         <Compile Include="WorkspaceOrchestrator.fs" />
-        <Folder Include="Application\" />
-        <Compile Include="Config.fs" />
-        <Compile Include="Args.fs" />
-        <Compile Include="Program.fs" />
+        <Compile Include="Application\Config.fs" />
+        <Compile Include="Application\Args.fs" />
+        <Compile Include="Application\Program.fs" />
         <Content Include="sabota.json">
           <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
           <CopyToPublishDirectory>Always</CopyToPublishDirectory>

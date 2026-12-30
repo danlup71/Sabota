@@ -1,4 +1,4 @@
-module Sabota.Config
+module Sabota.Application.Config
 
 open System
 open System.Collections.Generic
