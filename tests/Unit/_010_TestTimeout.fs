@@ -1,3 +1,4 @@
+[<Xunit.Collection("Console output")>]
 module Tests._010_TestTimeout
 
 open System

@@ -1,3 +1,4 @@
+[<Xunit.Collection("Console output")>]
 module Tests._003_IndependentMutation
 
 open System
@@ -93,7 +94,11 @@ let private etaValues (output: string) =
     output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
     |> Array.choose (fun line ->
         let etaPosition = line.IndexOf("ETA: ", StringComparison.Ordinal)
-        if etaPosition < 0 then None else Some(line.Substring(etaPosition + "ETA: ".Length)))
+        if etaPosition < 0 then
+            None
+        else
+            let eta = line.Substring(etaPosition + "ETA: ".Length)
+            if String.IsNullOrWhiteSpace eta then None else Some eta)
 
 // --- createWorkFolder tests ---
 
