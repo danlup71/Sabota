@@ -2,15 +2,8 @@ module Sabota.Performance
 
 open System
 open System.Diagnostics
-open Sabota.Types.FilesTypes
-open Sabota.Infrastructure.Console
-open Sabota.Model.KernelFunctions
-open Sabota.Types.MutationTypes
-open Sabota.Types.PerformanceTypes
-open Sabota.Model.Progress
 open Sabota.Types.AliasTypes
-open Sabota.Types.VisitorTypes
-open Sabota.Types.WorkspaceTypes
+open Sabota.Types.PerformanceTypes
 
 
 /// Create a new empty timing collector
@@ -30,104 +23,31 @@ let instrumentStopAndRecord (collector : TimingCollector) (phase : string) (sw :
     record collector phase sw.Elapsed
     sw.Elapsed
 
-/// Group entries by phase and compute count, total, and average
-let private groupByPhase (entries : TimingEntry list) : (string * Count * TimeSpan * TimeSpan) list =
+/// Group recorded timings by phase and return summary data.
+let private summarizePhases (entries: TimingEntry list) : TimingPhaseSummary list =
     entries
     |> Seq.groupBy (fun e -> e.Phase)
     |> Seq.map (fun (phase, group) ->
-        let count = Seq.length group
+        let count = group |> Seq.length |> Count.create
         let total = group |> Seq.fold (fun acc e -> acc + e.Elapsed) TimeSpan.Zero
-        let avgTicks = total.Ticks / int64 count
-        (phase, count, total, TimeSpan.FromTicks(avgTicks))
-    )
-    |> Seq.sortBy (fun (_, _, total, _) -> -total.TotalMilliseconds)
+        let average = TimeSpan.FromTicks(total.Ticks / int64 count)
+        { Phase = phase
+          Count = count
+          Total = total
+          Average = average })
+    |> Seq.sortBy (fun phase -> -phase.Total.TotalMilliseconds)
     |> Seq.toList
 
-/// Format a TimeSpan as a human-readable string
-let private formatTime (ts : TimeSpan) : string =
-    if ts.TotalSeconds >= 1.0 then
-        humanizeSeconds ts.TotalSeconds
-    else
-        $"%.0f{ts.TotalMilliseconds}ms"
-
-/// Print the timing summary to the console
-let instrumentPrintTimingSummary (collector : TimingCollector) (overallElapsed : TimeSpan) : unit =
+/// Return an aggregate of the completed measurements for presentation.
+let createTimingSummary (collector: TimingCollector) (overallElapsed: TimeSpan) : TimingSummary =
     let entries = collector.entries |> Seq.toList
+    let phases = summarizePhases entries
+    let measuredTotal = phases |> List.fold (fun total phase -> total + phase.Total) TimeSpan.Zero
+    let unmeasuredOverhead = max TimeSpan.Zero (overallElapsed - measuredTotal)
 
-    if List.isEmpty entries then
-        printColor ConsoleColor.Cyan $"\nPerformance: no timing data collected (overall {formatTime overallElapsed})"
-    else
-        let groups = groupByPhase entries
-        let measuredTotal =
-            groups
-            |> List.fold (fun acc (_, _, total, _) -> acc + total) TimeSpan.Zero
-        let overhead = overallElapsed - measuredTotal
-
-        printColor ConsoleColor.Cyan $"\n===== Performance Summary ====="
-        printColor ConsoleColor.Cyan $"Overall time: {formatTime overallElapsed}"
-        stdPrint ""
-
-        // Header
-        stdPrint "  %-35s %8s %12s %12s" "Phase" "Count" "Total" "Avg"
-        stdPrint $"  %s{String('-', 70)}"
-
-        // Per-phase rows
-        groups
-        |> List.iter (fun (phase, count, total, avg) ->
-            stdPrint $"  %-35s{phase} %8d{count} %12s{formatTime total} %12s{formatTime avg}"
-        )
-
-        stdPrint $"  %s{String('-', 70)}"
-
-        // Overhead
-        if overhead > TimeSpan.Zero then
-            stdPrint "  %-25s %12s" "Unmeasured overhead" (formatTime overhead)
-        else
-            stdPrint "  %-25s %12s" "Unmeasured overhead" "0ms"
-
-        printColor ConsoleColor.Cyan "==============================="
-
-let instrumentPrintMutationDiscoverySummary (summary: DiscoverySummary) (categoryDiscoveries: MutationCategoryDiscovery list) =
-    printColor ConsoleColor.Gray "**************************************************"
-    printColor ConsoleColor.Cyan $"  Discovered {summary.TotalMutations} candidates across {summary.TotalFiles} files..."
-    categoryDiscoveries
-    |> List.iter (fun categoryDiscovery ->
-        let candidateCount = categoryDiscovery.Files |> List.sumBy (fun file -> file.Candidates.Length)
-        printColor ConsoleColor.Gray $"    {string categoryDiscovery.Category,-20} {candidateCount}"
-    )
-    printColor ConsoleColor.Gray "**************************************************"
-
-let instrumentPrintProgress (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (progress: MutationAnalysisProgress) (overallProgress: MutationAnalysisOverallProgress) (line: int, kind: MutationKind) (outcome: RunnerOutcome, testSw: Stopwatch) =
-    progress.TestsCompleted <- progress.TestsCompleted + 1
-    overallProgress.AnalyzedCandidates <- overallProgress.AnalyzedCandidates + 1
-    progress.TotalTestTime <- progress.TotalTestTime + testSw.Elapsed
-    progressRegistry.RecordCandidateOutcome(workspaceId, outcome)
-    let totals = progressRegistry.ReadTotals()
-    let overallProgressForDisplay =
-        { TotalCandidates = totals.TotalCandidates
-          AnalyzedCandidates = totals.CompletedCandidates }
-    let kindName =
-        match kind with
-        | BuiltIn builtInKind -> string builtInKind
-        | Custom name -> name
-    let avgSeconds = progress.TotalTestTime.TotalSeconds / double progress.TestsCompleted
-    let remaining = progress.TotalTests - progress.TestsCompleted
-
-    let etaSeconds =
-        if remaining > 0 then
-            avgSeconds * double remaining
-        else
-            0.0
-    let lastSeconds = testSw.Elapsed.TotalSeconds
-    printProgress
-        { MutationName = kindName
-          Progress = progress
-          OverallProgress = overallProgressForDisplay
-          SourceLine = line
-          Outcome = outcome
-          Last = humanizeSeconds lastSeconds
-          Average = humanizeSeconds avgSeconds
-          Eta = humanizeSeconds etaSeconds }
+    { OverallElapsed = overallElapsed
+      Phases = phases
+      UnmeasuredOverhead = unmeasuredOverhead }
 
 let instrumentStartTracking() =
     Stopwatch.StartNew()

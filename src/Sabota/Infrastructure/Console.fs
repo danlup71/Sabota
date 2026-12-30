@@ -2,10 +2,11 @@ module Sabota.Infrastructure.Console
 
 open System
 open System.Threading
-open Sabota.Types.FilesTypes
 open Sabota.Model.KernelFunctions
 open Sabota.Types.AliasTypes
 open Sabota.Model.Progress
+open Sabota.Types.PerformanceTypes
+open Sabota.Types.VisitorTypes
 open Sabota.Types.WorkspaceTypes
 
 let private consoleSyncRoot = obj ()
@@ -21,16 +22,6 @@ type private EtaEstimate =
       RunStartedAt: DateTimeOffset
       ElapsedBeforeStart: TimeSpan
       Value: string }
-
-type ProgressLine =
-    { MutationName: string
-      Progress: MutationAnalysisProgress
-      OverallProgress: MutationAnalysisOverallProgress
-      SourceLine: int
-      Outcome: RunnerOutcome
-      Last: string
-      Average: string
-      Eta: string }
 
 let mutable private lastEtaEstimate: EtaEstimate option = None
 
@@ -89,14 +80,6 @@ let stdPrint format =
             if not (overwriteOutput && dashboardHasStarted) then
                 finishOutputLineUnsafe ()
                 Console.WriteLine text)) format
-
-let private outcomeLabel (outcome: RunnerOutcome) : string * ConsoleColor =
-    match outcome with
-    | RunnerOutcome.OutcomeBuildFailed -> "BUILD FAILED", ConsoleColor.DarkGray
-    | RunnerOutcome.OutcomeBuildTimedOut -> "BUILD TIMED OUT", ConsoleColor.Yellow
-    | RunnerOutcome.OutcomeTestsFailed -> "KILLED", ConsoleColor.DarkGreen
-    | RunnerOutcome.OutcomeTestsPassed -> "SURVIVED", ConsoleColor.Red
-    | RunnerOutcome.OutcomeTestsTimedOut -> "TIMED OUT", ConsoleColor.Yellow
 
 let printMessage (color: ConsoleColor) (text: string) =
     lock consoleSyncRoot (fun () ->
@@ -355,7 +338,7 @@ let private aggregateProgressSnapshots (snapshots: WorkspaceProgressSnapshot lis
 
 let private renderProgressSnapshot (snapshot: WorkspaceProgressSnapshot) =
     lock consoleSyncRoot (fun () ->
-        if overwriteOutput && snapshot.TotalCandidates > 0 then
+        if snapshot.TotalCandidates > 0 then
             let lines = liveProgressLines snapshot
 
             if lastRenderedProgressLines <> Some lines then
@@ -384,69 +367,87 @@ let private renderProgressSnapshot (snapshot: WorkspaceProgressSnapshot) =
                 lastRenderedProgressLines <- Some lines)
 
 let startProgressRenderer (progressRegistry: ProgressRegistry) =
-    let shouldRender = lock consoleSyncRoot (fun () -> overwriteOutput)
+    let stopSignal = new ManualResetEventSlim(false)
+    let firstPollCompleted = new ManualResetEventSlim(false)
+    let rendererThread =
+        Thread(ThreadStart(fun () ->
+            let mutable firstPoll = true
 
-    if not shouldRender then
-        ignore
-    else
-        let stopSignal = new ManualResetEventSlim(false)
-        let firstPollCompleted = new ManualResetEventSlim(false)
-        let rendererThread =
-            Thread(ThreadStart(fun () ->
-                let mutable firstPoll = true
+            try
+                while not stopSignal.IsSet do
+                    try
+                        progressRegistry.ReadSnapshots()
+                        |> aggregateProgressSnapshots
+                        |> Option.iter renderProgressSnapshot
+                    with _ -> ()
 
-                try
-                    while not stopSignal.IsSet do
-                        try
-                            progressRegistry.ReadSnapshots()
-                            |> aggregateProgressSnapshots
-                            |> Option.iter renderProgressSnapshot
-                        with _ -> ()
+                    if firstPoll then
+                        firstPollCompleted.Set()
+                        firstPoll <- false
 
-                        if firstPoll then
-                            firstPollCompleted.Set()
-                            firstPoll <- false
+                    stopSignal.Wait(TimeSpan.FromMilliseconds 250.0) |> ignore
+            finally
+                firstPollCompleted.Set()))
 
-                        stopSignal.Wait(TimeSpan.FromMilliseconds 250.0) |> ignore
-                finally
-                    firstPollCompleted.Set()))
+    rendererThread.IsBackground <- true
+    rendererThread.Name <- "Sabota progress renderer"
+    rendererThread.Start()
+    firstPollCompleted.Wait()
 
-        rendererThread.IsBackground <- true
-        rendererThread.Name <- "Sabota progress renderer"
-        rendererThread.Start()
-        firstPollCompleted.Wait()
+    let stopLock = obj ()
+    let mutable stopped = false
 
-        let stopLock = obj ()
-        let mutable stopped = false
-
-        fun () ->
-            lock stopLock (fun () ->
-                if not stopped then
-                    stopSignal.Set()
-                    rendererThread.Join()
-                    lock consoleSyncRoot finishOutputLineUnsafe
-                    stopped <- true
-                    stopSignal.Dispose()
-                    firstPollCompleted.Dispose())
+    fun () ->
+        lock stopLock (fun () ->
+            if not stopped then
+                stopSignal.Set()
+                rendererThread.Join()
+                lock consoleSyncRoot finishOutputLineUnsafe
+                stopped <- true
+                stopSignal.Dispose()
+                firstPollCompleted.Dispose())
 
 let writeBuilding (color: ConsoleColor) (text: string) =
     if not overwriteOutput then
         printMessage color text
 
-let printProgress (progress: ProgressLine) =
-    lock consoleSyncRoot (fun () ->
-        if not overwriteOutput then
-            let prefix =
-                $"  [{progress.MutationName} {progress.Progress.TestsCompleted}/{progress.Progress.TotalTests} | {progress.OverallProgress.AnalyzedCandidates}/{progress.OverallProgress.TotalCandidates}] ln. {progress.SourceLine,-3}  -> "
-            let suffix = $" | Last: {progress.Last} | Avg: {progress.Average} | ETA: {progress.Eta}"
-            let label, color = outcomeLabel progress.Outcome
+let printMutationDiscoverySummary (summary: DiscoverySummary) (categoryDiscoveries: MutationCategoryDiscovery list) =
+    printColor ConsoleColor.Gray "**************************************************"
+    printColor ConsoleColor.Cyan $"  Discovered {summary.TotalMutations} candidates across {summary.TotalFiles} files..."
+    categoryDiscoveries
+    |> List.iter (fun categoryDiscovery ->
+        let candidateCount = categoryDiscovery.Files |> List.sumBy (fun file -> file.Candidates.Length)
+        printColor ConsoleColor.Gray $"    {string categoryDiscovery.Category,-20} {candidateCount}")
+    printColor ConsoleColor.Gray "**************************************************"
 
-            previousProgressLineLength <- 0
+let private formatTimingDuration (duration: TimeSpan) =
+    if duration.TotalSeconds >= 1.0 then
+        humanizeSeconds duration.TotalSeconds
+    else
+        $"%.0f{duration.TotalMilliseconds}ms"
 
-            stdWrite prefix
-            write color label
-            stdWrite suffix
-            Console.WriteLine())
+let printTimingSummary (summary: TimingSummary) =
+    if List.isEmpty summary.Phases then
+        printColor ConsoleColor.Cyan $"\nPerformance: no timing data collected (overall {formatTimingDuration summary.OverallElapsed})"
+    else
+        printColor ConsoleColor.Cyan "\n===== Performance Summary ====="
+        printColor ConsoleColor.Cyan $"Overall time: {formatTimingDuration summary.OverallElapsed}"
+        stdPrint ""
+        stdPrint "  %-35s %8s %12s %12s" "Phase" "Count" "Total" "Avg"
+        stdPrint $"  %s{String('-', 70)}"
+
+        summary.Phases
+        |> List.iter (fun phase ->
+            stdPrint $"  %-35s{phase.Phase} %8d{phase.Count} %12s{formatTimingDuration phase.Total} %12s{formatTimingDuration phase.Average}")
+
+        stdPrint $"  %s{String('-', 70)}"
+
+        if summary.UnmeasuredOverhead > TimeSpan.Zero then
+            stdPrint "  %-25s %12s" "Unmeasured overhead" (formatTimingDuration summary.UnmeasuredOverhead)
+        else
+            stdPrint "  %-25s %12s" "Unmeasured overhead" "0ms"
+
+        printColor ConsoleColor.Cyan "==============================="
 
 let estdPrint text =
     eprintfn text

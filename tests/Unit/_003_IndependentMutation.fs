@@ -1763,3 +1763,64 @@ let ``62. progress snapshot constructor rejects invalid state`` () =
     Assert.Throws<ArgumentException>(fun () -> createSnapshot 0 0 emptyCounts (TimeSpan.FromTicks -1L) |> ignore)
     |> ignore
 
+[<Fact>]
+let ``63. progress renderer displays registry updates when output is not overwritten`` () =
+    let originalOutput = Console.Out
+    use capturedOutput = new ProgressOutputCapture()
+    let registry = ProgressRegistry()
+    let workspaceId = WorkspaceId(Guid.NewGuid())
+    registry.Register(workspaceId, 1, DateTimeOffset.UtcNow, TimeSpan.Zero)
+    let mutable stopProgressRenderer: unit -> unit = ignore
+
+    let rendered =
+        try
+            Console.SetOut(capturedOutput)
+            Sabota.Infrastructure.Console.configureOutput false
+            stopProgressRenderer <- Sabota.Infrastructure.Console.startProgressRenderer registry
+            registry.Update(workspaceId, fun snapshot ->
+                snapshot.With(?currentFile = Some "Use.fs", ?currentMutation = Some "PlusToMinus"))
+            registry.RecordCandidateOutcome(workspaceId, RunnerOutcome.OutcomeTestsFailed)
+            capturedOutput.WaitUntil(
+                (fun output -> output.Contains("Mutation:   PlusToMinus", StringComparison.Ordinal)),
+                TimeSpan.FromSeconds 2.0)
+        finally
+            stopProgressRenderer ()
+            Sabota.Infrastructure.Console.configureOutput false
+            Console.SetOut(originalOutput)
+
+    Assert.True(rendered, "Expected the renderer to display the registry update in non-overwrite mode.")
+    Assert.Contains("1/1", capturedOutput.ToString())
+
+[<Fact>]
+let ``64. timing measurements return grouped summary data for console presentation`` () =
+    let originalOutput = Console.Out
+    use capturedOutput = new StringWriter()
+    let collector = instrumentCreateTimeCollector ()
+
+    try
+        Console.SetOut(capturedOutput)
+        Sabota.Infrastructure.Console.configureOutput false
+        record collector "build" (TimeSpan.FromSeconds 2.0)
+        record collector "test" (TimeSpan.FromSeconds 1.0)
+        record collector "build" (TimeSpan.FromSeconds 4.0)
+        let summary = createTimingSummary collector (TimeSpan.FromSeconds 10.0)
+
+        Assert.Equal("", capturedOutput.ToString())
+        Assert.Equal(TimeSpan.FromSeconds 10.0, summary.OverallElapsed)
+        Assert.Equal(TimeSpan.FromSeconds 3.0, summary.UnmeasuredOverhead)
+        Assert.Equal<string list>([ "build"; "test" ], summary.Phases |> List.map _.Phase)
+        let buildSummary = List.head summary.Phases
+        Assert.Equal(2, buildSummary.Count)
+        Assert.Equal(TimeSpan.FromSeconds 6.0, buildSummary.Total)
+        Assert.Equal(TimeSpan.FromSeconds 3.0, buildSummary.Average)
+
+        Sabota.Infrastructure.Console.printTimingSummary summary
+    finally
+        Sabota.Infrastructure.Console.configureOutput false
+        Console.SetOut(originalOutput)
+
+    let output = capturedOutput.ToString()
+    Assert.Contains("Performance Summary", output)
+    Assert.Contains("build", output)
+    Assert.Contains("Unmeasured overhead", output)
+

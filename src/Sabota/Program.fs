@@ -22,7 +22,9 @@ let run (progressRegistry: ProgressRegistry) =
             finally
                 stopProgressRenderer ()
 
-        finishMutationAnalysis io workspace analysisExecution.AnalysisRun analysisExecution.MutationResults)
+        let completion = finishMutationAnalysis io workspace analysisExecution.AnalysisRun analysisExecution.MutationResults
+        printTimingSummary completion.PerformanceSummary
+        completion.MutationResults)
 
 match parseArgs (System.Environment.GetCommandLineArgs()) with
 | Help ->

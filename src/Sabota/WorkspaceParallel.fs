@@ -132,8 +132,7 @@ let private runCategoryWorkers (io: IOS) (progressRegistry: ProgressRegistry) (w
     let buildCategory (index, categoryDiscovery) =
         let collector = instrumentCreateTimeCollector ()
         categoryCollectors[index] <- Some collector
-        let overallProgress = initializeMutationAnalysisOverallProgress (candidateCount categoryDiscovery)
-        buildCategoryBatch progressRegistry workerIds[index] io workspace collector overallProgress categoryDiscovery
+        buildCategoryBatch progressRegistry workerIds[index] io workspace collector categoryDiscovery
         |> Result.map (fun builtBatch -> index, builtBatch)
 
     let testCategory (index, builtBatch) =

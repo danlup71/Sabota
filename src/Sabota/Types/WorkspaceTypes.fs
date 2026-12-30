@@ -54,15 +54,6 @@ type CategoryWorktree =
       SolutionDir: FileSystemPath
       TestProject: FileSystemPath }
 
-type MutationAnalysisProgress =
-    { TotalTests: Count
-      mutable TestsCompleted: Count
-      mutable TotalTestTime: TimeSpan }
-
-type MutationAnalysisOverallProgress =
-    { TotalCandidates: Count
-      mutable AnalyzedCandidates: Count }
-
 type WorkspaceId = WorkspaceId of Guid
 
 type WorkspaceProgressOutcomeCounts =
