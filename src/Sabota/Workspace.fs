@@ -15,7 +15,7 @@ open Sabota.Types.MultiError
 open Sabota.Types.MutationTypes
 open Sabota.Mutator
 open Sabota.Types.MutatorTypes
-open Sabota.Performance
+open Sabota.Model.Performance
 open Sabota.Types.PerformanceTypes
 open Sabota.Model.Progress
 open Sabota.Types.AliasTypes

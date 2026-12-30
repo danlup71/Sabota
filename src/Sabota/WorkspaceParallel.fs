@@ -6,7 +6,7 @@ open System.Threading
 open System.Threading.Tasks
 open Sabota.Infrastructure.Files
 open Sabota.Types.MultiError
-open Sabota.Performance
+open Sabota.Model.Performance
 open Sabota.Types.PerformanceTypes
 open Sabota.Model.Progress
 open Sabota.Types.AliasTypes

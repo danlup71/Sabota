@@ -6,7 +6,7 @@ open Sabota.Types.FilesTypes
 open Sabota.Types.MutationTypes
 open Sabota.Mutator
 open Sabota.Types.MutatorTypes
-open Sabota.Performance
+open Sabota.Model.Performance
 open Sabota.Infrastructure.Files
 open Sabota.Workspace
 open Sabota.Types.WorkspaceTypes

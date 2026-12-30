@@ -1,4 +1,4 @@
-module Sabota.SyntaxOperator
+module Sabota.Model.SyntaxOperator
 
 open FSharp.Compiler.Symbols
 open FSharp.Compiler.Text

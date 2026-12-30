@@ -5,7 +5,7 @@ open System.Diagnostics
 open System.IO
 open Sabota.Infrastructure.Files
 open Sabota.Types.FilesTypes
-open Sabota.Performance
+open Sabota.Model.Performance
 open Sabota.Types.WorkspaceTypes
 open TestApp
 open Xunit

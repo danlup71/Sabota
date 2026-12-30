@@ -45,14 +45,14 @@
         <Compile Include="Model\KernelFunctions.fs" />
         <Compile Include="Model\Progress.fs" />
         <Compile Include="Model\CompilerDiagnostics.fs" />
+        <Compile Include="Model\Performance.fs" />
+        <Compile Include="Model\SyntaxOperator.fs" />
         <Compile Include="Infrastructure\Console.fs" />
         <Compile Include="Infrastructure\IO.fs" />
         <Compile Include="Infrastructure\ConfigDto.fs" />
         <Compile Include="Infrastructure\ConfigJson.fs" />
         <Compile Include="Infrastructure\Files.fs" />
-        <Compile Include="Performance.fs" />
         <Compile Include="UnionDiscovery.fs" />
-        <Compile Include="SyntaxOperator.fs" />
         <Compile Include="Visitor.fs" />
         <Compile Include="Discovery.fs" />
         <Compile Include="MutationExpressions.fs" />

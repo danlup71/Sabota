@@ -1,4 +1,4 @@
-module Sabota.Performance
+module Sabota.Model.Performance
 
 open System
 open System.Diagnostics

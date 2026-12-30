@@ -8,7 +8,7 @@ open FSharp.Compiler.Text
 open Sabota.Infrastructure.Console
 open Sabota.Types.MutationCandidates
 open Sabota.Types.MutationTypes
-open Sabota.SyntaxOperator
+open Sabota.Model.SyntaxOperator
 open Sabota.Types.IoTypes
 open Sabota.Types.VisitorTypes
 

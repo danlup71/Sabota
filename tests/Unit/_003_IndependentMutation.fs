@@ -18,7 +18,7 @@ open Xunit
 open Sabota.Types.MutationCandidates
 open Sabota.Mutator
 open Sabota.Types.MutatorTypes
-open Sabota.Performance
+open Sabota.Model.Performance
 open Sabota.Model.Progress
 open Sabota.WorkspaceParallel
 open Sabota.Types.MutationDefinitions
