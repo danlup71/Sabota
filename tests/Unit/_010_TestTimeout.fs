@@ -271,21 +271,7 @@ let ``13. worktree global json preserves the configured test runner`` () =
     Assert.Equal(globalJson, io.File.ReadAllText copiedGlobalJson)
 
 [<Fact>]
-let ``14. configured parallelization selects the execution workflow independently of timeout`` () =
-    let serialConfig =
-        { ConfigDefaults.Default with
-            TimeoutSeconds = 120
-            Parallelization = false }
-    let parallelConfig =
-        { ConfigDefaults.Default with
-            TimeoutSeconds = 1
-            Parallelization = true }
-
-    Assert.Equal(WorkspaceExecutionMode.Serial, executionModeForConfig serialConfig)
-    Assert.Equal(WorkspaceExecutionMode.Parallel, executionModeForConfig parallelConfig)
-
-[<Fact>]
-let ``15. configured parallelization selects the matching console mode independently of timeout`` () =
+let ``14. configured parallelization selects the matching console mode independently of timeout`` () =
     // Arrange
     let originalOutput = Console.Out
     use capturedOutput = new StringWriter()

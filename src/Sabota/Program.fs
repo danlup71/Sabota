@@ -16,10 +16,13 @@ let run (progressRegistry: ProgressRegistry) =
     |> Result.bind (fun workspace ->
         let stopProgressRenderer = startProgressRenderer progressRegistry
 
-        try
-            Sabota.WorkspaceOrchestrator.run io progressRegistry stopProgressRenderer workspace
-        finally
-            stopProgressRenderer ())
+        let analysisExecution =
+            try
+                Sabota.WorkspaceOrchestrator.run io progressRegistry workspace
+            finally
+                stopProgressRenderer ()
+
+        finishMutationAnalysis io workspace analysisExecution.AnalysisRun analysisExecution.MutationResults)
 
 match parseArgs (System.Environment.GetCommandLineArgs()) with
 | Help ->

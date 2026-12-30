@@ -176,7 +176,7 @@ let private runCategoryWorkers (io: IOS) (progressRegistry: ProgressRegistry) (w
         |> List.sortBy fst
         |> List.collect snd)
 
-let runMutationAnalysis (io: IOS) (progressRegistry: ProgressRegistry) (stopProgressRenderer: unit -> unit) (workspace: Workspace) : Result<RunResult, MultiError> =
+let runMutationAnalysis (io: IOS) (progressRegistry: ProgressRegistry) (workspace: Workspace) : MutationAnalysisExecution =
     let analysisRun = beginMutationAnalysis io workspace
 
     try
@@ -184,17 +184,12 @@ let runMutationAnalysis (io: IOS) (progressRegistry: ProgressRegistry) (stopProg
             try
                 runCategoryWorkers io progressRegistry workspace analysisRun
             finally
-                try
-                    progressRegistry.ReadSnapshots()
-                    |> List.iter (fun snapshot -> progressRegistry.MarkCompleted snapshot.WorkspaceId)
-                finally
-                    stopProgressRenderer ()
+                progressRegistry.ReadSnapshots()
+                |> List.iter (fun snapshot -> progressRegistry.MarkCompleted snapshot.WorkspaceId)
 
-        finishMutationAnalysis io workspace analysisRun mutationResults
+        { AnalysisRun = analysisRun
+          MutationResults = mutationResults }
     with _ ->
-        try
-            stopProgressRenderer ()
-        finally
-            deleteWorkFolder io workspace.Folder
+        deleteWorkFolder io workspace.Folder
 
         reraise ()

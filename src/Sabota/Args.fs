@@ -5,7 +5,6 @@ open System.IO
 open Sabota.Config
 open Sabota.ConfigDto
 open Sabota.Infrastructure.Console
-open Sabota.Model.KernelFunctions
 open Sabota.Types.MultiError
 open Sabota.Types.MutationTypes
 open Sabota.Types.ArgsTypes

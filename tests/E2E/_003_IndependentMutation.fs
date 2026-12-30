@@ -21,10 +21,13 @@ let private runMutationAnalysisWithProgress workspace =
     let workspaceId = WorkspaceId(Guid.NewGuid())
     let stopProgressRenderer = startProgressRenderer progressRegistry
 
-    try
-        runMutationAnalysis Sabota.Infrastructure.IO.io progressRegistry workspaceId stopProgressRenderer workspace
-    finally
-        stopProgressRenderer ()
+    let analysisExecution =
+        try
+            runMutationAnalysis Sabota.Infrastructure.IO.io progressRegistry workspaceId workspace
+        finally
+            stopProgressRenderer ()
+
+    finishMutationAnalysis Sabota.Infrastructure.IO.io workspace analysisExecution.AnalysisRun analysisExecution.MutationResults
 
 [<Fact>]
 let ``01. equality candidates guard whole comparisons and preserve original behavior for other selectors`` () =
@@ -1368,9 +1371,18 @@ let ``16. parallel category execution isolates selectors and returns ordered rep
         let result =
             try
                 Console.SetOut(capturedOutput)
-                Sabota.WorkspaceOrchestrator.runParallel Sabota.Infrastructure.IO.io progressRegistry stopProgressRenderer workspace
+                let analysisExecution =
+                    try
+                        Sabota.WorkspaceOrchestrator.run Sabota.Infrastructure.IO.io progressRegistry workspace
+                    finally
+                        stopProgressRenderer ()
+
+                finishMutationAnalysis
+                    Sabota.Infrastructure.IO.io
+                    workspace
+                    analysisExecution.AnalysisRun
+                    analysisExecution.MutationResults
             finally
-                stopProgressRenderer ()
                 Sabota.Infrastructure.Console.configureOutput false
                 Console.SetOut(originalOutput)
 

@@ -33,6 +33,10 @@ type MutationAnalysisRun =
       RunStartedAt: DateTimeOffset
       Discoveries: WorkspaceDiscovery }
 
+type MutationAnalysisExecution =
+    { AnalysisRun: MutationAnalysisRun
+      MutationResults: Result<MutationResult list, MultiError> }
+
 type BuiltCategoryBatch =
     { WorkspaceId: WorkspaceId
       CategoryWorktree: CategoryWorktree
@@ -571,17 +575,21 @@ let beginMutationAnalysis (io: IOS) (workspace: Workspace) =
       Discoveries = discoveries }
 
 let finishMutationAnalysis (io: IOS) (workspace: Workspace) (analysisRun: MutationAnalysisRun) (mutationResults: Result<MutationResult list, MultiError>) =
-    let overallExecutionTime = instrumentStopAndRecord analysisRun.Collector "overall" analysisRun.Timer
+    try
+        let overallExecutionTime = instrumentStopAndRecord analysisRun.Collector "overall" analysisRun.Timer
 
-    deleteWorkFolder io workspace.Folder
-    instrumentPrintTimingSummary analysisRun.Collector overallExecutionTime
+        deleteWorkFolder io workspace.Folder
+        instrumentPrintTimingSummary analysisRun.Collector overallExecutionTime
 
-    mutationResults
-    |> Result.map (fun results ->
-        { runResult = results
-          executionTime = overallExecutionTime })
+        mutationResults
+        |> Result.map (fun results ->
+            { runResult = results
+              executionTime = overallExecutionTime })
+    with _ ->
+        deleteWorkFolder io workspace.Folder
+        reraise ()
 
-let runMutationAnalysis (io: IOS) (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (stopProgressRenderer: unit -> unit) workspace :Result<RunResult,MultiError> =
+let runMutationAnalysis (io: IOS) (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (workspace: Workspace) : MutationAnalysisExecution =
     let analysisRun = beginMutationAnalysis io workspace
     let overallProgress = initializeMutationAnalysisOverallProgress analysisRun.Discoveries.Summary.TotalMutations
     progressRegistry.Register(workspaceId, analysisRun.Discoveries.Summary.TotalMutations, analysisRun.RunStartedAt, TimeSpan.Zero)
@@ -590,10 +598,8 @@ let runMutationAnalysis (io: IOS) (progressRegistry: ProgressRegistry) (workspac
         try
             runCategoryBatches progressRegistry workspaceId io workspace analysisRun.Collector overallProgress analysisRun.Discoveries
         finally
-            try
-                progressRegistry.MarkCompleted workspaceId
-            finally
-                stopProgressRenderer ()
+            progressRegistry.MarkCompleted workspaceId
 
-    finishMutationAnalysis io workspace analysisRun mutationResults
+    { AnalysisRun = analysisRun
+      MutationResults = mutationResults }
     
