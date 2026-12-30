@@ -11,7 +11,7 @@ open FSharp.Compiler.Text
 open Sabota.Types.AliasTypes
 open Sabota.Types.MutationTypes
 open Sabota.Types.DiagnosticTypes
-open Sabota.Discovery
+open Sabota.Model.CompilerDiagnostics
 open Sabota.Workspace
 open Sabota.Types.WorkspaceTypes
 open Xunit

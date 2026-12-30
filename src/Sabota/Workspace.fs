@@ -442,7 +442,10 @@ let buildCategoryBatch (progressRegistry: ProgressRegistry) (workspaceId: Worksp
             |> Result.mapError GenericError
             |> Result.map (fun buildState -> buildState.ActiveBatchFiles, buildState.FailedResults)
         else
-            writeBuiltInMutationBatchToWorkFolder io batchFiles workspace.Config.SolutionRoot categoryWorktree.SolutionDir applyBuiltInMutations collector
+            let instrumentSw = instrumentStartTracking()
+            writeBuiltInMutationBatchToWorkFolder io batchFiles workspace.Config.SolutionRoot categoryWorktree.SolutionDir applyBuiltInMutations
+            instrumentStopAndRecord collector "instrument mutation batch" instrumentSw |> ignore
+
             let buildResult = buildMutationBatch io categoryWorktree.TestProject categoryWorktree.Folder workspace.Config.TimeoutSeconds collector
 
             match buildResult.Failure with
@@ -543,10 +546,12 @@ let findDiscoveriesWithInstrumentation (io: IOS) config discoveredUnionCases fil
 let beginMutationAnalysis (io: IOS) (workspace: Workspace) =
     configureOutput workspace.Config.Parallelization
     let collector = instrumentCreateTimeCollector ()
-    let timer = instrumentStartTracking()
     let runStartedAt = DateTimeOffset.UtcNow
 
-    let files = discoverFilesWithInstrumentation io workspace.Target collector
+    let timer = instrumentStartTracking()
+    let files = discoverFiles io workspace.Target |> List.sort
+    instrumentStopAndRecord collector "file discovery" timer |> ignore
+    
     let discoveredUnionCases = discoverUnionCasesForWorkspace io workspace files
     let discoveries = findDiscoveriesWithInstrumentation io workspace.Config discoveredUnionCases files collector
 

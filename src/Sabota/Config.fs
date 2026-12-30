@@ -3,9 +3,9 @@ module Sabota.Config
 open System
 open System.Collections.Generic
 open System.IO
-open Sabota.ConfigDto
+open Sabota.Infrastructure.ConfigDto
 open Sabota.Types.ConfigDtoTypes
-open Sabota.ConfigJson
+open Sabota.Infrastructure.ConfigJson
 open Sabota.Infrastructure.Console
 open Sabota.Model.KernelFunctions
 open Sabota.Types.MutationTypes

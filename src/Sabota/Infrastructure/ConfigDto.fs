@@ -1,4 +1,4 @@
-module Sabota.ConfigDto
+module Sabota.Infrastructure.ConfigDto
 
 open System.Collections.Generic
 open System.Text.Json

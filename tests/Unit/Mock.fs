@@ -10,11 +10,10 @@ open Sabota.Types.MutationTypes
 open Sabota.Types.WorkspaceTypes
 open Sabota.Discovery
 open Sabota.Types.MutatorTypes
-open Sabota.Types.DiagnosticTypes
+open Sabota.Model.CompilerDiagnostics
 open Sabota.Types.CompilerDiagnosticsTypes
 open Sabota.Files
 open Sabota.Types.FilesTypes
-open Sabota.Performance
 open Sabota.Workspace
 open Xunit
 open TestApp

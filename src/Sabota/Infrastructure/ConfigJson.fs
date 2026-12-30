@@ -1,4 +1,4 @@
-module Sabota.ConfigJson
+module Sabota.Infrastructure.ConfigJson
 
 open System.IO
 open System.Text.Json

@@ -1188,7 +1188,7 @@ type TestApp =
 
     /// Assert that config loading fails and return the thrown error.
     static member Assert_ConfigLoad_Fails (io : Sabota.Types.IoTypes.IOS) (configPath : string) : exn =
-        Assert.Throws<Sabota.ConfigJson.ConfigLoadException>(fun () -> Sabota.Config.loadConfig io configPath |> ignore)
+        Assert.Throws<Sabota.Infrastructure.ConfigJson.ConfigLoadException>(fun () -> Sabota.Config.loadConfig io configPath |> ignore)
 
     /// Assert that a config loading error contains the expected text.
     /// Returns the error for pipeline chaining.

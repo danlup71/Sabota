@@ -6,22 +6,10 @@ open Sabota.Types.AliasTypes
 open Sabota.Types.PerformanceTypes
 
 
-/// Create a new empty timing collector
-let instrumentCreateTimeCollector () : TimingCollector =
-    { entries = ResizeArray() }
 
 let instrumentMergeTimingCollectors (collectors: TimingCollector list) : TimingCollector =
     mergeTimingCollectors collectors
 
-/// Record a completed phase with its elapsed time
-let record (collector : TimingCollector) (phase : string) (elapsed : TimeSpan) : unit =
-    collector.entries.Add({ Phase = phase; Elapsed = elapsed })
-
-/// Stop a stopwatch and record the phase
-let instrumentStopAndRecord (collector : TimingCollector) (phase : string) (sw : Stopwatch) : TimeSpan =
-    sw.Stop()
-    record collector phase sw.Elapsed
-    sw.Elapsed
 
 /// Group recorded timings by phase and return summary data.
 let private summarizePhases (entries: TimingEntry list) : TimingPhaseSummary list =

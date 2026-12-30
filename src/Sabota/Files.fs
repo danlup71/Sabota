@@ -2,24 +2,40 @@ module Sabota.Files
 
 open System
 open System.Diagnostics
-open System.IO
 open System.Xml.Linq
+open System.IO
+
 open Sabota.Types.ArgsTypes
-open Sabota.CompilerDiagnostics
-open Sabota.Types.CompilerDiagnosticsTypes
 open Sabota.Types.MutationCandidates
 open Sabota.Types.MutatorTypes
 open Sabota.Types.MutationTypes
-open Sabota.Performance
 open Sabota.Types.FilesTypes
-open Sabota.Infrastructure.Console
-open Sabota.Model.KernelFunctions
 open Sabota.Types.PerformanceTypes
 open Sabota.Types.AliasTypes
 open Sabota.Types.IoTypes
 open Sabota.Types.WorkspaceTypes
 
+open Sabota.Model.KernelFunctions
+open Sabota.Infrastructure.Console
+
+open Sabota.Model.CompilerDiagnostics
+
 let outputBuildError = false
+
+/// Record a completed phase with its elapsed time
+let record (collector : TimingCollector) (phase : string) (elapsed : TimeSpan) : unit =
+    collector.entries.Add({ Phase = phase; Elapsed = elapsed })
+
+/// Stop a stopwatch and record the phase
+let instrumentStopAndRecord (collector : TimingCollector) (phase : string) (sw : Stopwatch) : TimeSpan =
+    sw.Stop()
+    record collector phase sw.Elapsed
+    sw.Elapsed
+
+/// Create a new empty timing collector
+let instrumentCreateTimeCollector () : TimingCollector =
+    { entries = ResizeArray() }
+
 
 /// Copy all files from a source directory to a target directory, overwriting existing files.
 let copyFiles (io: IOS) (sourceDir: string) (targetDir: string) : unit =
@@ -84,16 +100,13 @@ let writeTextToWorkFolder (io: IOS) (originalFile: string) (sourceDir: string) (
 
 /// Generate and write each built-in mutation batch file to the work folder.
 let writeBuiltInMutationBatchToWorkFolder (io: IOS) (batchFiles: SourceFileWithMutationCandidates list) (sourceDir: string) (workDir: string) (contentForBatchFile:
-        SourceFileWithMutationCandidates -> string) collector : unit =
-    let instrumentSw = instrumentStartTracking()
+        SourceFileWithMutationCandidates -> string) : unit =
     
     batchFiles
     |> List.iter (fun batchFile ->
         let content = contentForBatchFile batchFile
         writeTextToWorkFolder io batchFile.File sourceDir workDir content |> ignore)
     
-    instrumentStopAndRecord collector "instrument mutation batch" instrumentSw |> ignore
-
 /// Check if a file path contains an excluded build directory name (debug, release, bin, obj).
 let isExcludedFile (file: string) : bool =
     let excludedBuildDirs = Set.ofList ["debug"; "release"; "bin"; "obj"]
@@ -127,11 +140,6 @@ let discoverFiles (io: IOS) (target: FileTarget) : string list =
             |> Array.toList
         )
 
-let discoverFilesWithInstrumentation (io: IOS) target collector : string list =
-    let timer = instrumentStartTracking()
-    let files = discoverFiles io target |> List.sort
-    instrumentStopAndRecord collector "file discovery" timer |> ignore
-    files
 
 /// Discover the source files selected by an init command's explicit paths.
 /// When no file or directory target is specified, the solution root is used; with no paths, no files are returned.
@@ -365,9 +373,6 @@ let runProcessWithTimeout (timeoutSeconds: int) (startInfo: ProcessStartInfo) : 
         ProcessExited(proc.ExitCode, output, error)
     else
         ProcessTimedOut(output, error)
-
-let parseCompilerDiagnostics (output: string) : CompilerDiagnostic list =
-    parseCompilerDiagnostics output
 
 let classifyTestProcessOutcome (processOutcome: ProcessExecutionOutcome) : RunnerOutcome =
     match processOutcome with

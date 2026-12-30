@@ -7,9 +7,8 @@ open System.IO
 open Sabota.Files
 open Sabota.Types.FilesTypes
 open Sabota.Types.MutationTypes
-open Sabota.Performance
+open Sabota.Model.CompilerDiagnostics
 open Sabota.Workspace
-open Sabota.WorkspaceOrchestrator
 open Sabota.Types.WorkspaceTypes
 open TestApp
 open Xunit

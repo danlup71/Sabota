@@ -6,8 +6,30 @@ open Sabota.Types.MutationTypes
 open Sabota.Types.MutatorTypes
 open Sabota.Types.AliasTypes
 open Sabota.Types.IoTypes
-open Sabota.Visitor
 open Sabota.Types.VisitorTypes
+
+open Sabota.Infrastructure.Console
+open Sabota.Model
+open Sabota.Visitor
+
+
+
+/// parse again to get the type of the arguments of an operation i.e. to distinguish sum and concatenation 
+let private tryTypeCheckSourceForMutationDiscovery (io: IOS) (file: FileSystemPath) (source: SourceCode) =
+    try
+        let scriptFile = io.Path.ChangeExtension file ".fsx"
+        match CompilerDiagnostics.typeCheckScript scriptFile source with
+        | CompilerDiagnostics.SourceTypeCheckSucceeded checkResults -> Some checkResults
+        | CompilerDiagnostics.SourceTypeCheckAborted ->
+            estdPrint $"Unable to type-check %s{file}; arithmetic mutation candidates are excluded."
+            None
+        | CompilerDiagnostics.SourceTypeCheckFailed error ->
+            estdPrint $"Unable to type-check %s{file}: %s{error.Message}; arithmetic mutation candidates are excluded."
+            None
+    with error ->
+        estdPrint $"Unable to type-check %s{file}: %s{error.Message}; arithmetic mutation candidates are excluded."
+        None
+
 
 let private discoverMutationFileFromParsedInput (io: IOS) (allowedCustomMutations: Map<string, MutationDefinition>)
                                                 (discoveredUnionCases: DiscoveredUnionCase list)
@@ -15,7 +37,7 @@ let private discoverMutationFileFromParsedInput (io: IOS) (allowedCustomMutation
                                                 (allowedBuiltInCategories: MutationCategory list)
                                                 (source: SourceCode) parsedInput :
     SourceFileWithDiscoveredCandidates =
-    let checkResults = CompilerDiagnostics.tryTypeCheckSourceForMutationDiscovery io file source
+    let checkResults = tryTypeCheckSourceForMutationDiscovery io file source
 
     let candidates =
         findMutationCandidatesWithSemanticCheck discoveredUnionCases allowedCustomMutations allowedBuiltInCategories file source parsedInput checkResults

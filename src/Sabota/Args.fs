@@ -3,7 +3,7 @@ module Sabota.Args
 open System
 open System.IO
 open Sabota.Config
-open Sabota.ConfigDto
+open Sabota.Infrastructure.ConfigDto
 open Sabota.Infrastructure.Console
 open Sabota.Types.MultiError
 open Sabota.Types.MutationTypes

@@ -57,5 +57,5 @@ match parseArgs (System.Environment.GetCommandLineArgs()) with
             printError err
             exit 1
     with
-    | Sabota.ConfigJson.ConfigLoadException _ -> exit 1
+    | Sabota.Infrastructure.ConfigJson.ConfigLoadException _ -> exit 1
     

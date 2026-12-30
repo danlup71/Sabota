@@ -1,12 +1,10 @@
-module Sabota.CompilerDiagnostics
+module Sabota.Model.CompilerDiagnostics
 
 open System
 open System.Globalization
 open FSharp.Compiler.CodeAnalysis
-open Sabota.Infrastructure.Console
 open Sabota.Types.AliasTypes
 open Sabota.Types.CompilerDiagnosticsTypes
-open Sabota.Types.IoTypes
 
 let private checker = FSharpChecker.Create()
 
@@ -21,10 +19,13 @@ let parseFile (file: FilePath) (source: SourceCode) =
         parsingOptions)
     |> Async.RunSynchronously
 
-/// parse again to get the type of the arguments of an operation i.e. to distinguish sum and concatenation 
-let tryTypeCheckSourceForMutationDiscovery (io: IOS) (file: FilePath) (source: SourceCode) =
+type SourceTypeCheckResult =
+    | SourceTypeCheckSucceeded of FSharpCheckFileResults
+    | SourceTypeCheckAborted
+    | SourceTypeCheckFailed of exn
+
+let typeCheckScript (scriptFile: FilePath) (source: SourceCode) : SourceTypeCheckResult =
     try
-        let scriptFile = io.Path.ChangeExtension file ".fsx"
         let sourceText = FSharp.Compiler.Text.SourceText.ofString source
 
         let projectOptions, _ =
@@ -36,13 +37,11 @@ let tryTypeCheckSourceForMutationDiscovery (io: IOS) (file: FilePath) (source: S
             |> Async.RunSynchronously
 
         match checkAnswer with
-        | FSharpCheckFileAnswer.Succeeded checkResults -> Some checkResults
-        | FSharpCheckFileAnswer.Aborted ->
-            estdPrint $"Unable to type-check %s{file}; arithmetic mutation candidates are excluded."
-            None
+        | FSharpCheckFileAnswer.Succeeded checkResults -> SourceTypeCheckSucceeded checkResults
+        | FSharpCheckFileAnswer.Aborted -> SourceTypeCheckAborted
     with error ->
-        estdPrint $"Unable to type-check %s{file}: %s{error.Message}; arithmetic mutation candidates are excluded."
-        None
+        SourceTypeCheckFailed error
+
 
 type private CompilerDiagnosticParser =
     static member private TryParseInteger(value: string) =

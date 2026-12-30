@@ -639,7 +639,7 @@ let ``26. when a generated replacement belongs to another union, the original ca
     let discoveredUnionCases =
         files
         |> Sabota.UnionDiscovery.discoverUnionCases ioMock.InMemoryFileSystem.IO
-    let parsedInput = Sabota.CompilerDiagnostics.parseFile filePath source |> _.ParseTree
+    let parsedInput = Sabota.Model.CompilerDiagnostics.parseFile filePath source |> _.ParseTree
     
     Sabota.Visitor.findMutationCandidatesWithSource
         discoveredUnionCases
@@ -672,7 +672,7 @@ let ``27. when a custom label does not follow the generated convention, a cross-
     let discoveredUnionCases =
         files
         |> Sabota.UnionDiscovery.discoverUnionCases ioMock.InMemoryFileSystem.IO
-    let parsedInput = Sabota.CompilerDiagnostics.parseFile filePath source |> _.ParseTree
+    let parsedInput = Sabota.Model.CompilerDiagnostics.parseFile filePath source |> _.ParseTree
 
     Sabota.Visitor.findMutationCandidatesWithSource
         discoveredUnionCases
