@@ -4,15 +4,17 @@ open System
 open System.Runtime.ExceptionServices
 open System.Threading
 open System.Threading.Tasks
-open Sabota.Infrastructure.Files
-open Sabota.Types.MultiError
-open Sabota.Model.Performance
+
 open Sabota.Types.PerformanceTypes
-open Sabota.Model.Progress
 open Sabota.Types.AliasTypes
 open Sabota.Types.IoTypes
-open Sabota.Workspace
 open Sabota.Types.WorkspaceTypes
+
+open Sabota.Model.Performance
+open Sabota.Model.Progress
+open Sabota.Infrastructure.Files
+
+open Sabota.Workspace
 
 let maxParallelFor (cores: Count) (categoryCount: Count) : Count =
     let categoryCount = Count.create categoryCount

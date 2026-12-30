@@ -1,4 +1,4 @@
-﻿module Sabota.Mutator
+﻿module Sabota.Mutation.Mutator
 
 open System
 open Sabota.Types.MutationCandidates

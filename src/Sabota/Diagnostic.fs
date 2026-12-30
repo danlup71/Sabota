@@ -29,6 +29,18 @@ let private sourceOffsetForDiagnostic (source: string) (line: int) (column: int)
                 |> Array.sumBy (fun text -> text.Length + 1)
             Some(precedingLength + column)
 
+// TODO danlup
+(* 
+Identifies which rewritten source file produced a compiler diagnostic.
+Converts the compiler's line/column information into source offsets.
+Matches those offsets against instrumented mutation locations.
+Determines whether the diagnostic belongs to:
+One mutation
+Multiple possible mutations
+No identifiable mutation
+
+That's compiler diagnostic attribution, a genuine Sabota capability.
+*)
 let attributeCompilerDiagnostic (io: IOS) (workingDirectory: string) (sourceMaps: RewrittenMutationSourceMap list) (diagnostic: CompilerDiagnostic) : CompilerDiagnosticAttribution =
     let exactPathMatches =
         sourceMaps
@@ -72,3 +84,25 @@ let attributeCompilerDiagnostic (io: IOS) (workingDirectory: string) (sourceMaps
     | matches ->
         let matchedFiles = matches |> List.map _.File |> String.concat ", "
         AmbiguousDiagnostic $"Diagnostic file '{diagnostic.FilePath}' matches multiple rewritten files: {matchedFiles}."
+
+// TODO danlup
+(*
+One observation about the code
+
+This part deserves attention:
+
+let possibleColumns =
+    [ diagnostic.StartColumn - 1; diagnostic.StartColumn ]
+
+It tries two possible column offsets.
+
+That's a pragmatic workaround, presumably for differences in column indexing conventions.
+
+But it introduces ambiguity into attribution.
+
+If FCS diagnostics have a known column convention, I'd prefer converting that convention explicitly rather than checking both positions.
+
+Likewise, falling back to filename-only matching could associate a diagnostic with the wrong file when different directories contain identically named source files.
+
+Neither necessarily means the implementation is wrong, but both deserve tests.
+*)

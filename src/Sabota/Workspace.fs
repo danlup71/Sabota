@@ -2,26 +2,32 @@
 
 open System
 open System.Diagnostics
-open Sabota.Args
+
+open Sabota.Model.Conversions
 open Sabota.Types.CompilerDiagnosticsTypes
 open Sabota.Types.CustomMutationBuildTypes
-open Sabota.Diagnostic
 open Sabota.Types.DiagnosticTypes
-open Sabota.Infrastructure.Console
-open Sabota.Model.KernelFunctions
-open Sabota.Infrastructure.Files
 open Sabota.Types.FilesTypes
 open Sabota.Types.MultiError
 open Sabota.Types.MutationTypes
-open Sabota.Mutator
 open Sabota.Types.MutatorTypes
-open Sabota.Model.Performance
 open Sabota.Types.PerformanceTypes
-open Sabota.Model.Progress
 open Sabota.Types.AliasTypes
 open Sabota.Types.IoTypes
-open Sabota.Discovery.UnionDiscovery
 open Sabota.Types.WorkspaceTypes
+
+open Sabota.Model.KernelFunctions
+open Sabota.Model.Performance
+open Sabota.Model.Progress
+
+open Sabota.Infrastructure.Console
+open Sabota.Infrastructure.Files
+
+open Sabota.Discovery.UnionDiscovery
+open Sabota.Mutation.Mutator
+
+open Sabota.Report
+open Sabota.Diagnostic
 
 type TestExecutionConfigurationState =
     | NotResolved
@@ -74,14 +80,11 @@ let partitionMutationFilesByCategory (discoveries: SourceFileWithDiscoveredCandi
         { Category = category
           Files = files })
 
-let createWorkspace (io: IOS) (config:ConfigDefaults) =
-    let target = deriveFileTarget config
-    validatePaths io config.TestProject config.SolutionRoot target
-    |> Result.map (fun _ ->
-        configureOutput config.Parallelization
-        { Folder = createWorkFolder io
-          Config = config
-          Target = target })
+let createWorkspace (io: IOS) (config: ConfigDefaults) (target: FileTarget) : Workspace =
+    configureOutput config.Parallelization
+    { Folder = createWorkFolder io
+      Config = config
+      Target = target }
 
 
 let private capturedBuildOutput (buildResult: RunnerBatchResult) =
@@ -201,7 +204,7 @@ let private createCustomMutationBuildFailureResult (context: CustomMutationBuild
         batchFile.Candidates
         |> List.tryPick (fun indexed ->
             if indexed.ActivationId = failure.RuntimeIndex then
-                Some(Sabota.Report.createMutationResult indexed.Candidate batchFile.Source outcome)
+                Some(createMutationResult indexed.Candidate batchFile.Source outcome)
             else
                 None))
 
@@ -371,8 +374,8 @@ let private runTestsForMutationCandidates (progressRegistry: ProgressRegistry) (
                     collector
 
             progressRegistry.RecordCandidateOutcome(workspaceId, testOutcome)
-            let outcome = Sabota.Report.mutationOutcomeFromRunnerOutcome candidate.SurvivorInterpretation testOutcome
-            Sabota.Report.createMutationResult candidate batchFile.Source outcome))
+            let outcome = mutationOutcomeFromRunnerOutcome candidate.SurvivorInterpretation testOutcome
+            createMutationResult candidate batchFile.Source outcome))
 
 /// Assign one-based activation IDs in file discovery order and candidate source order.
 let assignActivationIds (discoveries: SourceFileWithDiscoveredCandidates list) : SourceFileWithMutationCandidates list =

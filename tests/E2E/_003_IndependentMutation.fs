@@ -4,7 +4,7 @@ open System
 open System.IO
 open Sabota.Types.FilesTypes
 open Sabota.Types.MutationTypes
-open Sabota.Mutator
+open Sabota.Mutation.Mutator
 open Sabota.Types.MutatorTypes
 open Sabota.Model.Performance
 open Sabota.Infrastructure.Files
@@ -15,6 +15,10 @@ open Sabota.Infrastructure.Console
 open Mock
 open TestApp
 open Xunit
+
+let private createWorkspaceFor (config: ConfigDefaults) =
+    let target = deriveFileTarget config
+    createWorkspace Sabota.Infrastructure.IO.io config target
 
 let private runMutationAnalysisWithProgress workspace =
     let progressRegistry = ProgressRegistry()
@@ -707,10 +711,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
 
     try
         // Act
-        let workspace =
-            match createWorkspace Sabota.Infrastructure.IO.io config with
-            | Result.Ok workspace -> workspace
-            | Result.Error error -> failwith $"Could not prepare the test workspace: {error}"
+        let workspace = createWorkspaceFor config
 
         let originalOutput = Console.Out
         use capturedOutput = new StringWriter()
@@ -737,10 +738,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
         Assert.Contains("Outcome:", progressOutput)
         Assert.Contains("Elapsed:", progressOutput)
 
-        let relationalWorkspace =
-            match createWorkspace Sabota.Infrastructure.IO.io { config with Categories = [ MutationCategory.RelationalBoundary ] } with
-            | Result.Ok workspace -> workspace
-            | Result.Error error -> failwith $"Could not prepare the RelationalBoundary workspace: {error}"
+        let relationalWorkspace = createWorkspaceFor { config with Categories = [ MutationCategory.RelationalBoundary ] }
 
         let relationalOutput = new StringWriter()
         let relationalResult =
@@ -772,10 +770,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
             System.Text.RegularExpressions.Regex.Matches(relationalOutput.ToString(), "Building rewritten mutation test project:").Count
         Assert.Equal(0, relationalBuildCount)
 
-        let relationalReversalWorkspace =
-            match createWorkspace Sabota.Infrastructure.IO.io { config with Categories = [ MutationCategory.RelationalReversal ] } with
-            | Result.Ok workspace -> workspace
-            | Result.Error error -> failwith $"Could not prepare the RelationalReversal workspace: {error}"
+        let relationalReversalWorkspace = createWorkspaceFor { config with Categories = [ MutationCategory.RelationalReversal ] }
 
         let relationalReversalOutput = new StringWriter()
         let relationalReversalResult =
@@ -808,9 +803,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
         Assert.Equal(0, relationalReversalBuildCount)
 
         let arithmeticWorkspace =
-            match createWorkspace Sabota.Infrastructure.IO.io { config with TimeoutSeconds = defaultTestTimeoutSeconds - 1; Categories = [ MutationCategory.Arithmetic ] } with
-            | Result.Ok workspace -> workspace
-            | Result.Error error -> failwith $"Could not prepare the Arithmetic workspace: {error}"
+            createWorkspaceFor { config with TimeoutSeconds = defaultTestTimeoutSeconds - 1; Categories = [ MutationCategory.Arithmetic ] }
 
         let arithmeticOutput = new StringWriter()
         let arithmeticResult =
@@ -841,10 +834,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
         Assert.DoesNotContain("\rPreparing isolated batch", arithmeticOutput.ToString())
         Assert.DoesNotContain("\rBuilding rewritten mutation test project:", arithmeticOutput.ToString())
 
-        let conditionalWorkspace =
-            match createWorkspace Sabota.Infrastructure.IO.io { config with Categories = [ MutationCategory.Conditional ] } with
-            | Result.Ok workspace -> workspace
-            | Result.Error error -> failwith $"Could not prepare the Conditional workspace: {error}"
+        let conditionalWorkspace = createWorkspaceFor { config with Categories = [ MutationCategory.Conditional ] }
 
         let conditionalOutput = new StringWriter()
         let conditionalResult =
@@ -874,10 +864,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
             System.Text.RegularExpressions.Regex.Matches(conditionalOutput.ToString(), "Building rewritten mutation test project:").Count
         Assert.Equal(0, conditionalBuildCount)
 
-        let optionWorkspace =
-            match createWorkspace Sabota.Infrastructure.IO.io { config with Categories = [ MutationCategory.Option ] } with
-            | Result.Ok workspace -> workspace
-            | Result.Error error -> failwith $"Could not prepare the Option workspace: {error}"
+        let optionWorkspace = createWorkspaceFor { config with Categories = [ MutationCategory.Option ] }
 
         let optionOutput = new StringWriter()
         let optionResult =
@@ -902,10 +889,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
             System.Text.RegularExpressions.Regex.Matches(optionOutput.ToString(), "Building rewritten mutation test project:").Count
         Assert.Equal(0, optionBuildCount)
 
-        let returnListWorkspace =
-            match createWorkspace Sabota.Infrastructure.IO.io { config with Categories = [ MutationCategory.ReturnListValue ] } with
-            | Result.Ok workspace -> workspace
-            | Result.Error error -> failwith $"Could not prepare the ReturnListValue workspace: {error}"
+        let returnListWorkspace = createWorkspaceFor { config with Categories = [ MutationCategory.ReturnListValue ] }
 
         let returnListOutput = new StringWriter()
         let returnListResult =
@@ -934,10 +918,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
             System.Text.RegularExpressions.Regex.Matches(returnListOutput.ToString(), "Building rewritten mutation test project:").Count
         Assert.Equal(0, returnListBuildCount)
 
-        let controlFlowWorkspace =
-            match createWorkspace Sabota.Infrastructure.IO.io { config with Categories = [ MutationCategory.ControlFlow ] } with
-            | Result.Ok workspace -> workspace
-            | Result.Error error -> failwith $"Could not prepare the ControlFlow workspace: {error}"
+        let controlFlowWorkspace = createWorkspaceFor { config with Categories = [ MutationCategory.ControlFlow ] }
 
         let controlFlowOutput = new StringWriter()
         let controlFlowResult =
@@ -985,10 +966,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
                 "  <ItemGroup><Compile Include=\"Missing.fs\" /></ItemGroup>\n</Project>")
         File.WriteAllText(projectFile, invalidProductProject)
 
-        let failingWorkspace =
-            match createWorkspace Sabota.Infrastructure.IO.io { config with Categories = [ MutationCategory.ReturnListValue ] } with
-            | Result.Ok workspace -> workspace
-            | Result.Error error -> failwith $"Could not prepare the failing test workspace: {error}"
+        let failingWorkspace = createWorkspaceFor { config with Categories = [ MutationCategory.ReturnListValue ] }
 
         let failureOutput = new StringWriter()
         let failureResult =
@@ -1007,10 +985,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
             System.Text.RegularExpressions.Regex.Matches(failureOutput.ToString(), "Building rewritten mutation test project:").Count
         Assert.Equal(0, failedBuildCount)
 
-        let failingControlFlowWorkspace =
-            match createWorkspace Sabota.Infrastructure.IO.io { config with Categories = [ MutationCategory.ControlFlow ] } with
-            | Result.Ok workspace -> workspace
-            | Result.Error error -> failwith $"Could not prepare the failing ControlFlow workspace: {error}"
+        let failingControlFlowWorkspace = createWorkspaceFor { config with Categories = [ MutationCategory.ControlFlow ] }
 
         let controlFlowFailureOutput = new StringWriter()
         let controlFlowFailureResult =
@@ -1359,10 +1334,7 @@ let ``16. parallel category execution isolates selectors and returns ordered rep
               Categories = [ MutationCategory.Boolean; MutationCategory.Equality ]
               CustomMutations = Map.empty }
 
-        let workspace =
-            match createWorkspace Sabota.Infrastructure.IO.io config with
-            | Result.Ok workspace -> workspace
-            | Result.Error error -> failwith $"Could not prepare the parallel workspace: {error}"
+        let workspace = createWorkspaceFor config
 
         let workspaceFolder = workspace.Folder
         let originalOutput = Console.Out

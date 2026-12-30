@@ -2,7 +2,7 @@ module Sabota.Config
 
 open System
 open System.Collections.Generic
-open System.IO
+open System.IO // TODO danlup is for IOException
 open Sabota.Types.ConfigDtoTypes
 open Sabota.Types.MutationTypes
 open Sabota.Types.IoTypes

@@ -1,15 +1,15 @@
 module Sabota.Args
 
 open System
-open System.IO
-open Sabota.Config
-open Sabota.Infrastructure.ConfigDto
-open Sabota.Infrastructure.Console
+open System.IO // TODO danlup is for PathTooLongException
 open Sabota.Types.MultiError
 open Sabota.Types.MutationTypes
 open Sabota.Types.ArgsTypes
 open Sabota.Types.AliasTypes
 open Sabota.Types.IoTypes
+open Sabota.Infrastructure.ConfigDto
+open Sabota.Infrastructure.Console
+open Sabota.Config
 
 let resolvePathsRelativeToConfig (io: IOS) (configPath : FileSystemPath) (path : string) : string =
     let configDir =

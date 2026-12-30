@@ -12,7 +12,10 @@ open Sabota.Infrastructure.IO
 
 let run (progressRegistry: ProgressRegistry) =
     loadSettings io
-    |> Result.bind (createWorkspace io)
+    |> Result.bind (fun config ->
+        let target = deriveFileTarget config
+        validatePaths io config.TestProject config.SolutionRoot target
+        |> Result.map (fun _ -> createWorkspace io config target))
     |> Result.bind (fun workspace ->
         let stopProgressRenderer = startProgressRenderer progressRegistry
 

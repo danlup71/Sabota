@@ -1,6 +1,6 @@
 module Sabota.Types.IoTypes
 
-open System.IO  // is for SearchOption
+open System.IO  // TODO danlup is for SearchOption
 open System.Xml.Linq
 open Sabota.Types.AliasTypes
 

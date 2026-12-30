@@ -47,6 +47,7 @@
         <Compile Include="Model\CompilerDiagnostics.fs" />
         <Compile Include="Model\Performance.fs" />
         <Compile Include="Model\SyntaxOperator.fs" />
+        <Compile Include="Model\Conversions.fs" />
         <Compile Include="Infrastructure\Console.fs" />
         <Compile Include="Infrastructure\IO.fs" />
         <Compile Include="Infrastructure\ConfigDto.fs" />
@@ -55,15 +56,17 @@
         <Compile Include="Discovery\UnionDiscovery.fs" />
         <Compile Include="Discovery\Visitor.fs" />
         <Compile Include="Discovery\Discovery.fs" />
-        <Compile Include="MutationExpressions.fs" />
-        <Compile Include="Mutator.fs" />
-        <Compile Include="Diagnostic.fs" />
-        <Compile Include="Config.fs" />
-        <Compile Include="Args.fs" />
+        <Compile Include="Mutation\MutationExpressions.fs" />
+        <Compile Include="Mutation\Mutator.fs" />
         <Compile Include="Report.fs" />
+        <Folder Include="Execution\" />
+        <Compile Include="Diagnostic.fs" />
         <Compile Include="Workspace.fs" />
         <Compile Include="WorkspaceParallel.fs" />
         <Compile Include="WorkspaceOrchestrator.fs" />
+        <Folder Include="Application\" />
+        <Compile Include="Config.fs" />
+        <Compile Include="Args.fs" />
         <Compile Include="Program.fs" />
         <Content Include="sabota.json">
           <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

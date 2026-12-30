@@ -1,4 +1,4 @@
-module Sabota.MutationExpressions
+module Sabota.Mutation.MutationExpressions
 
 open System
 open Sabota.Types.MutationCandidates

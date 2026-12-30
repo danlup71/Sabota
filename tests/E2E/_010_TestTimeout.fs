@@ -68,7 +68,7 @@ let ``04. when a build process exceeds its timeout, the mutation reports a build
     runBuildWithTimeout Stub.ShortTestTimeoutSeconds startInfo
     // Assert
     |> TestApp.Assert_BuildProcessOutcome_TimedOut
-    |> Sabota.Report.mutationOutcomeFromRunnerOutcome ""
+    |> Sabota.Model.Conversions.mutationOutcomeFromRunnerOutcome ""
     |> TestApp.Assert_MutationOutcome_Status_Equal TimedOut
     |> TestApp.Assert_MutationOutcome_Interpretation_Equal "Build execution timed out."
     |> ignore

@@ -4,7 +4,6 @@ open System
 open System.IO
 open System.Text.Json
 open System.Text.Json.Nodes
-open Sabota.Types.AliasTypes
 open Sabota.Types.VisitorTypes
 open Sabota.Types.WorkspaceTypes
 open Xunit

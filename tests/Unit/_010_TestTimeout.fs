@@ -18,7 +18,7 @@ let ``03. when a test process times out, the mutation is classified as timed out
     // Arrange
     RunnerOutcome.OutcomeTestsTimedOut
     // Act
-    |> Sabota.Report.mutationOutcomeFromRunnerOutcome ""
+    |> Sabota.Model.Conversions.mutationOutcomeFromRunnerOutcome ""
     // Assert
     |> TestApp.Assert_MutationOutcome_Status_Equal MutationStatus.TimedOut
     |> ignore
@@ -288,9 +288,9 @@ let ``14. configured parallelization selects the matching console mode independe
                 TimeoutSeconds = timeoutSeconds
                 Parallelization = parallelization }
 
-        match createWorkspace io config with
-        | Result.Ok _ -> Sabota.Infrastructure.Console.printMessage ConsoleColor.Cyan message
-        | Result.Error error -> Assert.Fail(sprintf "Workspace creation failed: %A" error)
+        let target = deriveFileTarget config
+        createWorkspace io config target |> ignore
+        Sabota.Infrastructure.Console.printMessage ConsoleColor.Cyan message
 
     // Act
     try

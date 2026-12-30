@@ -1,41 +1,12 @@
 ﻿module Sabota.Report
 
 open System
-open Sabota.Types.FilesTypes
 open Sabota.Types.MutationCandidates
 open Sabota.Types.MutationTypes
 open Sabota.Types.IoTypes
 open Sabota.Types.WorkspaceTypes
 open Sabota.Infrastructure.Console
 
-
-let mutationOutcomeFromRunnerOutcome (survivorInterpretation: string) (testOutcome: RunnerOutcome) : MutationOutcome =
-    match testOutcome with
-    | OutcomeBuildFailed ->
-        {
-            Status = MutationStatus.BuildFailed
-            Interpretation = "Build failed."
-        }
-    | OutcomeTestsFailed ->
-        {
-            Status = MutationStatus.Killed
-            Interpretation = "Tests detected the behavioural change."
-        }
-    | OutcomeTestsPassed ->
-        {
-            Status = MutationStatus.Survived
-            Interpretation = survivorInterpretation
-        }
-    | OutcomeTestsTimedOut ->
-        {
-            Status = MutationStatus.TimedOut
-            Interpretation = "Test execution timed out."
-        }
-    | OutcomeBuildTimedOut ->
-        {
-            Status = MutationStatus.TimedOut
-            Interpretation = "Build execution timed out."
-        }
 
 /// Generate a link to the file at the given line number
 let generateLink (file: string) (range: FSharp.Compiler.Text.Range) : string =
@@ -71,7 +42,7 @@ let generatePreviewOriginal (source: string) (range: FSharp.Compiler.Text.Range)
 
 /// Extract the condition after a leading "not" for the mutation preview.
 let stripNotForPreview (text: string) : string =
-    MutationExpressions.createConditionRemovingNot text
+    Sabota.Mutation.MutationExpressions.createConditionRemovingNot text
 
 /// Generate a code snippet with the mutation highlighted using HTML span tags
 /// The mutated token is wrapped in <span class="mutation-highlight"> for red bold styling in the HTML report
@@ -195,6 +166,59 @@ let generatePreviewMutated (source: string) (range: FSharp.Compiler.Text.Range) 
         ]
     String.concat "\n" parts
 
+// TODO danlup
+(*
+    PreviewOriginal = generatePreviewOriginal ...
+    PreviewMutated = generatePreviewMutated ...
+    Link = generateLink ...
+    are presentation concerns !!!
+    
+    The function combines:
+
+        Mutation identity and metadata
+        Execution outcome
+        Source-code previews
+        Report navigation links
+
+    That's why Workspace currently depends on Report and is an architectural smell.
+    
+    What I'd do ??
+
+    Keep the execution result independent of report formatting.
+
+    Core/Execution produces:
+
+        type MutationExecutionResult = {
+            Mutation: Mutation
+            Outcome: MutationOutcome
+        }
+     
+
+    Then Reporting transforms that into the richer report representation containing previews and links.
+
+    This provides a clean boundary:
+
+        Workspace: Execute mutations and collect outcomes.
+        Model: Interpret outcomes.
+        Report: Generate previews, links, and HTML.
+    
+    One caution
+
+    We already have MutationResult and probably several other related types.
+
+    Don't introduce MutationExecutionResult blindly.
+
+    First check whether one of your existing types already represents the execution result without presentation fields.
+
+    If it does, reuse it.
+
+    The goal is to remove the dependency from Workspace to Report, not create another family of nearly identical records.
+
+    My verdict
+    createMutationResult → Reporting, or split its execution-data and presentation responsibilities.
+    Workspace should not depend on Report.fs.    
+    
+*)
 let createMutationResult (candidate: Mutation) (source: string) (outcome: MutationOutcome) =
     {
         MutationId = candidate.Id
