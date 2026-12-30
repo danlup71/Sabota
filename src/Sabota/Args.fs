@@ -9,9 +9,10 @@ open Sabota.KernelFunctions
 open Sabota.MultiError
 open Sabota.MutationTypes
 open Sabota.ArgsTypes
+open Sabota.Types.AliasTypes
 open Sabota.Types.IoTypes
 
-let resolvePathRelativeToConfig (io: IOS) (configPath : string) (path : string) : string =
+let resolvePathsRelativeToConfig (io: IOS) (configPath : FileSystemPath) (path : string) : string =
     let configDir =
         match io.Path.GetDirectoryName configPath with
         | None -> io.Directory.GetCurrentDirectory()
@@ -124,7 +125,7 @@ let validateSettings (io: IOS) (configPath : string) (cli : ParsedArgs) (config 
         try
             let resolvePath fromCommandLine path =
                 if fromCommandLine then io.Path.GetFullPath path
-                else resolvePathRelativeToConfig io configPath path
+                else resolvePathsRelativeToConfig io configPath path
 
             let testProject = resolvePath cli.TestProject.IsSome testProject
             let solutionRoot = resolvePath cli.SolutionRoot.IsSome solutionRoot

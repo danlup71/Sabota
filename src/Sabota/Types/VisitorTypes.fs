@@ -26,17 +26,17 @@ type DiscoverySummary =
         Categories: CategoryMutationSummary list
     }
 
-type internal SourceRangeKey =
+type SourceRangeKey =
     { StartLine: int
       StartColumn: int
       EndLine: int
       EndColumn: int }
 
-type internal CandidateForExpressionResult =
+type CandidateForExpressionResult =
     { CandidateRange: range option
       ProcessedFunctionRanges: Set<SourceRangeKey> }
 
-type internal CandidateDiscoveryContext =
+type CandidateDiscoveryContext =
     { DiscoveredUnionCases: DiscoveredUnionCase list
       AllowedCustomMutations: Map<string, MutationDefinition>
       AllowedBuiltInCategories: MutationCategory list

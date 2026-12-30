@@ -97,7 +97,7 @@ let instrumentPrintMutationDiscoverySummary (summary: DiscoverySummary) (categor
     )
     printColor ConsoleColor.Gray "**************************************************"
 
-let internal instrumentPrintProgress (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (progress: MutationAnalysisProgress) (overallProgress: MutationAnalysisOverallProgress) (line: int, kind: MutationKind) (outcome: RunnerOutcome, testSw: Stopwatch) =
+let instrumentPrintProgress (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (progress: MutationAnalysisProgress) (overallProgress: MutationAnalysisOverallProgress) (line: int, kind: MutationKind) (outcome: RunnerOutcome, testSw: Stopwatch) =
     progress.TestsCompleted <- progress.TestsCompleted + 1
     overallProgress.AnalyzedCandidates <- overallProgress.AnalyzedCandidates + 1
     progress.TotalTestTime <- progress.TotalTestTime + testSw.Elapsed
@@ -129,5 +129,5 @@ let internal instrumentPrintProgress (progressRegistry: ProgressRegistry) (works
           Average = humanizeSeconds avgSeconds
           Eta = humanizeSeconds etaSeconds }
 
-let internal instrumentStartTracking() =
+let instrumentStartTracking() =
     Stopwatch.StartNew()

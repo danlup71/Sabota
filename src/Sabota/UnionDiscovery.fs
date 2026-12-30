@@ -31,7 +31,7 @@ let private normalizePayloadType (payloadType: string) =
 let private identifierPath (identifiers: LongIdent) =
     identifiers |> List.map _.idText
 
-let internal appendModulePath (currentPath: string list) (nestedPath: string list) =
+let appendModulePath (currentPath: string list) (nestedPath: string list) =
     if List.isEmpty currentPath then
         nestedPath
     elif List.isEmpty nestedPath then

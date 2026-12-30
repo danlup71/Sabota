@@ -6,7 +6,7 @@ open Sabota.MutationTypes
 open Sabota.MutatorTypes
 open Sabota.Types.AliasTypes
 
-let internal createConditionRemovingNot (text: CodeFragment) =
+let createConditionRemovingNot (text: CodeFragment) =
     let condition = text.Trim()
     if not (condition.StartsWith("not", StringComparison.Ordinal)) then
         invalidArg (nameof text) "ControlFlow source does not start with 'not'."
@@ -36,7 +36,7 @@ let private conditionalFunctionReplacement = function
     | BuiltIn OrToAnd -> "op_BooleanAnd"
     | kind -> invalidArg (nameof kind) $"Mutation kind '{kind}' is not a Conditional operator mutation."
 
-let internal arithmeticOperatorReplacement (batchFile: SourceFileWithMutationCandidates) (candidate: Mutation) (originalOperator: Operator) =
+let arithmeticOperatorReplacement (batchFile: SourceFileWithMutationCandidates) (candidate: Mutation) (originalOperator: Operator) =
     if originalOperator.Trim() = candidate.Original then
         candidate.Replacement
     else
@@ -53,7 +53,7 @@ let internal arithmeticOperatorReplacement (batchFile: SourceFileWithMutationCan
             else qualifiedPrefix
         replacementPrefix + functionName
 
-let internal conditionalOperatorReplacement (batchFile: SourceFileWithMutationCandidates) (candidate: Mutation) (originalOperator: Operator) =
+let conditionalOperatorReplacement (batchFile: SourceFileWithMutationCandidates) (candidate: Mutation) (originalOperator: Operator) =
     if originalOperator.Trim() = candidate.Original then
         candidate.Replacement
     else
@@ -70,14 +70,14 @@ let internal conditionalOperatorReplacement (batchFile: SourceFileWithMutationCa
             else qualifiedPrefix
         replacementPrefix + functionName
 
-let internal completeExpressionReplacement (categoryName: string) (batchFile: SourceFileWithMutationCandidates) (candidate:
+let completeExpressionReplacement (categoryName: string) (batchFile: SourceFileWithMutationCandidates) (candidate:
         Mutation) (_: string) =
     if String.IsNullOrWhiteSpace candidate.Replacement then
         invalidArg (nameof batchFile) $"{categoryName} mutation {candidate.Id} in '{batchFile.File}' has an empty replacement."
 
     candidate.Replacement
 
-let internal controlFlowConditionReplacement (batchFile: SourceFileWithMutationCandidates) (candidate: Mutation) (conditionSource: string) =
+let controlFlowConditionReplacement (batchFile: SourceFileWithMutationCandidates) (candidate: Mutation) (conditionSource: string) =
     let condition = conditionSource.Trim()
     if String.IsNullOrWhiteSpace condition then
         invalidArg (nameof batchFile) $"ControlFlow mutation {candidate.Id} in '{batchFile.File}' has an empty condition."

@@ -54,12 +54,12 @@ type CategoryWorktree =
       SolutionDir: FileSystemPath
       TestProject: FileSystemPath }
 
-type internal MutationAnalysisProgress =
+type MutationAnalysisProgress =
     { TotalTests: Count
       mutable TestsCompleted: Count
       mutable TotalTestTime: TimeSpan }
 
-type internal MutationAnalysisOverallProgress =
+type MutationAnalysisOverallProgress =
     { TotalCandidates: Count
       mutable AnalyzedCandidates: Count }
 
@@ -153,6 +153,6 @@ type WorkspaceProgressSnapshot
             defaultArg lastUpdatedAt this.LastUpdatedAt,
             defaultArg isComplete this.IsComplete)
     
-type internal WorkspaceDiscovery =
+type WorkspaceDiscovery =
     { Summary: DiscoverySummary
       CategoryDiscoveries: MutationCategoryDiscovery list }    

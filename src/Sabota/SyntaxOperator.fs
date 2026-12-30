@@ -21,16 +21,16 @@ let private isNumericType (fsharpType: FSharpType) =
     hasNumericDefinition fsharpType
     || (fsharpType.IsAbbreviation && hasNumericDefinition fsharpType.AbbreviatedType)
 
-let internal isArithmeticType (fsharpType: FSharpType) =
+let isArithmeticType (fsharpType: FSharpType) =
     fsharpType.IsGenericParameter || isNumericType fsharpType
 
-let internal arithmeticOperatorNames =
+let arithmeticOperatorNames =
     set [
         "op_Addition"; "op_Subtraction"; "op_Multiply"; "op_Division"; "op_Divide"
         "(+)"; "(-)"; "(*)"; "(/)"; "+"; "-"; "*"; "/"
     ]
 
-let internal operatorNameAlternatives names =
+let operatorNameAlternatives names =
     let name = List.last names
     let alternative =
         match name with
@@ -46,7 +46,7 @@ let internal operatorNameAlternatives names =
 
     [ names; [ alternative ] ] |> List.distinct
 
-let internal isComparisonOperator (names: string list) =
+let isComparisonOperator (names: string list) =
     match names with
     | [ "op_Equality" ] | _ :: [ "op_Equality" ] | [ "=" ]
     | [ "op_Inequality" ] | _ :: [ "op_Inequality" ] | [ "<>" ]
@@ -56,7 +56,7 @@ let internal isComparisonOperator (names: string list) =
     | [ "op_LessThanOrEqual" ] | _ :: [ "op_LessThanOrEqual" ] | [ "<=" ] -> true
     | _ -> false
 
-let internal isArithmeticOperator names =
+let isArithmeticOperator names =
     match names with
     | [ "op_Addition" ] | _ :: [ "op_Addition" ] | [ "+" ]
     | [ "op_Subtraction" ] | _ :: [ "op_Subtraction" ] | [ "-" ]
@@ -65,15 +65,15 @@ let internal isArithmeticOperator names =
     | [ "op_Division" ] | _ :: [ "op_Division" ] | [ "/" ] -> true
     | _ -> false
 
-let internal isConditionalOperator names =
+let isConditionalOperator names =
     match names with
     | [ "op_BooleanAnd" ] | _ :: [ "op_BooleanAnd" ] | [ "&&" ]
     | [ "op_BooleanOr" ] | _ :: [ "op_BooleanOr" ] | [ "||" ] -> true
     | _ -> false
 
-let internal positionIsBefore (line, column) (otherLine, otherColumn) =
+let positionIsBefore (line, column) (otherLine, otherColumn) =
     line < otherLine || (line = otherLine && column < otherColumn)
 
-let internal rangesOverlap (first: range) (second: range) =
+let rangesOverlap (first: range) (second: range) =
     positionIsBefore (first.StartLine, first.StartColumn) (second.EndLine, second.EndColumn)
     && positionIsBefore (second.StartLine, second.StartColumn) (first.EndLine, first.EndColumn)

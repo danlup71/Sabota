@@ -22,6 +22,16 @@ type private EtaEstimate =
       ElapsedBeforeStart: TimeSpan
       Value: string }
 
+type ProgressLine =
+    { MutationName: string
+      Progress: MutationAnalysisProgress
+      OverallProgress: MutationAnalysisOverallProgress
+      SourceLine: int
+      Outcome: RunnerOutcome
+      Last: string
+      Average: string
+      Eta: string }
+
 let mutable private lastEtaEstimate: EtaEstimate option = None
 
 let private hideCursorUnsafe () =
@@ -79,16 +89,6 @@ let stdPrint format =
             if not (overwriteOutput && dashboardHasStarted) then
                 finishOutputLineUnsafe ()
                 Console.WriteLine text)) format
-
-type internal ProgressLine =
-    { MutationName: string
-      Progress: MutationAnalysisProgress
-      OverallProgress: MutationAnalysisOverallProgress
-      SourceLine: int
-      Outcome: RunnerOutcome
-      Last: string
-      Average: string
-      Eta: string }
 
 let private outcomeLabel (outcome: RunnerOutcome) : string * ConsoleColor =
     match outcome with
@@ -433,7 +433,7 @@ let writeBuilding (color: ConsoleColor) (text: string) =
     if not overwriteOutput then
         printMessage color text
 
-let internal printProgress (progress: ProgressLine) =
+let printProgress (progress: ProgressLine) =
     lock consoleSyncRoot (fun () ->
         if not overwriteOutput then
             let prefix =
@@ -452,17 +452,9 @@ let estdPrint text =
     eprintfn text
     
 (*    
-My suggestion
-
 1. Overall progress
 
-Completed mutations / total
-KILLED, SURVIVED, BUILD FAILED, TIMED OUT
-Overall elapsed time and ETA
-
-2. Category progress
-
-One line per active category, showing:
+Few lines per active category, showing:
 
 Building: current category if bulding
 File currently being processed: category / mutation
@@ -470,17 +462,12 @@ Progress bar percentage filled ( [#index / total] number in the middle )
 Total [ x: build failed  y:killed j:survivor z:timeOut] 
 Overall elapsed time and ETA
 
-
-One important architectural decision
-Workers should never write directly to the console.
-
-Instead:
+2. One important architectural decision
+Workers should never write directly to the console instead:
 
 Workers update their progress state.
 One console renderer reads that state.
 Only the renderer writes to the terminal.
-
-That avoids interleaved output and keeps reporting independent of execution.
 
 I'd also support two modes:
 
@@ -489,9 +476,7 @@ Redirected output / CI: ordinary log lines without cursor manipulation.
 
 .NET provides Console.IsOutputRedirected to distinguish redirected output.
 
-About the refresh
-
-I'd suggest:
+3. About the refresh
 
 Refresh around 4 times per second.
 Update the current file or mutation description only when it changes.
