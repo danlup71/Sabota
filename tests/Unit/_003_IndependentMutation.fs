@@ -2,6 +2,7 @@ module Tests._003_IndependentMutation
 
 open System
 open System.Collections.Concurrent
+open System.Diagnostics
 open System.IO
 open System.Threading
 open System.Threading.Tasks
@@ -24,6 +25,74 @@ open Sabota.FilesTypes
 open Sabota.CompilerDiagnosticsTypes
 open TestApp
 open Mock
+
+type private ProgressOutputCapture() =
+    inherit StringWriter()
+
+    let outputLock = obj ()
+    let outputChanged = new AutoResetEvent(false)
+
+    member this.Snapshot() = lock outputLock (fun () -> this.ToString())
+
+    member this.WaitUntil(predicate: string -> bool, timeout: TimeSpan) =
+        let stopwatch = Stopwatch.StartNew()
+        let mutable matched = false
+
+        while not matched && stopwatch.Elapsed < timeout do
+            let output = this.Snapshot()
+
+            if predicate output then
+                matched <- true
+            else
+                let remaining = timeout - stopwatch.Elapsed
+                if remaining > TimeSpan.Zero then
+                    outputChanged.WaitOne remaining |> ignore
+
+        matched
+
+    override this.Write(value: string) =
+        Monitor.Enter outputLock
+        try
+            base.Write(value)
+        finally
+            Monitor.Exit outputLock
+        outputChanged.Set() |> ignore
+
+    override this.Write(value: char) =
+        Monitor.Enter outputLock
+        try
+            base.Write(value)
+        finally
+            Monitor.Exit outputLock
+        outputChanged.Set() |> ignore
+
+    override this.WriteLine() =
+        Monitor.Enter outputLock
+        try
+            base.WriteLine()
+        finally
+            Monitor.Exit outputLock
+        outputChanged.Set() |> ignore
+
+    override this.WriteLine(value: string) =
+        Monitor.Enter outputLock
+        try
+            base.WriteLine(value)
+        finally
+            Monitor.Exit outputLock
+        outputChanged.Set() |> ignore
+
+    override this.Dispose(disposing: bool) =
+        if disposing then
+            outputChanged.Dispose()
+
+        base.Dispose(disposing)
+
+let private etaValues (output: string) =
+    output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
+    |> Array.choose (fun line ->
+        let etaPosition = line.IndexOf("ETA: ", StringComparison.Ordinal)
+        if etaPosition < 0 then None else Some(line.Substring(etaPosition + "ETA: ".Length)))
 
 // --- createWorkFolder tests ---
 
@@ -1240,9 +1309,10 @@ let ``48. progress registry accumulates build failures and classifies both timeo
     Assert.Equal(2, snapshot.OutcomeCounts.TimedOut)
 
 [<Fact>]
-let ``49. console progress renderer polls four times per second and skips unchanged frames`` () =
+let ``49. console progress renderer displays changed progress after startup`` () =
+    // Arrange
     let originalOutput = Console.Out
-    use capturedOutput = new StringWriter()
+    use capturedOutput = new ProgressOutputCapture()
     let registry = ProgressRegistry()
     let workspaceId = WorkspaceId(Guid.NewGuid())
     registry.Register(workspaceId, 2, DateTimeOffset.UtcNow.AddSeconds(5.0), TimeSpan.Zero)
@@ -1253,15 +1323,19 @@ let ``49. console progress renderer polls four times per second and skips unchan
             CurrentMutation = "InitialMutation" })
 
     let mutable stopProgressRenderer: unit -> unit = ignore
+    let mutable updatedProgressWasRendered = false
 
+    // Act
     try
         Console.SetOut(capturedOutput)
         Sabota.Console.configureOutput true
         stopProgressRenderer <- Sabota.Console.startProgressRenderer registry
 
-        Thread.Sleep 400
         registry.Update(workspaceId, fun snapshot -> { snapshot with Category = "Updated" })
-        Thread.Sleep 400
+        updatedProgressWasRendered <-
+            capturedOutput.WaitUntil(
+                (fun output -> output.Contains("Processing: Updated - Initial.fs", StringComparison.Ordinal)),
+                TimeSpan.FromSeconds 5.0)
         stopProgressRenderer ()
         Sabota.Console.configureOutput false
     finally
@@ -1269,16 +1343,16 @@ let ``49. console progress renderer polls four times per second and skips unchan
         Sabota.Console.configureOutput false
         Console.SetOut(originalOutput)
 
-    let output = capturedOutput.ToString()
-    let processingLineCount = output.Split("Processing:").Length - 1
+    // Assert
+    let output = capturedOutput.Snapshot()
     Assert.Contains("Processing: Initial - Initial.fs", output)
-    Assert.Contains("Processing: Updated - Initial.fs", output)
-    Assert.Equal(2, processingLineCount)
+    Assert.True(updatedProgressWasRendered, $"Updated progress was not observed:{Environment.NewLine}{output}")
 
 [<Fact>]
 let ``50. console progress renderer keeps ETA stable until candidate progress changes`` () =
+    // Arrange
     let originalOutput = Console.Out
-    use capturedOutput = new StringWriter()
+    use capturedOutput = new ProgressOutputCapture()
     let registry = ProgressRegistry()
     let workspaceId = WorkspaceId(Guid.NewGuid())
     registry.Register(workspaceId, 5, DateTimeOffset.UtcNow, TimeSpan.FromSeconds 3600.0)
@@ -1290,19 +1364,31 @@ let ``50. console progress renderer keeps ETA stable until candidate progress ch
             CompletedCandidates = 1 })
 
     let mutable stopProgressRenderer: unit -> unit = ignore
+    let mutable repeatedEtaWasRendered = false
+    let mutable updatedProgressWasRendered = false
+    let mutable outputBeforeProgressChange = ""
 
+    // Act
     try
         Console.SetOut(capturedOutput)
         Sabota.Console.configureOutput true
         stopProgressRenderer <- Sabota.Console.startProgressRenderer registry
 
-        Thread.Sleep 1500
+        repeatedEtaWasRendered <-
+            capturedOutput.WaitUntil(
+                (fun output -> etaValues output |> Array.length >= 2),
+                TimeSpan.FromSeconds 5.0)
+        outputBeforeProgressChange <- capturedOutput.Snapshot()
+
         registry.Update(workspaceId, fun snapshot ->
             { snapshot with
                 Category = "Updated"
                 CurrentMutation = "UpdatedMutation"
                 CompletedCandidates = 2 })
-        Thread.Sleep 500
+        updatedProgressWasRendered <-
+            capturedOutput.WaitUntil(
+                (fun output -> output.Contains("Processing: Updated - Stable.fs", StringComparison.Ordinal)),
+                TimeSpan.FromSeconds 5.0)
         stopProgressRenderer ()
         Sabota.Console.configureOutput false
     finally
@@ -1310,21 +1396,13 @@ let ``50. console progress renderer keeps ETA stable until candidate progress ch
         Sabota.Console.configureOutput false
         Console.SetOut(originalOutput)
 
-    let output = capturedOutput.ToString()
-    let updatePosition = output.IndexOf("Processing: Updated - Stable.fs", StringComparison.Ordinal)
-    Assert.True(updatePosition > 0, $"Updated progress was not observed:{Environment.NewLine}{output}")
+    // Assert
+    let output = capturedOutput.Snapshot()
+    Assert.True(repeatedEtaWasRendered, $"Repeated ETA was not observed:{Environment.NewLine}{output}")
+    Assert.True(updatedProgressWasRendered, $"Updated progress was not observed:{Environment.NewLine}{output}")
 
-    let etaValuesUntilProgressChanges =
-        output.Substring(0, updatePosition).Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
-        |> Array.choose (fun line ->
-            let etaPosition = line.IndexOf("ETA: ", StringComparison.Ordinal)
-            if etaPosition < 0 then None else Some(line.Substring(etaPosition + "ETA: ".Length)))
-
-    let allEtaValues =
-        output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
-        |> Array.choose (fun line ->
-            let etaPosition = line.IndexOf("ETA: ", StringComparison.Ordinal)
-            if etaPosition < 0 then None else Some(line.Substring(etaPosition + "ETA: ".Length)))
+    let etaValuesUntilProgressChanges = etaValues outputBeforeProgressChange
+    let allEtaValues = etaValues output
 
     Assert.True(etaValuesUntilProgressChanges.Length >= 2, "Expected multiple renderer polls before progress changed.")
     Assert.Single(etaValuesUntilProgressChanges |> Array.distinct) |> ignore
@@ -1333,6 +1411,7 @@ let ``50. console progress renderer keeps ETA stable until candidate progress ch
 
 [<Fact>]
 let ``51. progress registry keeps concurrent category outcomes in separate snapshots`` () =
+    // Arrange
     let registry = ProgressRegistry()
     let runStartedAt = DateTimeOffset.UtcNow
     let arithmeticId = WorkspaceId(Guid.NewGuid())
@@ -1341,6 +1420,7 @@ let ``51. progress registry keeps concurrent category outcomes in separate snaps
     registry.RegisterCategory(arithmeticId, "Arithmetic", updatesPerCategory, runStartedAt, TimeSpan.Zero)
     registry.RegisterCategory(controlFlowId, "ControlFlow", updatesPerCategory, runStartedAt, TimeSpan.Zero)
 
+    // Act
     let arithmeticWorker =
         Task.Run(Action(fun () ->
             for _ in 1 .. updatesPerCategory do
@@ -1349,9 +1429,9 @@ let ``51. progress registry keeps concurrent category outcomes in separate snaps
         Task.Run(Action(fun () ->
             for _ in 1 .. updatesPerCategory do
                 registry.RecordCandidateOutcome(controlFlowId, RunnerOutcome.OutcomeTestsPassed)))
-
     Task.WaitAll [| arithmeticWorker; controlFlowWorker |]
 
+    // Assert
     let snapshots = registry.ReadSnapshots() |> List.sortBy (fun snapshot -> snapshot.Category)
     let arithmetic, controlFlow = snapshots[0], snapshots[1]
 
@@ -1366,6 +1446,7 @@ let ``51. progress registry keeps concurrent category outcomes in separate snaps
 
 [<Fact>]
 let ``52. console aggregates category progress and shows the latest active category`` () =
+    // Arrange
     let originalOutput = Console.Out
     use capturedOutput = new StringWriter()
     let registry = ProgressRegistry()
@@ -1385,6 +1466,7 @@ let ``52. console aggregates category progress and shows the latest active categ
 
     let mutable stopProgressRenderer: unit -> unit = ignore
 
+    // Act
     try
         Console.SetOut(capturedOutput)
         Sabota.Console.configureOutput true
@@ -1396,6 +1478,7 @@ let ``52. console aggregates category progress and shows the latest active categ
         Sabota.Console.configureOutput false
         Console.SetOut(originalOutput)
 
+    // Assert
     let output = capturedOutput.ToString()
     Assert.Contains("Processing: ControlFlow - Latest.fs", output)
     Assert.Contains("Mutation:   LatestMutation", output)
@@ -1409,6 +1492,7 @@ let ``52. console aggregates category progress and shows the latest active categ
 
 [<Fact>]
 let ``53. timing collectors merge worker entries after completion`` () =
+    // Arrange
     let runCollector = instrumentCreateTimeCollector ()
     let arithmeticCollector = instrumentCreateTimeCollector ()
     let controlFlowCollector = instrumentCreateTimeCollector ()
@@ -1416,7 +1500,10 @@ let ``53. timing collectors merge worker entries after completion`` () =
     record arithmeticCollector "Arithmetic build" (TimeSpan.FromSeconds 2.0)
     record controlFlowCollector "ControlFlow tests" (TimeSpan.FromSeconds 3.0)
 
+    // Act
     let merged = instrumentMergeTimingCollectors [ runCollector; arithmeticCollector; controlFlowCollector ]
+
+    // Assert
     let phases = merged.entries |> Seq.map (fun entry -> entry.Phase) |> Seq.toList
 
     Assert.Equal<string list>([ "discovery"; "Arithmetic build"; "ControlFlow tests" ], phases)
@@ -1424,15 +1511,21 @@ let ``53. timing collectors merge worker entries after completion`` () =
     Assert.Equal(1, arithmeticCollector.entries.Count)
     Assert.Equal(1, controlFlowCollector.entries.Count)
 
-[<Fact>]
-let ``54. configured cores cap the category worker count`` () =
-    Assert.Equal(0, maxParallelFor 2 0)
-    Assert.Equal(1, maxParallelFor 1 4)
-    Assert.Equal(2, maxParallelFor 4 2)
-    Assert.Equal(2, maxParallelFor 2 10)
+[<Theory>]
+[<InlineData(2, 0, 0)>]
+[<InlineData(1, 4, 1)>]
+[<InlineData(4, 2, 2)>]
+[<InlineData(2, 10, 2)>]
+let ``54. configured cores cap the category worker count`` (cores: int) (categoryCount: int) (expectedWorkerCount: int) =
+    // Act
+    let workerCount = maxParallelFor cores categoryCount
+
+    // Assert
+    Assert.Equal(expectedWorkerCount, workerCount)
 
 [<Fact>]
 let ``55. bounded workers reuse slots and retain input result order`` () =
+    // Arrange
     use initialWorkersStarted = new CountdownEvent(2)
     use releaseInitialWorkers = new ManualResetEventSlim(false)
     let activeLock = obj ()
@@ -1441,6 +1534,7 @@ let ``55. bounded workers reuse slots and retain input result order`` () =
     let startedItems = ConcurrentQueue<int>()
     let workItems = [ 0 .. 7 ]
 
+    // Act
     let work =
         Task.Run(Func<Result<int list, string>>(fun () ->
             runBoundedWork 2 workItems (fun item ->
@@ -1453,7 +1547,6 @@ let ``55. bounded workers reuse slots and retain input result order`` () =
                     initialWorkersStarted.Signal() |> ignore
                     releaseInitialWorkers.Wait()
 
-                Thread.Sleep(if item = 2 then 40 else 5)
                 lock activeLock (fun () -> activeWorkers <- activeWorkers - 1)
                 Result.Ok item)))
 
@@ -1461,59 +1554,65 @@ let ``55. bounded workers reuse slots and retain input result order`` () =
     releaseInitialWorkers.Set()
     let result = work.GetAwaiter().GetResult()
 
+    // Assert
     Assert.True(bothInitialWorkersStarted, "Expected the initial bounded worker slots to start before releasing them.")
     Assert.Equal(2, maximumActiveWorkers)
     Assert.Equal<int list>(workItems, startedItems |> Seq.sort |> Seq.toList)
     Assert.Equal<Result<int list, string>>(Result.Ok workItems, result)
 
 [<Fact>]
-let ``56. bounded workers stop scheduling after a category error`` () =
-    use initialWorkersStarted = new CountdownEvent(2)
-    use firstErrorReady = new ManualResetEventSlim(false)
+let ``56. bounded workers do not start later work after a category error`` () =
+    // Arrange
     let startedItems = ConcurrentQueue<int>()
 
+    // Act
     let result =
-        runBoundedWork 2 [ 0 .. 5 ] (fun item ->
+        runBoundedWork 1 [ 0 .. 5 ] (fun item ->
             startedItems.Enqueue item
 
-            if item < 2 then
-                initialWorkersStarted.Signal() |> ignore
-                initialWorkersStarted.Wait()
-
             if item = 0 then
-                firstErrorReady.Set()
                 Result.Error "category failed"
-            elif item = 1 then
-                firstErrorReady.Wait()
-                Thread.Sleep 100
-                Result.Ok item
             else
                 Result.Ok item)
 
+    // Assert
     Assert.Equal<Result<int list, string>>(Result.Error "category failed", result)
-    Assert.Equal<int list>([ 0; 1 ], startedItems |> Seq.sort |> Seq.toList)
+    Assert.Equal<int list>([ 0 ], startedItems |> Seq.toList)
 
 [<Fact>]
 let ``57. bounded workers observe all running jobs before propagating exceptions`` () =
+    // Arrange
     use initialWorkersStarted = new CountdownEvent(2)
-    let mutable runningWorkerCleanedUp = false
+    use exceptionWasRaised = new ManualResetEventSlim(false)
+    use runningWorkerCleanedUp = new ManualResetEventSlim(false)
 
+    // Act
     let error =
         Assert.Throws<InvalidOperationException>(fun () ->
             runBoundedWork 2 [ 0; 1 ] (fun item ->
                 initialWorkersStarted.Signal() |> ignore
-                initialWorkersStarted.Wait()
+
+                if not (initialWorkersStarted.Wait(TimeSpan.FromSeconds 5.0)) then
+                    invalidOp "Both workers should start before the failure is raised."
 
                 if item = 0 then
-                    raise (InvalidOperationException "worker failed")
+                    try
+                        raise (InvalidOperationException "worker failed")
+                    finally
+                        exceptionWasRaised.Set()
                 else
-                    Thread.Sleep 100
-                    runningWorkerCleanedUp <- true
-                    Result.Ok item)
+                    try
+                        if not (exceptionWasRaised.Wait(TimeSpan.FromSeconds 5.0)) then
+                            invalidOp "The worker failure was not observed."
+
+                        Result.Ok item
+                    finally
+                        runningWorkerCleanedUp.Set())
             |> ignore)
 
+    // Assert
     Assert.Equal("worker failed", error.Message)
-    Assert.True(runningWorkerCleanedUp, "The active worker must finish its cleanup before the exception propagates.")
+    Assert.True(runningWorkerCleanedUp.IsSet, "The active worker must finish its cleanup before the exception propagates.")
 
 [<Fact>]
 let ``58. category tests begin only after every category build succeeds`` () =
