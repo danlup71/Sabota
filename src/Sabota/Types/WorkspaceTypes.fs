@@ -1,8 +1,12 @@
 module Sabota.Types.WorkspaceTypes
 
 open System
+open System.Diagnostics
+open Sabota.Types.MultiError
+open Sabota.Types.FilesTypes
 open Sabota.Types.MutatorTypes
 open Sabota.Types.MutationTypes
+open Sabota.Types.PerformanceTypes
 open Sabota.Types.VisitorTypes
 open Sabota.Types.AliasTypes
 
@@ -143,4 +147,30 @@ type WorkspaceProgressSnapshot
     
 type WorkspaceDiscovery =
     { Summary: DiscoverySummary
-      CategoryDiscoveries: MutationCategoryDiscovery list }    
+      CategoryDiscoveries: MutationCategoryDiscovery list }
+
+type TestExecutionConfigurationState =
+    | NotResolved
+    | Resolved of TestExecutionConfiguration option
+
+type MutationAnalysisRun =
+    { Collector: TimingCollector
+      Timer: Stopwatch
+      RunStartedAt: DateTimeOffset
+      Discoveries: WorkspaceDiscovery }
+
+type MutationAnalysisExecution =
+    { AnalysisRun: MutationAnalysisRun
+      MutationResults: Result<MutationResult list, MultiError> }
+
+type MutationAnalysisCompletion =
+    { MutationResults: Result<RunResult, MultiError>
+      PerformanceSummary: TimingSummary }
+
+type BuiltCategoryBatch =
+    { WorkspaceId: WorkspaceId
+      CategoryWorktree: CategoryWorktree
+      MutationSelector: string
+      ActiveBatchFiles: SourceFileWithMutationCandidates list
+      BuildFailedResults: MutationResult list
+      Collector: TimingCollector }

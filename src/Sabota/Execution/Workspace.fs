@@ -1,7 +1,6 @@
 ﻿module Sabota.Execution.Workspace
 
 open System
-open System.Diagnostics
 
 open Sabota.Model.Conversions
 open Sabota.Types.CompilerDiagnosticsTypes
@@ -28,32 +27,6 @@ open Sabota.Discovery.UnionDiscovery
 open Sabota.Mutation.Mutator
 
 open Sabota.Execution.Diagnostic
-
-type TestExecutionConfigurationState =
-    | NotResolved
-    | Resolved of TestExecutionConfiguration option
-
-type MutationAnalysisRun =
-    { Collector: TimingCollector
-      Timer: Stopwatch
-      RunStartedAt: DateTimeOffset
-      Discoveries: WorkspaceDiscovery }
-
-type MutationAnalysisExecution =
-    { AnalysisRun: MutationAnalysisRun
-      MutationResults: Result<MutationResult list, MultiError> }
-
-type MutationAnalysisCompletion =
-    { MutationResults: Result<RunResult, MultiError>
-      PerformanceSummary: TimingSummary }
-
-type BuiltCategoryBatch =
-    { WorkspaceId: WorkspaceId
-      CategoryWorktree: CategoryWorktree
-      MutationSelector: string
-      ActiveBatchFiles: SourceFileWithMutationCandidates list
-      BuildFailedResults: MutationResult list
-      Collector: TimingCollector }
 
 let createMutationResult (candidate: Mutation) (outcome: MutationOutcome) : MutationResult =
     { MutationId = candidate.Id
