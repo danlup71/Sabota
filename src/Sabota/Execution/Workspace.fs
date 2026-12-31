@@ -586,10 +586,11 @@ let beginMutationAnalysis (io: IOS) (workspace: Workspace) =
     configureOutput workspace.Config.Parallelization
     let collector = instrumentCreateTimeCollector ()
     let runStartedAt = DateTimeOffset.UtcNow
+    let overallTimer = instrumentStartTracking()
 
-    let timer = instrumentStartTracking()
+    let fileDiscoveryTimer = instrumentStartTracking()
     let files = discoverFiles io workspace.Target |> List.sort
-    instrumentStopAndRecord collector "file discovery" timer |> ignore
+    instrumentStopAndRecord collector "file discovery" fileDiscoveryTimer |> ignore
     
     let discoveredUnionCases = discoverUnionCasesForWorkspace io workspace files
     let discoveries = findDiscoveriesWithInstrumentation io workspace.Config discoveredUnionCases files collector
@@ -597,7 +598,7 @@ let beginMutationAnalysis (io: IOS) (workspace: Workspace) =
     printMutationDiscoverySummary discoveries.Summary discoveries.CategoryDiscoveries
 
     { Collector = collector
-      Timer = timer
+      Timer = overallTimer
       RunStartedAt = runStartedAt
       Discoveries = discoveries }
 

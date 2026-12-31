@@ -1791,7 +1791,33 @@ let ``63. progress renderer displays registry updates when output is not overwri
     Assert.Contains("1/1", capturedOutput.ToString())
 
 [<Fact>]
-let ``64. timing measurements return grouped summary data for console presentation`` () =
+let ``64. overall analysis timer remains active after file discovery`` () =
+    // Arrange
+    let io = IoMock.Create().InMemoryFileSystem.IO
+    let sourceDirectory = Stub.TestSourceDirectory
+    let sourceFile = io.Path.Combine sourceDirectory "Timing.fs"
+    io.Directory.Create sourceDirectory
+    io.File.WriteAllText sourceFile "module Timing\nlet value = 1"
+    let config =
+        { Sabota.Types.MutationTypes.ConfigDefaults.Default with
+            SolutionRoot = sourceDirectory
+            Categories = [] }
+    let workspace =
+        { Folder = Stub.TestWorkFolder
+          Config = config
+          Target = Sabota.Types.MutationTypes.Files [ sourceFile ] }
+
+    // Act
+    let analysisRun = beginMutationAnalysis io workspace
+
+    // Assert
+    try
+        Assert.True(analysisRun.Timer.IsRunning)
+    finally
+        analysisRun.Timer.Stop()
+
+[<Fact>]
+let ``65. timing measurements return grouped summary data for console presentation`` () =
     let originalOutput = Console.Out
     use capturedOutput = new StringWriter()
     let collector = instrumentCreateTimeCollector ()
