@@ -107,11 +107,6 @@ let summarizeMutationsFiles (files: string list) (discoveries: SourceFileWithDis
         Categories = categories
     }
 
-/// Scan all target files and return a summary of discovered mutations per file.
-let discoverAllMutationsWithUnionCases (io: IOS) (allowedCustomMutations: Map<string, MutationDefinition>) (discoveredUnionCases: DiscoveredUnionCase list) (files: string list) (allowedBuiltInCategories: MutationCategory list) : DiscoverySummary =
-    discoverMutationFilesWithUnionCases io allowedCustomMutations discoveredUnionCases files allowedBuiltInCategories
-    |> summarizeMutationsFiles files
-
 let discoverAllMutations (io: IOS) (allowedCustomMutations: Map<string, MutationDefinition>) (files: string list) (allowedBuiltInCategories: MutationCategory list) : DiscoverySummary =
     let parsedFiles =
         files

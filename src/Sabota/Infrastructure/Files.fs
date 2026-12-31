@@ -21,8 +21,6 @@ open Sabota.Model.CompilerDiagnostics
 open Sabota.Infrastructure.Console
 
 
-let outputBuildError = false
-
 /// Record a completed phase with its elapsed time
 let record (collector : TimingCollector) (phase : string) (elapsed : TimeSpan) : unit =
     collector.entries.Add({ Phase = phase; Elapsed = elapsed })
@@ -111,24 +109,6 @@ let rec copyDirectoryRecursive (io: IOS) (sourceDir: string) (targetDir: string)
         let targetSubDir = io.Path.Combine targetDir dirName
         copyDirectoryRecursive io dir targetSubDir
     )
-
-/// Copy a single file to the work folder, preserving its directory structure relative to a base directory.
-/// If the file is outside the base directory, it is copied using its full path structure.
-let copyFileToWorkFolder (io: IOS) (originalFile: string) (baseDir: string) (workDir: string) : string =
-    let relativePath = io.Path.GetRelativePath baseDir originalFile
-    let workFile = io.Path.Combine workDir relativePath
-
-    // Ensure the target directory exists
-    let workFileDir =
-        match io.Path.GetDirectoryName workFile with
-        | None -> io.Directory.GetCurrentDirectory()
-        | Some dir -> dir
-    if not (io.Directory.Exists workFileDir) then
-        io.Directory.Create workFileDir
-
-    // Copy the file
-    io.File.Copy originalFile workFile true
-    workFile
 
 let mapFileToWorkFolder (io: IOS) (originalFile: string) (sourceDir: string) (workDir: string) : string =
     let relativePath = io.Path.GetRelativePath sourceDir originalFile
@@ -662,79 +642,6 @@ let testMutationWithoutBuild (io: IOS) (executionConfiguration: TestExecutionCon
 
     classifyNoBuildTestProcessOutcome processOutcome
 
-/// Build the test project only once after copying the working tree.
-/// This allows using --no-restore during mutation iterations for better performance
-let build (io: IOS) (filePath: string) : unit =
-    writeBuilding ConsoleColor.Cyan $"Building test project: {filePath} {timestamp ()}"
-    if not (io.File.Exists filePath) then
-        invalidArg (nameof filePath) $"File not found: {filePath}"
-
-    let startInfo = ProcessStartInfo()
-    startInfo.FileName <- "dotnet"
-    startInfo.Arguments <- $"build {filePath}"
-    startInfo.UseShellExecute <- false
-    startInfo.RedirectStandardOutput <- true
-    startInfo.RedirectStandardError <- true
-
-    use proc = Process.Start(startInfo)
-    proc.WaitForExit()
-
-    let output = proc.StandardOutput.ReadToEnd()
-    let error = proc.StandardError.ReadToEnd()
-
-    match proc.ExitCode with
-    | 0 ->
-        writeBuilding ConsoleColor.DarkGreen $"  -> Build succeeded {timestamp ()}"
-    | _ ->
-        writeBuilding ConsoleColor.Red $"  -> Build failed {timestamp ()}"
-        if outputBuildError then
-            stdPrint $"{output}"
-            stdPrint $"{error}"
-        invalidArg (nameof filePath) "Initial build of test project failed"
-
-let test (io: IOS) (filePath: string) (solutionRoot: string) (timeoutSeconds: int) (splitMode: bool) (collector: TimingCollector option) :
-    RunnerOutcome =
-    if not (io.File.Exists filePath) then
-        invalidArg (nameof filePath) $"File not found: {filePath}"
-
-    if splitMode && collector.IsSome then
-        let col = Option.defaultValue (instrumentCreateTimeCollector ()) collector
-        // Split mode: run build and test separately
-        let buildSw = Stopwatch.StartNew()
-        let startInfo = ProcessStartInfo()
-        startInfo.FileName <- "dotnet"
-        startInfo.Arguments <- $"build {filePath} --no-restore"
-        startInfo.WorkingDirectory <- solutionRoot
-        let buildOutcome = runBuildWithTimeout timeoutSeconds startInfo
-        buildSw.Stop()
-        record col "build" buildSw.Elapsed
-
-        match buildOutcome with
-        | Some buildOutcome -> buildOutcome
-        | None ->
-            let testSw = Stopwatch.StartNew()
-            let startInfo = ProcessStartInfo()
-            startInfo.FileName <- "dotnet"
-            startInfo.Arguments <- $"test {filePath} --no-build --no-restore"
-            startInfo.WorkingDirectory <- solutionRoot
-            let outcome = runProcessWithTimeout timeoutSeconds startInfo
-            testSw.Stop()
-            record col "test" testSw.Elapsed
-            classifyNoBuildTestProcessOutcome outcome
-
-    else
-        // Default mode: single test command
-        let sw = Stopwatch.StartNew()
-        let startInfo = ProcessStartInfo()
-        startInfo.FileName <- "dotnet"
-        startInfo.Arguments <- $"test {filePath} --no-restore"
-        startInfo.WorkingDirectory <- solutionRoot
-        let outcome = runProcessWithTimeout timeoutSeconds startInfo
-        sw.Stop()
-        match collector with
-        | Some col -> record col "test" sw.Elapsed
-        | None -> ()
-        classifyTestProcessOutcome outcome
 
 /// Copy the solution's global.json so worktree commands use the same SDK and test runner selection.
 let copyGlobalJson (io: IOS) (solutionRoot: string) (workFolder: string) : unit =
