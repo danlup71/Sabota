@@ -33,9 +33,6 @@ type MutationResult =
         Original: string
         Mutated: string
         Outcome: MutationOutcome
-        PreviewOriginal: string
-        PreviewMutated: string
-        Link: string
     }
 
 

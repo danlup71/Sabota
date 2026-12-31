@@ -9,6 +9,7 @@ open Sabota.Types.CustomMutationBuildTypes
 open Sabota.Types.DiagnosticTypes
 open Sabota.Types.FilesTypes
 open Sabota.Types.MultiError
+open Sabota.Types.MutationCandidates
 open Sabota.Types.MutationTypes
 open Sabota.Types.MutatorTypes
 open Sabota.Types.PerformanceTypes
@@ -26,7 +27,6 @@ open Sabota.Infrastructure.Files
 open Sabota.Discovery.UnionDiscovery
 open Sabota.Mutation.Mutator
 
-open Sabota.Report
 open Sabota.Execution.Diagnostic
 
 type TestExecutionConfigurationState =
@@ -54,6 +54,15 @@ type BuiltCategoryBatch =
       ActiveBatchFiles: SourceFileWithMutationCandidates list
       BuildFailedResults: MutationResult list
       Collector: TimingCollector }
+
+let createMutationResult (candidate: Mutation) (outcome: MutationOutcome) : MutationResult =
+    { MutationId = candidate.Id
+      MutationType = candidate.Kind
+      File = candidate.File
+      Range = candidate.Range
+      Original = candidate.Original
+      Mutated = candidate.Replacement
+      Outcome = outcome }
 
 let partitionMutationFilesByCategory (discoveries: SourceFileWithDiscoveredCandidates list) : MutationCategoryDiscovery list =
     let categories =
@@ -204,7 +213,7 @@ let private createCustomMutationBuildFailureResult (context: CustomMutationBuild
         batchFile.Candidates
         |> List.tryPick (fun indexed ->
             if indexed.ActivationId = failure.RuntimeIndex then
-                Some(createMutationResult indexed.Candidate batchFile.Source outcome)
+                Some(createMutationResult indexed.Candidate outcome)
             else
                 None))
 
@@ -375,7 +384,7 @@ let private runTestsForMutationCandidates (progressRegistry: ProgressRegistry) (
 
             progressRegistry.RecordCandidateOutcome(workspaceId, testOutcome)
             let outcome = mutationOutcomeFromRunnerOutcome candidate.SurvivorInterpretation testOutcome
-            createMutationResult candidate batchFile.Source outcome))
+            createMutationResult candidate outcome))
 
 /// Assign one-based activation IDs in file discovery order and candidate source order.
 let assignActivationIds (discoveries: SourceFileWithDiscoveredCandidates list) : SourceFileWithMutationCandidates list =

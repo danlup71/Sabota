@@ -192,8 +192,8 @@ let findArithmeticMutationCandidates (source: string) =
     let batchFile = createMutationBatchFile Stub.TestFsName source [ MutationCategory.Arithmetic ]
     batchFile.Candidates |> List.map _.Candidate
 
-let mockMutationResult (original: Mutation) (source: string) (status: MutationStatus) =
-    Sabota.Report.createMutationResult original source
+let mockMutationResult (original: Mutation) (status: MutationStatus) =
+    Sabota.Execution.Workspace.createMutationResult original
         { Status = status
           Interpretation = original.SurvivorInterpretation }
 

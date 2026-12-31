@@ -356,7 +356,7 @@ let ``16. when ReturnListValueToEmpty mutation is applied on multiline source, l
     IoMock.Assert_File_Content_Contains ioMock.Project Stub.TestFsName "returnCollection = []" ioMock
 
 [<Fact>]
-let ``17. when candidates span files, runtime selectors are unique and reports keep original metadata`` () =
+let ``17. when candidates span files, runtime selectors are unique and execution keeps original metadata`` () =
     // Arrange
     let firstCandidates =
         [ createBooleanCandidate Stub.RuntimeSelectorFirstFileName Stub.RuntimeSelectorFirstSource 1 BuiltInMutation.TrueToFalse "true" "false"
@@ -380,8 +380,11 @@ let ``17. when candidates span files, runtime selectors are unique and reports k
     Assert.Contains(Stub.RuntimeSelectorThirdOutput, rewrittenSecond)
 
     let originalCandidate = batchFiles[0].Candidates[0].Candidate
-    let result = mockMutationResult originalCandidate Stub.RuntimeSelectorFirstSource MutationStatus.Survived
-    TestApp.Assert_Mutation_Result originalCandidate result Stub.RuntimeSelectorFirstPreview
+    let result = mockMutationResult originalCandidate MutationStatus.Survived
+    Assert.Equal(originalCandidate.Id, result.MutationId)
+    Assert.Equal(originalCandidate.File, result.File)
+    Assert.Equal(originalCandidate.Original, result.Original)
+    Assert.Equal(originalCandidate.Replacement, result.Mutated)
 
 [<Fact>]
 let ``18. when custom candidate source ranges partially overlap, mutation rewrites fail clearly`` () =
@@ -727,9 +730,6 @@ let ``33. custom recovery removes only implicated candidates as later diagnostic
         Assert.Equal<int list>([ 1; 2 ], recoveryState.FailedRuntimeIndexes)
         Assert.Equal<int list>([ 3 ], recoveryState.ActiveBatchFiles |> List.collect _.Candidates |> List.map _.ActivationId)
         Assert.Equal<int list>([ 1; 2 ], recoveryState.FailedResults |> List.map _.MutationId)
-        Assert.Contains("let first = Alpha", recoveryState.FailedResults.Head.PreviewOriginal)
-        Assert.Contains("let second = Beta", recoveryState.FailedResults[1].PreviewOriginal)
-
         Assert.Equal<int list list>([ [ 1; 2; 3 ]; [ 2; 3 ]; [ 3 ] ], List.ofSeq attempts)
 
 [<Fact>]
@@ -959,7 +959,6 @@ let ``38. custom recovery does not reintroduce failed alternatives from the same
             Assert.Contains("FS0039", failure.Outcome.Interpretation))
         Assert.Equal("Alpha", buildState.FailedResults.Head.Original)
         Assert.Equal("MissingAlpha", buildState.FailedResults.Head.Mutated)
-        Assert.Contains("let choose value", buildState.FailedResults.Head.PreviewOriginal)
         Assert.Equal<int list list>([ [ 1; 2; 3 ]; [ 2; 3 ]; [ 3 ] ], List.ofSeq attempts)
 
         let generatedSource = workspace.IO.File.ReadAllText workFile

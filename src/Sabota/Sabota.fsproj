@@ -40,6 +40,7 @@
         <Compile Include="Types\DiagnosticTypes.fs" />
         <Compile Include="Types\MutatorTypes.fs" />
         <Compile Include="Types\WorkspaceTypes.fs" />
+        <Compile Include="Types\ReportTypes.fs" />
         <Compile Include="Types\CustomMutationBuildTypes.fs" />
         <Compile Include="Types\IoTypes.fs" />
         <Compile Include="Model\KernelFunctions.fs" />
@@ -58,11 +59,11 @@
         <Compile Include="Discovery\Discovery.fs" />
         <Compile Include="Mutation\MutationExpressions.fs" />
         <Compile Include="Mutation\Mutator.fs" />
-        <Compile Include="Report.fs" />
         <Compile Include="Execution\Diagnostic.fs" />
         <Compile Include="Execution\Workspace.fs" />
         <Compile Include="Execution\WorkspaceParallel.fs" />
         <Compile Include="Execution\WorkspaceOrchestrator.fs" />
+        <Compile Include="Application\Report.fs" />
         <Compile Include="Application\Config.fs" />
         <Compile Include="Application\Args.fs" />
         <Compile Include="Application\Program.fs" />

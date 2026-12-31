@@ -89,14 +89,12 @@ let ``02. nested Conditional selectors change only their selected operator and p
         |> List.find (fun indexed -> indexed.Candidate.Kind = BuiltIn BuiltInMutation.AndToOr)
         |> _.Candidate
     let result =
-        Sabota.Report.createMutationResult candidate Stub.NestedConditionalSelectorsSource
+        Sabota.Execution.Workspace.createMutationResult candidate
             { Status = Killed
               Interpretation = candidate.SurvivorInterpretation }
 
     Assert.Equal("&&", result.Original)
     Assert.Equal("||", result.Mutated)
-    Assert.DoesNotContain("SABOTA_", result.PreviewOriginal)
-    Assert.DoesNotContain("SABOTA_", result.PreviewMutated)
 
 [<Fact>]
 let ``03. custom batch removes an attributable compiler failure and retries from original sources`` () =
@@ -762,9 +760,6 @@ let ``09. categories build in isolated batches and select their own runtime indi
             Assert.Equal<Set<string * string>>(
                 set [ ">", ">="; ">=", ">"; "<", "<="; "<=", "<" ],
                 originalAndReplacement)
-            Assert.All(runResult.runResult, fun mutation ->
-                Assert.DoesNotContain("SABOTA_", mutation.PreviewOriginal)
-                Assert.DoesNotContain("SABOTA_", mutation.PreviewMutated))
 
         let relationalBuildCount =
             System.Text.RegularExpressions.Regex.Matches(relationalOutput.ToString(), "Building rewritten mutation test project:").Count
@@ -794,9 +789,6 @@ let ``09. categories build in isolated batches and select their own runtime indi
             Assert.Equal<Set<string * string>>(
                 set [ ">", "<"; ">", "<="; "<", ">"; "<", ">=" ],
                 originalAndReplacement)
-            Assert.All(runResult.runResult, fun mutation ->
-                Assert.DoesNotContain("SABOTA_", mutation.PreviewOriginal)
-                Assert.DoesNotContain("SABOTA_", mutation.PreviewMutated))
 
         let relationalReversalBuildCount =
             System.Text.RegularExpressions.Regex.Matches(relationalReversalOutput.ToString(), "Building rewritten mutation test project:").Count
@@ -856,9 +848,6 @@ let ``09. categories build in isolated batches and select their own runtime indi
                 |> Set.ofList
 
             Assert.Equal<Set<string * string>>(set [ "&&", "||"; "||", "&&" ], originalAndReplacement)
-            Assert.All(runResult.runResult, fun mutation ->
-                Assert.DoesNotContain("SABOTA_", mutation.PreviewOriginal)
-                Assert.DoesNotContain("SABOTA_", mutation.PreviewMutated))
 
         let conditionalBuildCount =
             System.Text.RegularExpressions.Regex.Matches(conditionalOutput.ToString(), "Building rewritten mutation test project:").Count
@@ -881,9 +870,7 @@ let ``09. categories build in isolated batches and select their own runtime indi
             Assert.All(runResult.runResult, fun mutation -> Assert.Equal(Killed, mutation.Outcome.Status))
             Assert.All(runResult.runResult, fun mutation ->
                 Assert.Equal("Some", mutation.Original)
-                Assert.Equal("None", mutation.Mutated)
-                Assert.DoesNotContain("SABOTA_", mutation.PreviewOriginal)
-                Assert.DoesNotContain("SABOTA_", mutation.PreviewMutated))
+                Assert.Equal("None", mutation.Mutated))
 
         let optionBuildCount =
             System.Text.RegularExpressions.Regex.Matches(optionOutput.ToString(), "Building rewritten mutation test project:").Count
@@ -909,10 +896,6 @@ let ``09. categories build in isolated batches and select their own runtime indi
             Assert.Equal(14, mutation.Range.StartLine)
             Assert.Equal("[...]", mutation.Original)
             Assert.Equal("[]", mutation.Mutated)
-            Assert.Contains("let returnValues value = [value]", mutation.PreviewOriginal)
-            Assert.Contains("<span class=\"mutation-highlight\">[]</span>", mutation.PreviewMutated)
-            Assert.DoesNotContain("SABOTA_", mutation.PreviewOriginal)
-            Assert.DoesNotContain("SABOTA_", mutation.PreviewMutated)
 
         let returnListBuildCount =
             System.Text.RegularExpressions.Regex.Matches(returnListOutput.ToString(), "Building rewritten mutation test project:").Count
@@ -944,17 +927,10 @@ let ``09. categories build in isolated batches and select their own runtime indi
             Assert.Equal(15, conditionMutation.Range.StartLine)
             Assert.Equal("if condition then", conditionMutation.Original)
             Assert.Equal("if not condition then", conditionMutation.Mutated)
-            Assert.Contains("let controlFlow value = if value then 1 else 0", conditionMutation.PreviewOriginal)
-            Assert.Contains("<span class=\"mutation-highlight\">not</span> (value)", conditionMutation.PreviewMutated)
 
             Assert.Equal(16, notConditionMutation.Range.StartLine)
             Assert.Equal("if not condition then", notConditionMutation.Original)
             Assert.Equal("if condition then", notConditionMutation.Mutated)
-            Assert.Contains("let negatedControlFlow value = if not value then 1 else 0", notConditionMutation.PreviewOriginal)
-            Assert.Contains("<span class=\"mutation-highlight\">value</span>", notConditionMutation.PreviewMutated)
-            Assert.All(runResult.runResult, fun mutation ->
-                Assert.DoesNotContain("SABOTA_", mutation.PreviewOriginal)
-                Assert.DoesNotContain("SABOTA_", mutation.PreviewMutated))
 
         let controlFlowBuildCount =
             System.Text.RegularExpressions.Regex.Matches(controlFlowOutput.ToString(), "Building rewritten mutation test project:").Count
@@ -1044,16 +1020,13 @@ let ``10. RelationalBoundary selectors change only their comparison and preserve
             |> List.find (fun indexed -> indexed.Candidate.Kind = BuiltIn BuiltInMutation.GreaterToGreaterOrEqual)
             |> _.Candidate
         let result =
-            Sabota.Report.createMutationResult greaterCandidate source
+            Sabota.Execution.Workspace.createMutationResult greaterCandidate
                 { Status = Killed
                   Interpretation = greaterCandidate.SurvivorInterpretation }
 
         Assert.Equal(greaterCandidate.Id, result.MutationId)
         Assert.Equal(">", result.Original)
         Assert.Equal(">=", result.Mutated)
-        Assert.Contains("let greater left right = left > right", result.PreviewOriginal)
-        Assert.DoesNotContain("SABOTA_", result.PreviewOriginal)
-        Assert.DoesNotContain("SABOTA_", result.PreviewMutated)
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
@@ -1097,16 +1070,13 @@ let ``11. RelationalReversal selectors choose one same-site alternative and pres
             |> List.find (fun indexed -> indexed.Candidate.Kind = BuiltIn BuiltInMutation.GreaterToLess)
             |> _.Candidate
         let result =
-            Sabota.Report.createMutationResult greaterCandidate source
+            Sabota.Execution.Workspace.createMutationResult greaterCandidate
                 { Status = Killed
                   Interpretation = greaterCandidate.SurvivorInterpretation }
 
         Assert.Equal(greaterCandidate.Id, result.MutationId)
         Assert.Equal(">", result.Original)
         Assert.Equal("<", result.Mutated)
-        Assert.Contains("let greater left right = left > (", result.PreviewOriginal)
-        Assert.DoesNotContain("SABOTA_", result.PreviewOriginal)
-        Assert.DoesNotContain("SABOTA_", result.PreviewMutated)
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 
@@ -1154,14 +1124,12 @@ let ``12. nested Arithmetic selectors change only their selected operator`` () =
                 && indexed.Candidate.Range.StartLine = 2)
             |> _.Candidate
         let result =
-            Sabota.Report.createMutationResult originalCandidate source
+            Sabota.Execution.Workspace.createMutationResult originalCandidate
                 { Status = Killed
                   Interpretation = originalCandidate.SurvivorInterpretation }
 
         Assert.Equal("+", result.Original)
         Assert.Equal("-", result.Mutated)
-        Assert.DoesNotContain("SABOTA_", result.PreviewOriginal)
-        Assert.DoesNotContain("SABOTA_", result.PreviewMutated)
     finally
         TestApp.CleanSimulatedEnvironment baseDir
 

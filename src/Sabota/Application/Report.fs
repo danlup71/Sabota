@@ -1,9 +1,9 @@
-﻿module Sabota.Report
+﻿module Sabota.Application.Report
 
 open System
-open Sabota.Types.MutationCandidates
 open Sabota.Types.MutationTypes
 open Sabota.Types.IoTypes
+open Sabota.Types.ReportTypes
 open Sabota.Types.WorkspaceTypes
 open Sabota.Infrastructure.Console
 
@@ -166,73 +166,6 @@ let generatePreviewMutated (source: string) (range: FSharp.Compiler.Text.Range) 
         ]
     String.concat "\n" parts
 
-// TODO danlup
-(*
-    PreviewOriginal = generatePreviewOriginal ...
-    PreviewMutated = generatePreviewMutated ...
-    Link = generateLink ...
-    are presentation concerns !!!
-    
-    The function combines:
-
-        Mutation identity and metadata
-        Execution outcome
-        Source-code previews
-        Report navigation links
-
-    That's why Workspace currently depends on Report and is an architectural smell.
-    
-    What I'd do ??
-
-    Keep the execution result independent of report formatting.
-
-    Core/Execution produces:
-
-        type MutationExecutionResult = {
-            Mutation: Mutation
-            Outcome: MutationOutcome
-        }
-     
-
-    Then Reporting transforms that into the richer report representation containing previews and links.
-
-    This provides a clean boundary:
-
-        Workspace: Execute mutations and collect outcomes.
-        Model: Interpret outcomes.
-        Report: Generate previews, links, and HTML.
-    
-    One caution
-
-    We already have MutationResult and probably several other related types.
-
-    Don't introduce MutationExecutionResult blindly.
-
-    First check whether one of your existing types already represents the execution result without presentation fields.
-
-    If it does, reuse it.
-
-    The goal is to remove the dependency from Workspace to Report, not create another family of nearly identical records.
-
-    My verdict
-    createMutationResult → Reporting, or split its execution-data and presentation responsibilities.
-    Workspace should not depend on Report.fs.    
-    
-*)
-let createMutationResult (candidate: Mutation) (source: string) (outcome: MutationOutcome) =
-    {
-        MutationId = candidate.Id
-        MutationType = candidate.Kind
-        File = candidate.File
-        Range = candidate.Range
-        Original = candidate.Original
-        Mutated = candidate.Replacement
-        Outcome = outcome
-        PreviewOriginal = generatePreviewOriginal source candidate.Range
-        PreviewMutated = generatePreviewMutated source candidate.Range candidate.Original candidate.Replacement
-        Link = generateLink candidate.File candidate.Range
-    }
-
 /// Get the display name for a mutation kind
 let mutationKindLabel (kind: MutationKind) : string =
     match kind with
@@ -304,8 +237,25 @@ let stripAnsi (s: string) : string =
                 i <- i + 1
         sb.ToString()
         
+let private prepareReportResults (io: IOS) (results: MutationResult list) : ReportMutationResult list =
+    let originalSources =
+        results
+        |> List.map _.File
+        |> List.distinct
+        |> List.map (fun file -> file, io.File.ReadAllText file)
+        |> Map.ofList
+
+    results
+    |> List.map (fun mutation ->
+        let source = Map.find mutation.File originalSources
+        { Mutation = mutation
+          PreviewOriginal = generatePreviewOriginal source mutation.Range
+          PreviewMutated = generatePreviewMutated source mutation.Range mutation.Original mutation.Mutated })
+
 let generateHtmlReportToDirectory (io: IOS) (resultDir: string) (results: MutationResult list) (executionTime: TimeSpan) : string =
     io.Directory.Create resultDir
+
+    let reportResults = prepareReportResults io results
 
     let timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss")
     let fileName = $"%s{timestamp}.htm"
@@ -334,9 +284,12 @@ let generateHtmlReportToDirectory (io: IOS) (resultDir: string) (results: Mutati
             $"%d{seconds}s"
 
     let rows =
-        results
-        |> List.sortBy (fun result -> result.File, result.Range.StartLine, result.Range.StartColumn, result.MutationId)
-        |> List.mapi (fun i r ->
+        reportResults
+        |> List.sortBy (fun reportResult ->
+            let mutation = reportResult.Mutation
+            mutation.File, mutation.Range.StartLine, mutation.Range.StartColumn, mutation.MutationId)
+        |> List.mapi (fun i reportResult ->
+            let r = reportResult.Mutation
             let rowId = $"row-%d{i}"
             let line = r.Range.StartLine
             let mutLabel = mutationKindLabel r.MutationType
@@ -345,9 +298,9 @@ let generateHtmlReportToDirectory (io: IOS) (resultDir: string) (results: Mutati
             let fileEscaped = htmlEscape r.File
             let lineText = string line
 
-            let cleanOriginalPreview = r.PreviewOriginal |> stripAnsi |> htmlEscape
+            let cleanOriginalPreview = reportResult.PreviewOriginal |> stripAnsi |> htmlEscape
             let cleanMutatedPreview =
-                let mutated = r.PreviewMutated |> stripAnsi
+                let mutated = reportResult.PreviewMutated |> stripAnsi
                 // If the preview already contains HTML span tags (ControlFlow mutations),
                 // escape only the text content, preserving the span tags
                 if mutated.Contains("<span class=\"mutation-highlight\">") then
