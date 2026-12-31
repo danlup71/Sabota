@@ -8,6 +8,7 @@ open System.Threading.Tasks
 open Sabota.Types.PerformanceTypes
 open Sabota.Types.AliasTypes
 open Sabota.Types.IoTypes
+open Sabota.Types.MultiError
 open Sabota.Types.WorkspaceTypes
 
 open Sabota.Model.Performance
@@ -132,10 +133,13 @@ let private runCategoryWorkers (io: IOS) (progressRegistry: ProgressRegistry) (w
             TimeSpan.Zero))
 
     let buildCategory (index, categoryDiscovery) =
-        let collector = instrumentCreateTimeCollector ()
-        categoryCollectors[index] <- Some collector
-        buildCategoryBatch progressRegistry workerIds[index] io workspace collector categoryDiscovery
-        |> Result.map (fun builtBatch -> index, builtBatch)
+        try
+            let collector = instrumentCreateTimeCollector ()
+            categoryCollectors[index] <- Some collector
+            buildCategoryBatch progressRegistry workerIds[index] io workspace collector categoryDiscovery
+            |> Result.map (fun builtBatch -> index, builtBatch)
+        with
+        | :? ProcessCleanupException as error -> Result.Error(ProcessCleanupFailed error.Message)
 
     let testCategory (index, builtBatch) =
         try
@@ -157,15 +161,20 @@ let private runCategoryWorkers (io: IOS) (progressRegistry: ProgressRegistry) (w
 
     let workerResults =
         try
-            try
-                runBuildThenTestStages buildWorkerCount testWorkerCount workItems buildCategory testCategory
-            finally
-                categoryFolders |> Array.iter (deleteWorkFolder io)
+            runBuildThenTestStages buildWorkerCount testWorkerCount workItems buildCategory testCategory
         with error ->
-            let completedCollectors = categoryCollectors |> Array.choose id |> Array.toList
-            let mergedCollectors = instrumentMergeTimingCollectors completedCollectors
-            analysisRun.Collector.entries.AddRange mergedCollectors.entries
-            reraise ()
+            match error with
+            | :? ProcessCleanupException as cleanupError -> Result.Error(ProcessCleanupFailed cleanupError.Message)
+            | _ ->
+                categoryFolders |> Array.iter (deleteWorkFolder io)
+                let completedCollectors = categoryCollectors |> Array.choose id |> Array.toList
+                let mergedCollectors = instrumentMergeTimingCollectors completedCollectors
+                analysisRun.Collector.entries.AddRange mergedCollectors.entries
+                reraise ()
+
+    match workerResults with
+    | Result.Error (ProcessCleanupFailed _) -> ()
+    | _ -> categoryFolders |> Array.iter (deleteWorkFolder io)
 
     let completedCollectors = categoryCollectors |> Array.choose id |> Array.toList
     let mergedCollectors = instrumentMergeTimingCollectors completedCollectors

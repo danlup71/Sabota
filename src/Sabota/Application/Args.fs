@@ -260,6 +260,8 @@ let printError err =
     | ValidationError msg
     | GenericError msg ->
         estdPrint $"Error: %s{msg}"
+    | ProcessCleanupFailed msg ->
+        estdPrint $"Error: %s{msg}"
     | MissingTestProject msg
     | MissingSolutionRoot msg ->
         estdPrint $"Error: %s{msg}"

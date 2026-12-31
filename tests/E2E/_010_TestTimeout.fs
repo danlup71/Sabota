@@ -44,7 +44,7 @@ let ``02. when a mutation test process starts, its runtime index is passed in th
         startInfo.ArgumentList.Add("printf '%s' \"$SABOTA_BOOLEAN\"")
 
     // Act
-    let outcome = runProcessWithMutationIndex 10 "SABOTA_BOOLEAN" 7 startInfo
+    let outcome = runProcessWithMutationIndex 10 "SABOTA_BOOLEAN" 7 12 "Boolean" startInfo
 
     // Assert
     match outcome with

@@ -57,8 +57,8 @@ let ``07. no-build mutation test failures are never classified as build failures
     let workingDirectory = io.Directory.GetCurrentDirectory()
     let projectPath = ioMock.Project
     let classifyOutput output =
-        let runProcess _ _ _ _ = ProcessExited(1, output, "")
-        testMutationWithoutBuild io None runProcess projectPath workingDirectory 30 "SABOTA_CUSTOM" 43 (
+        let runProcess _ _ _ _ _ _ = ProcessExited(1, output, "")
+        testMutationWithoutBuild io None runProcess projectPath workingDirectory 30 "SABOTA_CUSTOM" 43 43 "Custom" (
             instrumentCreateTimeCollector ())
 
     // Act
@@ -219,11 +219,11 @@ let ``12. mutation test command places configured arguments on the correct side 
     let projectPath = ioMock.Project
     let captureArguments configuration =
         let mutable arguments = ""
-        let runProcess _ _ _ (startInfo: ProcessStartInfo) =
+        let runProcess _ _ _ _ _ (startInfo: ProcessStartInfo) =
             arguments <- startInfo.Arguments
             ProcessExited(0, "", "")
 
-        testMutationWithoutBuild io configuration runProcess projectPath workingDirectory 30 "SABOTA_CUSTOM" 43 (
+        testMutationWithoutBuild io configuration runProcess projectPath workingDirectory 30 "SABOTA_CUSTOM" 43 43 "Custom" (
             instrumentCreateTimeCollector ())
         |> ignore
         arguments
@@ -305,3 +305,60 @@ let ``14. configured parallelization selects the matching console mode independe
     let output = capturedOutput.ToString()
     Assert.Contains("Serial console output", output)
     Assert.DoesNotContain("Parallel dashboard output", output)
+
+[<Fact>]
+let ``15. a timeout cleanup failure is reported only when root process exit cannot be confirmed`` () =
+    // Arrange
+    let accessDenied = System.ComponentModel.Win32Exception(5, "Access is denied.")
+    let mutable rootExitWasChecked = false
+    let mutable waitWasCalled = false
+
+    // Act
+    let cleanupFailure =
+        confirmProcessTermination
+            (fun () -> raise accessDenied)
+            (fun _ -> waitWasCalled <- true)
+            (fun () -> rootExitWasChecked <- true; false)
+
+    let exitedAfterTerminationException =
+        confirmProcessTermination
+            (fun () -> raise accessDenied)
+            (fun _ -> Assert.Fail("A failed termination attempt must not wait on a process that may still be alive."))
+            (fun () -> true)
+
+    let diagnostic =
+        ProcessCleanupException(
+            Some
+                { MutationId = 431
+                  Category = "Custom" },
+            9876,
+            30,
+            accessDenied)
+        |> fun error -> error.Message
+
+    // Assert
+    Assert.True(rootExitWasChecked)
+    Assert.False(waitWasCalled)
+    Assert.Same(accessDenied, cleanupFailure |> Option.get)
+    Assert.Null(exitedAfterTerminationException)
+    Assert.Contains("Mutation ID: 431", diagnostic)
+    Assert.Contains("Category: Custom", diagnostic)
+    Assert.Contains("Process ID: 9876", diagnostic)
+    Assert.Contains("Timeout: 30 seconds", diagnostic)
+    Assert.Contains("Access is denied.", diagnostic)
+
+[<Fact>]
+let ``16. process cleanup waits for a bounded period before reporting an unconfirmed exit`` () =
+    // Arrange
+    let mutable cleanupWaitMilliseconds = 0
+
+    // Act
+    let cleanupFailure =
+        confirmProcessTermination
+            ignore
+            (fun waitMilliseconds -> cleanupWaitMilliseconds <- waitMilliseconds)
+            (fun () -> false)
+
+    // Assert
+    Assert.Equal(5_000, cleanupWaitMilliseconds)
+    Assert.Contains("5000 ms cleanup wait", cleanupFailure |> Option.get |> fun error -> error.Message)

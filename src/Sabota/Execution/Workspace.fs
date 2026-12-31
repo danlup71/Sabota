@@ -378,8 +378,17 @@ let private runTestsForMutationCandidates (progressRegistry: ProgressRegistry) (
                     ?currentMutation = Some mutationName))
 
             let testOutcome =
-                testMutationWithoutBuild io testExecutionConfiguration runProcessWithMutationIndex categoryWorktree.TestProject categoryWorktree.Folder timeoutSeconds selectorEnvironmentVariable indexedCandidate.
-                                                                                                                                             ActivationId
+                testMutationWithoutBuild
+                    io
+                    testExecutionConfiguration
+                    runProcessWithMutationIndex
+                    categoryWorktree.TestProject
+                    categoryWorktree.Folder
+                    timeoutSeconds
+                    selectorEnvironmentVariable
+                    indexedCandidate.ActivationId
+                    candidate.Id
+                    (getCategory candidate.Kind |> string)
                     collector
 
             progressRegistry.RecordCandidateOutcome(workspaceId, testOutcome)
@@ -485,36 +494,54 @@ let buildCategoryBatch (progressRegistry: ProgressRegistry) (workspaceId: Worksp
           Collector = collector })
 
 let runTestsForBuiltCategory (progressRegistry: ProgressRegistry) (io: IOS) (workspace: Workspace) (existingTestExecutionConfiguration: TestExecutionConfigurationState) (builtBatch: BuiltCategoryBatch) =
-    progressRegistry.Update(builtBatch.WorkspaceId, fun snapshot -> snapshot.With(?isActive = Some true, ?isBuilding = Some false))
+    try
+        progressRegistry.Update(builtBatch.WorkspaceId, fun snapshot -> snapshot.With(?isActive = Some true, ?isBuilding = Some false))
 
-    let testExecutionConfiguration, configurationState =
-        testExecutionConfigurationForWorktree io builtBatch.CategoryWorktree workspace.Config.TimeoutSeconds existingTestExecutionConfiguration
-    let testResults =
-        runTestsForMutationCandidates
-            progressRegistry
-            builtBatch.WorkspaceId
-            io
-            builtBatch.CategoryWorktree
-            testExecutionConfiguration
-            workspace.Config.TimeoutSeconds
-            builtBatch.MutationSelector
-            builtBatch.Collector
-            builtBatch.ActiveBatchFiles
+        let testExecutionConfiguration, configurationState =
+            testExecutionConfigurationForWorktree io builtBatch.CategoryWorktree workspace.Config.TimeoutSeconds existingTestExecutionConfiguration
+        let testResults =
+            runTestsForMutationCandidates
+                progressRegistry
+                builtBatch.WorkspaceId
+                io
+                builtBatch.CategoryWorktree
+                testExecutionConfiguration
+                workspace.Config.TimeoutSeconds
+                builtBatch.MutationSelector
+                builtBatch.Collector
+                builtBatch.ActiveBatchFiles
 
-    Result.Ok(List.append builtBatch.BuildFailedResults testResults, configurationState)
+        Result.Ok(List.append builtBatch.BuildFailedResults testResults, configurationState)
+    with
+    | :? ProcessCleanupException as error -> Result.Error(ProcessCleanupFailed error.Message)
 
 let runCategoryBatch (progressRegistry: ProgressRegistry) (workspaceId: WorkspaceId) (io: IOS) (workspace: Workspace) (collector: TimingCollector) (categoryDiscovery: MutationCategoryDiscovery) (existingTestExecutionConfiguration: TestExecutionConfigurationState) =
     let categoryFolder = io.Path.Combine workspace.Folder (categoryWorkspaceFolderName categoryDiscovery.Category)
+    let mutable retainCategoryFolder = false
 
     try
-        match buildCategoryBatch progressRegistry workspaceId io workspace collector categoryDiscovery with
-        | Result.Error error -> Result.Error error
-        | Result.Ok builtBatch ->
-            runTestsForBuiltCategory progressRegistry io workspace existingTestExecutionConfiguration builtBatch
+        try
+            let builtBatchResult = buildCategoryBatch progressRegistry workspaceId io workspace collector categoryDiscovery
+            match builtBatchResult with
+            | Result.Error (ProcessCleanupFailed _) -> retainCategoryFolder <- true
+            | _ -> ()
+
+            builtBatchResult
+            |> Result.bind (fun builtBatch ->
+                let result = runTestsForBuiltCategory progressRegistry io workspace existingTestExecutionConfiguration builtBatch
+                match result with
+                | Result.Error (ProcessCleanupFailed _) -> retainCategoryFolder <- true
+                | _ -> ()
+                result)
+        with
+        | :? ProcessCleanupException as error ->
+            retainCategoryFolder <- true
+            Result.Error(ProcessCleanupFailed error.Message)
     finally
         progressRegistry.Update(workspaceId, fun snapshot ->
             snapshot.With(?isBuilding = Some false, ?isActive = Some false))
-        deleteWorkFolder io categoryFolder
+        if not retainCategoryFolder then
+            deleteWorkFolder io categoryFolder
 
 let discoverUnionCasesForWorkspace (io: IOS) (workspace: Workspace) (files: string list) =
     let solutionSourceFiles = discoverFiles io (Directories [ workspace.Config.SolutionRoot ])
@@ -578,7 +605,9 @@ let finishMutationAnalysis (io: IOS) (workspace: Workspace) (analysisRun: Mutati
     try
         let overallExecutionTime = instrumentStopAndRecord analysisRun.Collector "overall" analysisRun.Timer
 
-        deleteWorkFolder io workspace.Folder
+        match mutationResults with
+        | Result.Error (ProcessCleanupFailed _) -> ()
+        | _ -> deleteWorkFolder io workspace.Folder
         let performanceSummary = createTimingSummary analysisRun.Collector overallExecutionTime
         let completedResults =
             mutationResults

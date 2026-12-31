@@ -37,6 +37,51 @@ let instrumentStopAndRecord (collector : TimingCollector) (phase : string) (sw :
 let instrumentCreateTimeCollector () : TimingCollector =
     { entries = ResizeArray() }
 
+let private processCleanupDiagnostic (context: ProcessCleanupContext option) (processId: int) (timeoutSeconds: int) (cleanupException: exn) =
+    let mutationDetails =
+        match context with
+        | Some mutationContext ->
+            $"Mutation ID: {mutationContext.MutationId}; Category: {mutationContext.Category}; "
+        | None -> "Mutation ID: unknown; Category: unknown; "
+
+    $"Timed-out process cleanup failed; {mutationDetails}Process ID: {processId}; Timeout: {timeoutSeconds} seconds; Cleanup exception: {cleanupException}"
+
+type ProcessCleanupException(context: ProcessCleanupContext option, processId: int, timeoutSeconds: int, cleanupException: exn) =
+    inherit Exception(processCleanupDiagnostic context processId timeoutSeconds cleanupException, cleanupException)
+
+let private processCleanupWaitMilliseconds = 5_000
+
+let confirmProcessTermination (terminateProcessTree: unit -> unit) (waitForExit: int -> unit) (hasExited: unit -> bool) : exn option =
+    let mutable cleanupException = None
+
+    try
+        terminateProcessTree ()
+    with error ->
+        cleanupException <- Some error
+
+    if Option.isNone cleanupException then
+        try
+            waitForExit processCleanupWaitMilliseconds
+        with error ->
+            cleanupException <- Some error
+
+    let rootHasExited =
+        try
+            hasExited ()
+        with error ->
+            if Option.isNone cleanupException then
+                cleanupException <- Some error
+            false
+
+    if rootHasExited then
+        None
+    else
+        Some(
+            cleanupException
+            |> Option.defaultValue (
+                InvalidOperationException
+                    $"Process termination completed but the root process did not exit within the {processCleanupWaitMilliseconds} ms cleanup wait."))
+
 
 /// Copy all files from a source directory to a target directory, overwriting existing files.
 let copyFiles (io: IOS) (sourceDir: string) (targetDir: string) : unit =
@@ -346,7 +391,7 @@ let applyMutation (io: IOS) (mutation: Mutation) : unit =
     // stdPrint $"\n{finalText}\n"
     io.File.WriteAllText filePath finalText
 
-let runProcessWithTimeout (timeoutSeconds: int) (startInfo: ProcessStartInfo) : ProcessExecutionOutcome =
+let private runProcessWithTimeoutAndContext (timeoutSeconds: int) (cleanupContext: ProcessCleanupContext option) (startInfo: ProcessStartInfo) : ProcessExecutionOutcome =
     if timeoutSeconds <= 0 then
         invalidArg (nameof timeoutSeconds) "Timeout must be a positive number of seconds"
 
@@ -361,11 +406,16 @@ let runProcessWithTimeout (timeoutSeconds: int) (startInfo: ProcessStartInfo) : 
     let exited = proc.WaitForExit(timeoutMilliseconds)
 
     if not exited then
-        try
-            proc.Kill(true)
+        let processId = proc.Id
+        match
+            confirmProcessTermination
+                (fun () -> proc.Kill(true))
+                (fun waitMilliseconds -> proc.WaitForExit(waitMilliseconds) |> ignore)
+                (fun () -> proc.HasExited)
         with
-        | :? InvalidOperationException -> ()
-        proc.WaitForExit()
+        | Some cleanupException ->
+            raise (ProcessCleanupException(cleanupContext, processId, timeoutSeconds, cleanupException))
+        | None -> ()
 
     let output = outputTask.GetAwaiter().GetResult()
     let error = errorTask.GetAwaiter().GetResult()
@@ -374,6 +424,9 @@ let runProcessWithTimeout (timeoutSeconds: int) (startInfo: ProcessStartInfo) : 
         ProcessExited(proc.ExitCode, output, error)
     else
         ProcessTimedOut(output, error)
+
+let runProcessWithTimeout (timeoutSeconds: int) (startInfo: ProcessStartInfo) : ProcessExecutionOutcome =
+    runProcessWithTimeoutAndContext timeoutSeconds None startInfo
 
 let classifyTestProcessOutcome (processOutcome: ProcessExecutionOutcome) : RunnerOutcome =
     match processOutcome with
@@ -399,7 +452,7 @@ let runBuildWithTimeout (timeoutSeconds: int) (startInfo: ProcessStartInfo) : Ru
     runProcessWithTimeout timeoutSeconds startInfo
     |> classifyBuildProcessOutcome
 
-let runProcessWithMutationIndex (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: ActivationId) (startInfo: ProcessStartInfo) : ProcessExecutionOutcome =
+let runProcessWithMutationIndex (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: ActivationId) (mutationId: MutationId) (category: CategoryName) (startInfo: ProcessStartInfo) : ProcessExecutionOutcome =
     if runtimeIndex <= 0 then
         invalidArg (nameof runtimeIndex) "Mutation runtime index must be a positive number"
 
@@ -407,7 +460,10 @@ let runProcessWithMutationIndex (timeoutSeconds: int) (selectorEnvironmentVariab
         invalidArg (nameof selectorEnvironmentVariable) "Mutation selector environment-variable name must not be empty"
 
     startInfo.Environment[selectorEnvironmentVariable] <- string runtimeIndex
-    runProcessWithTimeout timeoutSeconds startInfo
+    let cleanupContext =
+        { MutationId = mutationId
+          Category = category }
+    runProcessWithTimeoutAndContext timeoutSeconds (Some cleanupContext) startInfo
 
 /// Build the test project containing rewritten mutation source and retain output needed to diagnose failed candidates.
 let buildMutationBatch (io: IOS) (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (collector: TimingCollector) :
@@ -581,7 +637,7 @@ let resolveTestExecutionConfiguration
     | _ -> None
 
 /// Run one selected candidate against the already-built project containing rewritten mutation source.
-let testMutationWithoutBuild (io: IOS) (executionConfiguration: TestExecutionConfiguration option) (runProcess: int -> string -> ActivationId -> ProcessStartInfo -> ProcessExecutionOutcome) (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: ActivationId) (collector: TimingCollector) :
+let testMutationWithoutBuild (io: IOS) (executionConfiguration: TestExecutionConfiguration option) (runProcess: int -> string -> ActivationId -> MutationId -> CategoryName -> ProcessStartInfo -> ProcessExecutionOutcome) (filePath: string) (workingDirectory: string) (timeoutSeconds: int) (selectorEnvironmentVariable: string) (runtimeIndex: ActivationId) (mutationId: MutationId) (category: CategoryName) (collector: TimingCollector) :
     RunnerOutcome =
     if not (io.File.Exists filePath) then
         invalidArg (nameof filePath) $"File not found: {filePath}"
@@ -600,7 +656,7 @@ let testMutationWithoutBuild (io: IOS) (executionConfiguration: TestExecutionCon
     startInfo.WorkingDirectory <- workingDirectory
 
     let testSw = Stopwatch.StartNew()
-    let processOutcome = runProcess timeoutSeconds selectorEnvironmentVariable runtimeIndex startInfo
+    let processOutcome = runProcess timeoutSeconds selectorEnvironmentVariable runtimeIndex mutationId category startInfo
     testSw.Stop()
     record collector "test" testSw.Elapsed
 
