@@ -1,5 +1,9 @@
 ﻿module Sabota.Types.MultiError
 
+
+
+
+
 type MultiError =
     | GenericError of string
     | ProcessCleanupFailed of string

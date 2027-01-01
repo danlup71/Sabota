@@ -27,3 +27,4 @@ obj/
 .junie/
 
 local-nupkg/
+.fake

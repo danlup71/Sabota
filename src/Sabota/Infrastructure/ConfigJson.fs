@@ -4,18 +4,24 @@ open System.IO
 open System.Text.Json
 open System.Text.Json.Nodes
 open Sabota.Types.ConfigDtoTypes
-open Sabota.Infrastructure.Console
 open Sabota.Types.MutationTypes
 open Sabota.Types.IoTypes
+open Sabota.Infrastructure.Console
 
 exception ConfigLoadException of string
 
-let createJsonSerializerOptions () =
+let private jsonOptions () =
     JsonSerializerOptions(PropertyNameCaseInsensitive = true)
 
 let failConfigLoad (message : string) : 'a =
     stdPrint $"%s{message}"
     raise (ConfigLoadException message)
+
+let private formatJsonLocation (error : JsonException) =
+    match Option.ofNullable error.LineNumber, Option.ofNullable error.BytePositionInLine with
+    | Some line, Some col -> $" at line {line + 1L}, column {col + 1L}"
+    | Some line, None -> $" at line {line + 1L}"
+    | None, _ -> ""
 
 let deserializeConfigurationFile (io: IOS) (path : string) : SabotaConfig =
     if not (io.File.Exists path) then
@@ -23,24 +29,19 @@ let deserializeConfigurationFile (io: IOS) (path : string) : SabotaConfig =
     else
         try
             let json = io.File.ReadAllText path
-            match JsonSerializer.Deserialize<SabotaConfig>(json, createJsonSerializerOptions()) |> Option.ofObj with
-            | Some config -> config
-            | None -> failConfigLoad $"Malformed config file at '{path}': The configuration root must be a JSON object."
+            let config = JsonSerializer.Deserialize<SabotaConfig>(json, jsonOptions())
+
+            if isNull (box config) then
+                failConfigLoad $"Malformed config file at '{path}': The configuration root must be a JSON object."
+
+            config
         with
         | :? JsonException as error ->
-            let location =
-                if error.LineNumber.HasValue then
-                    let line = error.LineNumber.Value + 1L
-                    if error.BytePositionInLine.HasValue then
-                        let column = error.BytePositionInLine.Value + 1L
-                        $" at line {line}, column {column}"
-                    else
-                        $" at line {line}"
-                else
-                    ""
+            let location = formatJsonLocation error
             failConfigLoad $"Malformed config file at '{path}': Malformed JSON{location}: {error.Message}"
         | :? IOException as error ->
-            failConfigLoad $"Could not read config file at '{path}': {error.Message}"
+            failConfigLoad $"Could not read config file at '{path}': {error.Message}"            
+            
 
 let updateCustomMutations (io: IOS) (path : string) (mutations : MutationDefinition list) : unit =
     let config = JsonNode.Parse(io.File.ReadAllText path).AsObject()

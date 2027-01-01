@@ -1,15 +1,15 @@
 module Sabota.Application.Program
 
-open Sabota.Application.Args
 open Sabota.Types.ArgsTypes
-open Sabota.Application.Config
+open Sabota.Model.Progress
 open Sabota.Infrastructure.Console
 open Sabota.Infrastructure.Files
-open Sabota.Model.Progress
-open Sabota.Application.Report
+open Sabota.Infrastructure.IO
 open Sabota.Discovery.UnionDiscovery
 open Sabota.Execution.Workspace
-open Sabota.Infrastructure.IO
+open Sabota.Application.Config
+open Sabota.Application.Args
+open Sabota.Application.Report
 
 
 let run (progressRegistry: ProgressRegistry) =

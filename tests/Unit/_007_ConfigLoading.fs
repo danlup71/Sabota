@@ -38,7 +38,7 @@ let ``02. when config has relative test project path, it is resolved to absolute
 
     // Act
     Sabota.Application.Config.loadConfig ioMock.InMemoryFileSystem.IO configPath
-    |> Sabota.Application.Args.validateSettings ioMock.InMemoryFileSystem.IO configPath Stub.noCliOverrides
+    |> Sabota.Application.Args.tryValidateSettings ioMock.InMemoryFileSystem.IO configPath Stub.noCliOverrides
     |> TestApp.Assert_ConfigResolve_Success
 
     // Assert
@@ -65,7 +65,7 @@ let ``03. when config has relative solution root path, it is resolved to absolut
 
     // Act
     Sabota.Application.Config.loadConfig ioMock.InMemoryFileSystem.IO configPath
-    |> Sabota.Application.Args.validateSettings ioMock.InMemoryFileSystem.IO configPath Stub.noCliOverrides
+    |> Sabota.Application.Args.tryValidateSettings ioMock.InMemoryFileSystem.IO configPath Stub.noCliOverrides
     |> TestApp.Assert_ConfigResolve_Success
 
     // Assert
@@ -91,7 +91,7 @@ let ``04. when config has parent directory traversal paths, they are normalized`
     // Act
     let config =
         Sabota.Application.Config.loadConfig ioMock.InMemoryFileSystem.IO configPath
-        |> Sabota.Application.Args.validateSettings ioMock.InMemoryFileSystem.IO configPath Stub.noCliOverrides
+        |> Sabota.Application.Args.tryValidateSettings ioMock.InMemoryFileSystem.IO configPath Stub.noCliOverrides
         |> TestApp.Assert_ConfigResolve_Success
 
     // Assert - paths should not contain '..'
@@ -124,7 +124,7 @@ let ``05. when config has absolute paths, they are preserved and normalized`` ()
 
     // Act
     Sabota.Application.Config.loadConfig ioMock.InMemoryFileSystem.IO configPath
-    |> Sabota.Application.Args.validateSettings ioMock.InMemoryFileSystem.IO configPath Stub.noCliOverrides
+    |> Sabota.Application.Args.tryValidateSettings ioMock.InMemoryFileSystem.IO configPath Stub.noCliOverrides
     |> TestApp.Assert_ConfigResolve_Success
 
     // Assert
@@ -216,7 +216,7 @@ let ``09. when config contains a relative path, it is resolved against config di
         |> ioMock.InMemoryFileSystem.IO.Path.GetFullPath
 
     // Act
-    Sabota.Application.Args.resolvePathsRelativeToConfig ioMock.InMemoryFileSystem.IO configPath relativePath
+    Sabota.Application.Args.resolvePaths ioMock.InMemoryFileSystem.IO configPath relativePath
 
     // Assert
     |> TestApp.Assert_Path_IsAbsolute
@@ -235,7 +235,7 @@ let ``10. when config contains an absolute path, it is normalized`` () =
     let expectedPath = ioMock.InMemoryFileSystem.IO.Path.GetFullPath absolutePath
 
     // Act
-    Sabota.Application.Args.resolvePathsRelativeToConfig ioMock.InMemoryFileSystem.IO configPath absolutePath
+    Sabota.Application.Args.resolvePaths ioMock.InMemoryFileSystem.IO configPath absolutePath
 
     // Assert
     |> TestApp.Assert_Path_IsAbsolute
@@ -265,7 +265,7 @@ let ``11. when config file has relative file field, it is resolved to absolute``
 
     // Act
     Sabota.Application.Config.loadConfig ioMock.InMemoryFileSystem.IO configPath
-    |> Sabota.Application.Args.validateSettings ioMock.InMemoryFileSystem.IO configPath Stub.noCliOverrides
+    |> Sabota.Application.Args.tryValidateSettings ioMock.InMemoryFileSystem.IO configPath Stub.noCliOverrides
     |> TestApp.Assert_ConfigResolve_Success
 
     // Assert
@@ -293,7 +293,7 @@ let ``12. when config file has relative directory field, it is resolved to absol
 
     // Act
     Sabota.Application.Config.loadConfig ioMock.InMemoryFileSystem.IO configPath
-    |> Sabota.Application.Args.validateSettings ioMock.InMemoryFileSystem.IO configPath Stub.noCliOverrides
+    |> Sabota.Application.Args.tryValidateSettings ioMock.InMemoryFileSystem.IO configPath Stub.noCliOverrides
     |> TestApp.Assert_ConfigResolve_Success
 
     // Assert
@@ -502,7 +502,7 @@ let ``23. when the test project is missing, validation reports a missing require
     { ConfigDefaults.Default with SolutionRoot = Stub.SolutionRootName }
 
     // Act
-    |> Sabota.Application.Args.validateSettings ioMock.InMemoryFileSystem.IO configPath Stub.noCliOverrides
+    |> Sabota.Application.Args.tryValidateSettings ioMock.InMemoryFileSystem.IO configPath Stub.noCliOverrides
     // Assert
     |> TestApp.Assert_RequiredSettings_MissingTestProject
     |> ignore
@@ -516,7 +516,7 @@ let ``24. when the solution root is missing, validation reports a missing requir
     { ConfigDefaults.Default with TestProject = Stub.TestProjectName }
 
     // Act
-    |> Sabota.Application.Args.validateSettings ioMock.InMemoryFileSystem.IO configPath Stub.noCliOverrides
+    |> Sabota.Application.Args.tryValidateSettings ioMock.InMemoryFileSystem.IO configPath Stub.noCliOverrides
     // Assert
     |> TestApp.Assert_RequiredSettings_MissingSolutionRoot
     |> ignore
@@ -532,7 +532,7 @@ let ``25. when a configured path contains an invalid value, validation reports i
         SolutionRoot = Stub.SolutionRootName }
 
     // Act
-    |> Sabota.Application.Args.validateSettings ioMock.InMemoryFileSystem.IO configPath Stub.noCliOverrides
+    |> Sabota.Application.Args.tryValidateSettings ioMock.InMemoryFileSystem.IO configPath Stub.noCliOverrides
     // Assert
     |> TestApp.Assert_ConfigResolve_Error_Contains "Invalid path in config or command line"
     |> ignore

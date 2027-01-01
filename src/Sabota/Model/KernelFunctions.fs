@@ -25,3 +25,9 @@ let timestamp () : string =
 let createCsv (values: int list) =
     String.Join(", ", values)
         
+type ResultBuilder() =
+    member _.Bind(value, f) = Result.bind f value
+    member _.Return(value) = Ok value
+    member _.ReturnFrom(value) = value
+
+let result = ResultBuilder()        
