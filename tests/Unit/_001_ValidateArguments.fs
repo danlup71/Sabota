@@ -484,10 +484,14 @@ let ``38. when -config flag points to a custom config file, that config is loade
         "}"
     ioMock.InMemoryFileSystem.AddFile customConfigPath json
     // Act
-    let config = Sabota.Application.Config.loadConfig ioMock.InMemoryFileSystem.IO customConfigPath
+    let result = Sabota.Application.Config.loadConfig ioMock.InMemoryFileSystem.IO customConfigPath
     // Assert
-    Assert.EndsWith("custom_test.fsproj", config.TestProject)
-    Assert.EndsWith("custom_solution", config.SolutionRoot)
+    match result with
+    | Ok config ->
+        Assert.EndsWith("custom_test.fsproj", config.TestProject)
+        Assert.EndsWith("custom_solution", config.SolutionRoot)
+    | Error err ->
+        Assert.Fail($"Expected Ok config, but got Error: {err}")    
 
 [<Fact>]
 let ``39. when -config is combined with other flags, all are recognized`` () =

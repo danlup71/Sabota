@@ -44,7 +44,11 @@ let ``03. when initialization creates a config without discovered unions, all de
     |> ignore
 
     // Assert
-    let config = defaultConfigPath io |> loadConfig io
+    let result = defaultConfigPath io |> loadConfig io
+    match result with
+    | Error err ->
+        Assert.Fail($"Expected Ok config, but got Error: {err}")    
+    | Ok config ->
     Assert.Equal(defaultParallelization, config.Parallelization)
     Assert.Equal(defaultParallelCores, config.Cores)
 

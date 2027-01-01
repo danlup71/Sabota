@@ -84,6 +84,20 @@ let DisabledCustomMutationDescription = "NoToYes"
 /// Built-in category name written in the custom mutation configuration test.
 let ConfiguredCategoryName = "Equality"
 
+/// JSON config containing a custom mutation with one invalid field value.
+let customMutationConfigJson enabled field invalidValue =
+    let fieldValue name defaultValue =
+        let value = if field = name then invalidValue else defaultValue
+        if isNull value then "null"
+        else System.Text.Json.JsonSerializer.Serialize(value)
+
+    sprintf """{"testProject":"test.fsproj","solutionRoot":".","timeout":60,"categories":{"Equality":true},"customMutations":[{"enabled":%b,"original":%s,"replacement":%s,"description":%s,"survivorInterpretation":%s}]}"""
+        enabled
+        (fieldValue "original" "Yes")
+        (fieldValue "replacement" "No")
+        (fieldValue "description" "Replace Yes with No")
+        (fieldValue "survivorInterpretation" "The tests did not detect the replacement.")
+
 /// Original text used by the enabled custom mutation in configuration tests.
 let ConfiguredCustomMutationOriginal = "Yes"
 

@@ -4,6 +4,7 @@ open System
 open System.Collections.Generic
 open System.IO // TODO danlup is for IOException
 open Sabota.Types.ConfigDtoTypes
+open Sabota.Types.MultiError
 open Sabota.Types.MutationTypes
 open Sabota.Types.IoTypes
 open Sabota.Model.KernelFunctions
@@ -12,13 +13,13 @@ open Sabota.Infrastructure.ConfigJson
 open Sabota.Infrastructure.Console
 
 
-let defaultConfigPath (io: IOS) = io.Path.Combine (io.Directory.GetCurrentDirectory()) "sabota.json"
-
 let oldConfigFileName = "sabota_config.json"
 let newConfigFileName = "sabota.json"
 
+let defaultConfigPath (io: IOS) = io.Path.Combine (io.Directory.GetCurrentDirectory()) newConfigFileName
+
 /// Renames the old config file (sabota_config.json) to the new name (sabota.json)
-let migrateOldConfig (io: IOS) : bool =
+let migrateOldConfig (io: IOS)  =
     let configDir = io.Directory.GetCurrentDirectory()
     let oldPath = io.Path.Combine configDir oldConfigFileName
     let newPath = io.Path.Combine configDir newConfigFileName
@@ -26,16 +27,14 @@ let migrateOldConfig (io: IOS) : bool =
         try
             io.File.Move oldPath newPath
             stdPrint $"Info: renamed old config file '%s{oldConfigFileName}' to '%s{newConfigFileName}'"
-            true
         with
         | :? IOException ->
             stdPrint $"Warning: could not rename old config file '%s{oldConfigFileName}' to '%s{newConfigFileName}'"
-            false
-    else
-        false
 
-/// Generates custom mutations from discovered union cases.
-let private buildMutationNameLookup (cases: DiscoveredUnionCase list) =
+
+
+/// Returns a function that picks [Name] instead of [Original] when [Original] is duplicated
+let private buildMutationNameResolver (cases: DiscoveredUnionCase list) =
     let counts =
         cases
         |> List.countBy _.Original
@@ -46,6 +45,7 @@ let private buildMutationNameLookup (cases: DiscoveredUnionCase list) =
         | Some count when count > 1 -> unionCase.Name
         | _ -> unionCase.Original
 
+/// Builds one MutationDefinition pair with original and replacement
 let private createMutationPair
     (getMutationName: DiscoveredUnionCase -> string)
     (originalCase: DiscoveredUnionCase)
@@ -57,7 +57,7 @@ let private createMutationPair
       SurvivorInterpretation =
         $"The tests did not detect that a successful {originalCase.Original} became an {replacementCase.Original}." }
 
-let private mutationsForUnionGroup
+let private getCompatibleCustomMutations
     (getMutationName: DiscoveredUnionCase -> string)
     (unionCases: DiscoveredUnionCase list)
     : MutationDefinition list =
@@ -67,7 +67,7 @@ let private mutationsForUnionGroup
                  && originalCase.PayloadTypes = replacementCase.PayloadTypes then
                   yield createMutationPair getMutationName originalCase replacementCase ]
 
-let private ensureUniqueDescriptions (mutations: MutationDefinition list) : MutationDefinition list =
+let private ensureSuffixedUniqueDescriptions (mutations: MutationDefinition list) : MutationDefinition list =
     let usedDescriptions = HashSet<string>(StringComparer.Ordinal)
 
     mutations
@@ -82,12 +82,12 @@ let private ensureUniqueDescriptions (mutations: MutationDefinition list) : Muta
         { mutation with Description = candidate })
 
 let discoverCustomMutations (discoveredUnionCases: DiscoveredUnionCase list) : MutationDefinition list =
-    let getMutationName = buildMutationNameLookup discoveredUnionCases
+    let getMutationName = buildMutationNameResolver discoveredUnionCases
 
     discoveredUnionCases
     |> List.groupBy _.UnionTypeName
-    |> List.collect (snd >> mutationsForUnionGroup getMutationName)
-    |> ensureUniqueDescriptions
+    |> List.collect (snd >> getCompatibleCustomMutations getMutationName)
+    |> ensureSuffixedUniqueDescriptions
 
 let createOrUpdateConfig (io: IOS) (discoveredMutations: MutationDefinition list) : bool =
     let configurationFile = defaultConfigPath io
@@ -112,40 +112,40 @@ let createOrUpdateConfig (io: IOS) (discoveredMutations: MutationDefinition list
         stdPrint $"Created config file at '%s{configurationFile}'"
         true
 
-let parseCategories (categories : Dictionary<string, bool>) : MutationCategory list =
+
+
+let private parseCategories (categories : Dictionary<string, bool>) : MutationCategory list =
     categories
     |> stringDictionaryToCategoryList
 
-let parseCustomMutations (customMutations : CustomMutationDto array) : Map<string, MutationDefinition> =
+let private createMutationTupleOpt (index:int) (mutation:CustomMutationDto) =
+    if isNull (box mutation) then
+        failConfigLoad $"Invalid config value for 'customMutations[{index}]': a value is required."
+
+    let validateField fieldName value =
+        if String.IsNullOrWhiteSpace value then
+            failConfigLoad $"Invalid config value for 'customMutations[{index}].{fieldName}': a value is required."
+        value
+
+    let description = validateField "description" mutation.Description
+
+    if mutation.Enabled then
+        Some (
+            description,
+            { Original = validateField "original" mutation.Original
+              Replacement = validateField "replacement" mutation.Replacement
+              Description = description
+              SurvivorInterpretation = validateField "survivorInterpretation" mutation.SurvivorInterpretation }
+        )
+    else
+        None  
+
+let private parseCustomMutations (customMutations : CustomMutationDto array) : Map<string, MutationDefinition> =
     if isNull customMutations then
         Map.empty
     else
         customMutations
-        |> Array.mapi (fun index mutation ->
-            if isNull (box mutation) then
-                failConfigLoad $"Invalid config value for 'customMutations[{index}]': a value is required."
-
-            let validateField fieldName value =
-                if String.IsNullOrWhiteSpace value then
-                    failConfigLoad $"Invalid config value for 'customMutations[{index}].{fieldName}': a value is required."
-                value
-
-            let original = validateField "original" mutation.Original
-            let replacement = validateField "replacement" mutation.Replacement
-            let description = validateField "description" mutation.Description
-            let survivorInterpretation = validateField "survivorInterpretation" mutation.SurvivorInterpretation
-
-            if mutation.Enabled then
-                Some (
-                    description,
-                    { Original = original
-                      Replacement = replacement
-                      Description = description
-                      SurvivorInterpretation = survivorInterpretation }
-                )
-            else
-                None
-        )
+        |> Array.mapi (fun index mutation -> createMutationTupleOpt index mutation )
         |> Seq.choose id
         |> Map.ofSeq
 
@@ -185,7 +185,11 @@ let private validateAndConvert (configDto : SabotaConfig) : ConfigDefaults =
         CustomMutations = parseCustomMutations configDto.CustomMutations
     }
 
-let loadConfig (io: IOS) (configPath : string) : ConfigDefaults =
-    deserializeConfigurationFile io configPath
-    |> validateAndConvert
-
+let loadConfig (io: IOS) (configPath : string)  =
+    try
+        deserializeConfigurationFile io configPath
+        |> validateAndConvert
+        |> Ok
+    with
+    | :? ConfigLoadException as ex ->
+        Error (ValidationError ex.Message)

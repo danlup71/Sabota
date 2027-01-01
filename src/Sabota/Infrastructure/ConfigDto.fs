@@ -17,15 +17,12 @@ let stringToCategory: Map<string, MutationCategory> =
         "ReturnListValue", MutationCategory.ReturnListValue
         "ControlFlow", MutationCategory.ControlFlow
     ]
-
-let stringDictionaryToCategoryList (categories : Dictionary<string, bool>) : MutationCategory list =
+   
+let stringDictionaryToCategoryList (categories: Dictionary<string, bool>) : MutationCategory list =
     categories
-    |> Seq.choose (fun (KeyValue (name, enabled)) ->
-        match stringToCategory.TryGetValue name with
-        | true, category when enabled -> Some category
-        | _ -> None
-    )
-    |> Seq.toList
+    |> Seq.choose (fun kv ->
+        if kv.Value then stringToCategory.TryFind kv.Key else None)
+    |> Seq.toList    
 
 let CsvStringToCategoryList (categoriesCsv: string) : MutationCategory list =
     categoriesCsv.Split(',')

@@ -188,13 +188,13 @@ let private cliResult lineArgs : Result<ParsedArgs, MultiError> =
     | Version -> Result.Error (ParseError "Unexpected '--version' argument in loadSettings")
 
 let loadSettings (io: IOS) : Result<ConfigDefaults, MultiError> =
-    migrateOldConfig io |> ignore
+    migrateOldConfig io 
 
     result {
         let! cli = cliResult (Environment.GetCommandLineArgs())
 
         let configPath = defaultArg cli.ConfigPath (defaultConfigPath io)
-        let config = loadConfig io configPath
+        let! config = loadConfig io configPath
 
         return! tryValidateSettings io configPath cli config
     }
